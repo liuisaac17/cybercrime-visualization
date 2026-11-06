@@ -1,0 +1,2 @@
+d0985955ff06096092f40fffe6ea4b9c1984a3ddef8e1d35e1e66aa5142d475a  data/raw/ransomwatch/groups.json
+5eb6c1313bf6ace8ab3702e3e8be688cd747821335ec384ad5c5182c8434542e  data/raw/ransomwatch/posts.json

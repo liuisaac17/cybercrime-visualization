@@ -1,0 +1,20 @@
+{
+  "id": "threatcluster-victims",
+  "title": "ThreatCluster: ransomware leak-site victims",
+  "homepage": "https://threatcluster.io/datasets",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "repo": "Jam0k/Threat-Intelligence-Datasets",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:15+00:00",
+  "files": [
+    {
+      "path": "ransomware-leak-site-victims.jsonl",
+      "bytes": 6237079,
+      "sha256": "fe9da9954a2469ff6df2a598e7981d6669dae300d667b869fa03439a41bff4a9",
+      "upstream_path": "ransomware-leak-site-victims/data.jsonl",
+      "upstream_url": "https://github.com/Jam0k/Threat-Intelligence-Datasets/blob/main/ransomware-leak-site-victims/data.jsonl",
+      "upstream_sha256": "fe9da9954a2469ff6df2a598e7981d6669dae300d667b869fa03439a41bff4a9"
+    }
+  ]
+}

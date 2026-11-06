@@ -1,0 +1,21 @@
+{
+  "id": "mitre-attack",
+  "title": "MITRE ATT&CK Enterprise (STIX 2.1)",
+  "homepage": "https://attack.mitre.org",
+  "license": "ATT&CK Terms of Use (royalty-free, attribution)",
+  "license_url": "https://attack.mitre.org/resources/legal-and-branding/terms-of-use/",
+  "repo": "mitre-attack/attack-stix-data",
+  "branch": "master",
+  "retrieved_at": "2026-10-20T10:09:17+00:00",
+  "files": [
+    {
+      "path": "enterprise-attack.ransomware-subset.json",
+      "bytes": 8706374,
+      "sha256": "8652934334cfe43edf8c64d5fdbdffb4f64ec966e7724a97eea6423fa6e97298",
+      "upstream_path": "enterprise-attack/enterprise-attack.json",
+      "upstream_url": "https://github.com/mitre-attack/attack-stix-data/blob/master/enterprise-attack/enterprise-attack.json",
+      "upstream_sha256": "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352",
+      "filter": "subset: 76 ransomware software, 39 groups/campaigns using them, 562 techniques/tools they use, 5332 relationships (from 26244 non-revoked objects)"
+    }
+  ]
+}

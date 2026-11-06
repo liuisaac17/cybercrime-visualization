@@ -1,0 +1,60 @@
+{
+  "id": "eset-iocs",
+  "title": "ESET malware IOCs (ransomware families)",
+  "homepage": "https://github.com/eset/malware-ioc",
+  "license": "BSD-2-Clause",
+  "license_url": "https://github.com/eset/malware-ioc/blob/master/LICENSE",
+  "repo": "eset/malware-ioc",
+  "branch": "master",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "embargo/README.adoc",
+      "bytes": 2596,
+      "sha256": "cefbb4cf4a9c67cf144f608cb79b7f4bffa2c51c3d3f01a2e33f052787293d6f",
+      "upstream_path": "embargo/README.adoc",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/embargo/README.adoc",
+      "upstream_sha256": "cefbb4cf4a9c67cf144f608cb79b7f4bffa2c51c3d3f01a2e33f052787293d6f"
+    },
+    {
+      "path": "embargo/samples.sha256",
+      "bytes": 585,
+      "sha256": "f511a8bf2fa5858e52502d161e8499c87689861a433ee254833cdcbcb016b9c1",
+      "upstream_path": "embargo/samples.sha256",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/embargo/samples.sha256",
+      "upstream_sha256": "f511a8bf2fa5858e52502d161e8499c87689861a433ee254833cdcbcb016b9c1"
+    },
+    {
+      "path": "gentlemen/README.adoc",
+      "bytes": 4196,
+      "sha256": "ea2d221bbbc2938513b45b203e3f6efb1ee25cd4c764eb0bf4535f497df8bb53",
+      "upstream_path": "gentlemen/README.adoc",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/gentlemen/README.adoc",
+      "upstream_sha256": "ea2d221bbbc2938513b45b203e3f6efb1ee25cd4c764eb0bf4535f497df8bb53"
+    },
+    {
+      "path": "gentlemen/samples.sha256",
+      "bytes": 1755,
+      "sha256": "71d648040fc28d2bc5b9f5278a3fd9b52d68cafd5d7f8a32da43035030b0d7cb",
+      "upstream_path": "gentlemen/samples.sha256",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/gentlemen/samples.sha256",
+      "upstream_sha256": "71d648040fc28d2bc5b9f5278a3fd9b52d68cafd5d7f8a32da43035030b0d7cb"
+    },
+    {
+      "path": "ransomhub/README.adoc",
+      "bytes": 2651,
+      "sha256": "335228cacb3aa5a12df9c9fdbf012bff841578dccd25fbab5998863de785d476",
+      "upstream_path": "ransomhub/README.adoc",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/ransomhub/README.adoc",
+      "upstream_sha256": "335228cacb3aa5a12df9c9fdbf012bff841578dccd25fbab5998863de785d476"
+    },
+    {
+      "path": "ransomhub/samples.sha256",
+      "bytes": 1105,
+      "sha256": "711b2c8968a8b85e37b07e39a1862cf2772eb7f638f7f0246bd3067f0431514c",
+      "upstream_path": "ransomhub/samples.sha256",
+      "upstream_url": "https://github.com/eset/malware-ioc/blob/master/ransomhub/samples.sha256",
+      "upstream_sha256": "711b2c8968a8b85e37b07e39a1862cf2772eb7f638f7f0246bd3067f0431514c"
+    }
+  ]
+}

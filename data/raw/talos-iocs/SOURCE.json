@@ -1,0 +1,156 @@
+{
+  "id": "talos-iocs",
+  "title": "Cisco Talos IOCs (STIX bundles, ransomware reports)",
+  "homepage": "https://github.com/Cisco-Talos/IOCs",
+  "license": "CC0 1.0",
+  "license_url": "https://github.com/Cisco-Talos/IOCs/blob/main/LICENSE",
+  "repo": "Cisco-Talos/IOCs",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "2022/06/avoslocker-new-arsenal.json",
+      "bytes": 36198,
+      "sha256": "57c29773b8c58c5ffa11ba4e80dfee1308c99c97293214bfe99d2bb649facf4e",
+      "upstream_path": "2022/06/avoslocker-new-arsenal.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2022/06/avoslocker-new-arsenal.json",
+      "upstream_sha256": "57c29773b8c58c5ffa11ba4e80dfee1308c99c97293214bfe99d2bb649facf4e"
+    },
+    {
+      "path": "2023/02/new-mortalkombat-ransomware-and-laplas-clipper-malware-threats.json",
+      "bytes": 32896,
+      "sha256": "53ae6e22a70bfb9335ef044455fbf1d73accd36503a10c158731e47bea2b11dc",
+      "upstream_path": "2023/02/new-mortalkombat-ransomware-and-laplas-clipper-malware-threats.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2023/02/new-mortalkombat-ransomware-and-laplas-clipper-malware-threats.json",
+      "upstream_sha256": "53ae6e22a70bfb9335ef044455fbf1d73accd36503a10c158731e47bea2b11dc"
+    },
+    {
+      "path": "2023/05/ra-group-ransomware.json",
+      "bytes": 33457,
+      "sha256": "ae66aaa3fe138cfadf5614ff655ed3a19d03607dfb77decb4016a6299c393e7c",
+      "upstream_path": "2023/05/ra-group-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2023/05/ra-group-ransomware.json",
+      "upstream_sha256": "ae66aaa3fe138cfadf5614ff655ed3a19d03607dfb77decb4016a6299c393e7c"
+    },
+    {
+      "path": "2023/08/new-threat-actor-using-yashma-ransomware.json",
+      "bytes": 59319,
+      "sha256": "3a9c80c44396e073790c1ac66b3064ac3e1e4794d34cf9cef7bf9370647eae98",
+      "upstream_path": "2023/08/new-threat-actor-using-yashma-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2023/08/new-threat-actor-using-yashma-ransomware.json",
+      "upstream_sha256": "3a9c80c44396e073790c1ac66b3064ac3e1e4794d34cf9cef7bf9370647eae98"
+    },
+    {
+      "path": "2023/10/qakbot-affiliated-actors-distribute-ransom.json",
+      "bytes": 60374,
+      "sha256": "63c9250a7405197e9dfe9fe0334abe9c47f1dd8f52e946370daf4057839ab176",
+      "upstream_path": "2023/10/qakbot-affiliated-actors-distribute-ransom.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2023/10/qakbot-affiliated-actors-distribute-ransom.json",
+      "upstream_sha256": "63c9250a7405197e9dfe9fe0334abe9c47f1dd8f52e946370daf4057839ab176"
+    },
+    {
+      "path": "2023/11/deep-dive-into-phobos-ransomware.json",
+      "bytes": 57619,
+      "sha256": "69e1f6e6f9917eb5044b4db00c8eff0ea4e31afb4b4c962633d040d4936493a0",
+      "upstream_path": "2023/11/deep-dive-into-phobos-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2023/11/deep-dive-into-phobos-ransomware.json",
+      "upstream_sha256": "69e1f6e6f9917eb5044b4db00c8eff0ea4e31afb4b4c962633d040d4936493a0"
+    },
+    {
+      "path": "2024/03/GhostSec-GhostLocker2-ransomware.json",
+      "bytes": 38462,
+      "sha256": "a986b09b5f8a347ce331e6f3c30612ab6a99e50d198159f9d2134340d0d36340",
+      "upstream_path": "2024/03/GhostSec-GhostLocker2-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2024/03/GhostSec-GhostLocker2-ransomware.json",
+      "upstream_sha256": "a986b09b5f8a347ce331e6f3c30612ab6a99e50d198159f9d2134340d0d36340"
+    },
+    {
+      "path": "2024/10/Akira-ransomware-continues-to-evolve.json",
+      "bytes": 37732,
+      "sha256": "c95ca9601decc8b7b5c37678f7b873c93bb46b1680da7de76af6f27417779fbe",
+      "upstream_path": "2024/10/Akira-ransomware-continues-to-evolve.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2024/10/Akira-ransomware-continues-to-evolve.json",
+      "upstream_sha256": "c95ca9601decc8b7b5c37678f7b873c93bb46b1680da7de76af6f27417779fbe"
+    },
+    {
+      "path": "2024/10/threat-actor-believed-to-be-spreading-new-medusalocker-variant-since-2022.json",
+      "bytes": 16477,
+      "sha256": "32c7d6cbc57d7829584de3ac084c94cfd3939d574a549143edd69253cc6e9eff",
+      "upstream_path": "2024/10/threat-actor-believed-to-be-spreading-new-medusalocker-variant-since-2022.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2024/10/threat-actor-believed-to-be-spreading-new-medusalocker-variant-since-2022.json",
+      "upstream_sha256": "32c7d6cbc57d7829584de3ac084c94cfd3939d574a549143edd69253cc6e9eff"
+    },
+    {
+      "path": "2024/11/emerging-interlock-ransomware.json",
+      "bytes": 39756,
+      "sha256": "15eb87ba71d9384660b5614faa3c72a4f3e2b54e8b992a19ebfa8b8727260dea",
+      "upstream_path": "2024/11/emerging-interlock-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2024/11/emerging-interlock-ransomware.json",
+      "upstream_sha256": "15eb87ba71d9384660b5614faa3c72a4f3e2b54e8b992a19ebfa8b8727260dea"
+    },
+    {
+      "path": "2025/07/new-chaos-ransomware.json",
+      "bytes": 47403,
+      "sha256": "71799419e13783ae0eaa4c075e46118d8acd65ee1a3ab0376d6d2579a9fb0b81",
+      "upstream_path": "2025/07/new-chaos-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/07/new-chaos-ransomware.json",
+      "upstream_sha256": "71799419e13783ae0eaa4c075e46118d8acd65ee1a3ab0376d6d2579a9fb0b81"
+    },
+    {
+      "path": "2025/08/ransomware-incidents-in-japan-during-the-first-half-of-2025.json",
+      "bytes": 24628,
+      "sha256": "9b983fc166ae14b2452cf58b8aea46880775d630fb4d67b72a4647ba79598e1b",
+      "upstream_path": "2025/08/ransomware-incidents-in-japan-during-the-first-half-of-2025.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/08/ransomware-incidents-in-japan-during-the-first-half-of-2025.json",
+      "upstream_sha256": "9b983fc166ae14b2452cf58b8aea46880775d630fb4d67b72a4647ba79598e1b"
+    },
+    {
+      "path": "2025/10/uncovering-qilin-attack-methods-exposed-through-multiple-cases.json",
+      "bytes": 76405,
+      "sha256": "0d7e8bfff47c15ba50f13238e162ca65805d90f0631d756386cf104f30c0525a",
+      "upstream_path": "2025/10/uncovering-qilin-attack-methods-exposed-through-multiple-cases.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/10/uncovering-qilin-attack-methods-exposed-through-multiple-cases.json",
+      "upstream_sha256": "0d7e8bfff47c15ba50f13238e162ca65805d90f0631d756386cf104f30c0525a"
+    },
+    {
+      "path": "2025/10/velociraptor-leveraged-in-ransomware-attacks.json",
+      "bytes": 30962,
+      "sha256": "0f78ef98fbe2048a0c4dcf9c6dbe0bf8bc5710e394d04807f63260213f2205a4",
+      "upstream_path": "2025/10/velociraptor-leveraged-in-ransomware-attacks.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/10/velociraptor-leveraged-in-ransomware-attacks.json",
+      "upstream_sha256": "0f78ef98fbe2048a0c4dcf9c6dbe0bf8bc5710e394d04807f63260213f2205a4"
+    },
+    {
+      "path": "2025/11/Kraken-ransomware-group.json",
+      "bytes": 26244,
+      "sha256": "3f4173416d6e843651887e39c7fd412894e91d7978df1bb4162b9d9ebf121771",
+      "upstream_path": "2025/11/Kraken-ransomware-group.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/11/Kraken-ransomware-group.json",
+      "upstream_sha256": "3f4173416d6e843651887e39c7fd412894e91d7978df1bb4162b9d9ebf121771"
+    },
+    {
+      "path": "2025/12/byovd-loader-deadlock-ransomware.json",
+      "bytes": 20810,
+      "sha256": "e8d0877805646d0c5fc2782c58ae4e1c8ec555b795c19503a1bbda2f905ce585",
+      "upstream_path": "2025/12/byovd-loader-deadlock-ransomware.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2025/12/byovd-loader-deadlock-ransomware.json",
+      "upstream_sha256": "e8d0877805646d0c5fc2782c58ae4e1c8ec555b795c19503a1bbda2f905ce585"
+    },
+    {
+      "path": "2026/04/overview-of-ransomware-threats-in-japan.json",
+      "bytes": 73756,
+      "sha256": "b5bf4f38bb37230a5fd7246bce1e6381d0e6d7d10ea3780091cadf3faedcdc7b",
+      "upstream_path": "2026/04/overview-of-ransomware-threats-in-japan.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2026/04/overview-of-ransomware-threats-in-japan.json",
+      "upstream_sha256": "b5bf4f38bb37230a5fd7246bce1e6381d0e6d7d10ea3780091cadf3faedcdc7b"
+    },
+    {
+      "path": "2026/07/chaos-msarat.json",
+      "bytes": 25554,
+      "sha256": "ded3da57c194ad7125cf2a4cbbe02dc3641ba8ca298c48998477dae0fccea9a4",
+      "upstream_path": "2026/07/chaos-msarat.json",
+      "upstream_url": "https://github.com/Cisco-Talos/IOCs/blob/main/2026/07/chaos-msarat.json",
+      "upstream_sha256": "ded3da57c194ad7125cf2a4cbbe02dc3641ba8ca298c48998477dae0fccea9a4"
+    }
+  ]
+}

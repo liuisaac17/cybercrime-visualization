@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cdash-properties.json",
+  "title": "cdash-properties",
+  "description": "STIX 2.1 toplevel-property-extension declaring the custom properties this platform adds to standard objects. Any object carrying one of these properties lists this extension in its extensions map.",
+  "type": "object",
+  "properties": {
+    "x_source": {
+      "type": "string",
+      "description": "Short name of the source the object was built from (e.g. ransomwatch, threatcluster, cisa-kev)."
+    },
+    "x_name_kind": {
+      "type": "string",
+      "enum": [
+        "org",
+        "domain",
+        "headline",
+        "other"
+      ],
+      "description": "identity: whether the leak-site title names an organisation, a domain, is a headline sentence, or something else."
+    },
+    "x_published_by_group": {
+      "type": "string",
+      "format": "date-time",
+      "description": "report: when the group itself dated the post, if it did (often earlier than the crawler's first sighting)."
+    },
+    "x_delisted": {
+      "type": "boolean",
+      "description": "report: the post was later removed from the leak site."
+    },
+    "x_kev_date_added": {
+      "type": "string",
+      "format": "date",
+      "description": "vulnerability: date CISA added it to the Known Exploited Vulnerabilities catalog."
+    },
+    "x_kev_known_ransomware_use": {
+      "type": "string",
+      "enum": [
+        "Known",
+        "Unknown"
+      ],
+      "description": "vulnerability: CISA's knownRansomwareCampaignUse field."
+    },
+    "x_vendor_project": {
+      "type": "string"
+    },
+    "x_product": {
+      "type": "string"
+    },
+    "x_actor_id": {
+      "type": "string",
+      "description": "intrusion-set: this platform's resolved actor id (e.g. lockbit)."
+    },
+    "x_actor_kind": {
+      "type": "string",
+      "enum": [
+        "ransomware",
+        "threat-group",
+        "malware"
+      ],
+      "description": "intrusion-set: what the resolved actor is."
+    },
+    "x_converted_from_spec": {
+      "type": "string",
+      "const": "2.0",
+      "description": "The object was upgraded from a STIX 2.0 bundle (Talos, Unit 42)."
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,509 @@
+"""Layer 4 back end: read API + TAXII 2.1 + the dashboard's static files.
+
+  http://localhost:8000/            dashboard (frontend/)
+  http://localhost:8000/api/...     JSON for the dashboard (every endpoint takes ?start=YYYY-MM-DD&end=YYYY-MM-DD)
+  http://localhost:8000/taxii2/     TAXII 2.1 discovery (STIX 2.1 collections)
+  http://localhost:8000/docs        interactive API docs
+
+  uvicorn app.api:app --reload
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter, defaultdict
+from datetime import date
+from pathlib import Path
+from typing import Callable
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import create_engine, desc, func, or_, select, text
+from sqlalchemy.orm import Session
+
+from . import graph as kg
+from . import queries as Q
+from .config import settings
+from .models import (Actor, ActorFact, ActorRecord, Document, ErLink, Extraction, Indicator, KgEdge, KgNode,
+                     PipelineRun, Report, SearchOutbox, Sighting, Source, StixMember, Victim, Vulnerability, Wallet,
+                     WalletTx)
+from .normalize import SECTOR_LABELS
+from .resolve import compact
+from .stix_layer import COLLECTIONS, collection_uuid
+
+engine = create_engine(settings.database_url, pool_pre_ping=True)
+app = FastAPI(title="Cybercrime Visualization API", version="0.3.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
+api = APIRouter(prefix="/api")
+
+try:
+    import redis
+    _redis = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.3)
+    _redis.ping()
+except Exception:
+    _redis = None
+
+
+def db():
+    with Session(engine) as s:
+        yield s
+
+
+DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+def dates(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE)):
+    if start and end and start > end:
+        raise HTTPException(422, "start is after end")
+    return start, end
+
+
+def cached(s: Session, key: str, fn: Callable[[], object]):
+    if _redis is None:
+        return fn()
+    k = f"v{Q.Data.version(s)}:{key}"
+    hit = _redis.get(k)
+    if hit:
+        return json.loads(hit)
+    val = fn()
+    _redis.setex(k, settings.cache_ttl_s, json.dumps(val, default=str))
+    return val
+
+
+# ================================================================== platform
+@api.get("/health")
+def health(s: Session = Depends(db)):
+    s.execute(text("select 1"))
+    pending = s.scalar(select(func.count()).select_from(SearchOutbox).where(SearchOutbox.processed_at.is_(None)))
+    return {"db": s.bind.dialect.name, "cache": _redis is not None, "graph": kg.store(s).name,
+            "neo4j": kg.store_status(), "search_outbox_pending": pending}
+
+
+@api.get("/meta")
+def meta(s: Session = Depends(db)):
+    snap = Q.DATA.get(s)
+    runs = {}
+    for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
+        runs[r.stage] = {"status": r.status, "finished": Q.ymd(r.finished_at), "error": r.error}
+    return {"first": snap.first, "last": snap.last, "leak_sources": snap.sources, "db": s.bind.dialect.name,
+            "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat()}
+
+
+# ================================================================== overview
+@api.get("/overview")
+def overview(d=Depends(dates), s: Session = Depends(db)):
+    return cached(s, f"ov:{d}", lambda: Q.overview(Q.DATA.get(s), *d))
+
+
+@api.get("/series")
+def series(d=Depends(dates), actor: str | None = None, granularity: str | None = Query(None, pattern="^(day|week|month)$"),
+           s: Session = Depends(db)):
+    return Q.series(Q.DATA.get(s), *d, actor=actor, g=granularity)
+
+
+@api.get("/actors/top")
+def actors_top(d=Depends(dates), limit: int = Query(15, ge=1, le=100), s: Session = Depends(db)):
+    return Q.top_actors(Q.DATA.get(s), *d, limit=limit)
+
+
+@api.get("/actors/matrix")
+def actors_matrix(d=Depends(dates), top: int = Query(12, ge=1, le=40), s: Session = Depends(db)):
+    return Q.actor_matrix(Q.DATA.get(s), *d, top=top)
+
+
+@api.get("/countries")
+def countries(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+    return Q.countries(Q.DATA.get(s), *d, actor=actor)
+
+
+@api.get("/sectors")
+def sectors(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+    return Q.sectors(Q.DATA.get(s), *d, actor=actor)
+
+
+@api.get("/claims")
+def claims(d=Depends(dates), actor: str | None = None, country: str | None = None, sector: str | None = None,
+           q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+           s: Session = Depends(db)):
+    return Q.claims_list(Q.DATA.get(s), *d, actor=actor, country=country, sector=sector, q=q, limit=limit, offset=offset)
+
+
+@api.get("/coverage")
+def coverage(d=Depends(dates), s: Session = Depends(db)):
+    return Q.coverage(Q.DATA.get(s), *d)
+
+
+# ================================================================== actors
+@api.get("/actors")
+def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: str | None = None, s: Session = Depends(db)):
+    snap = Q.DATA.get(s)
+    rows = Q.window(snap, *d)
+    c = Counter(r[2] for r in rows)
+    total = Counter(r[2] for r in snap.claims)
+    first, last = {}, {}
+    for r in snap.claims:
+        first.setdefault(r[2], r[0]); last[r[2]] = r[0]
+    deg = dict(s.execute(select(KgEdge.src, func.count()).where(KgEdge.type.in_(("USES", "EXPLOITS"))).group_by(KgEdge.src)).all())
+    out = []
+    for a in snap.actors.values():
+        if kind and a["kind"] != kind:
+            continue
+        if a["kind"] == "malware":
+            continue
+        if q and q.lower() not in a["name"].lower() and not any(q.lower() in x.lower() for x in a["aliases"]):
+            continue
+        out.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "family": a["family"], "claims": c.get(a["id"], 0),
+                    "claims_all": total.get(a["id"], 0), "first": first.get(a["id"]), "last": last.get(a["id"]),
+                    "aliases": len(a["aliases"]), "ttps": deg.get(a["id"], 0), "review": a["review"]})
+    out.sort(key=lambda x: (-x["claims"], -x["claims_all"], -x["ttps"], x["name"].lower()))
+    return {"total": len(out), "rows": out}
+
+
+@api.get("/actors/{actor_id:path}")
+def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
+    a = s.get(Actor, actor_id)
+    if not a:
+        raise HTTPException(404, f"no actor {actor_id}")
+    snap = Q.DATA.get(s)
+    start, end = d
+    src_name = dict(s.execute(select(Source.id, Source.name)).all())
+    src_title = dict(s.execute(select(Source.name, Source.title)).all())
+    recs = list(s.scalars(select(ActorRecord).where(ActorRecord.actor_id == actor_id)))
+    rec_ids = {r.id for r in recs}
+    links = [l for l in s.scalars(select(ErLink).where(ErLink.kind.in_(("actor", "actor-mention", "actor-variant"))))
+             if (l.a.startswith("rec:") and int(l.a[4:]) in rec_ids) or (l.b.startswith("rec:") and int(l.b[4:]) in rec_ids)
+             or l.b == actor_id or l.a == actor_id]
+    members = [{"source": src_name[r.source_id], "source_title": src_title.get(src_name[r.source_id]), "kind": r.record_kind,
+                "name": r.name, "key": r.source_key, "aliases": r.aliases or [], "url": r.url} for r in recs]
+    # facts
+    # a versioned operation (LockBit 3.0) also inherits what sources record for the family as a whole (LockBit)
+    root = None
+    if a.family:
+        root = next((x for x in s.scalars(select(Actor).where(Actor.family == a.family, Actor.id != actor_id))
+                     if compact(x.name) == a.family), None)
+    facts = defaultdict(list)
+    owners = [actor_id] + ([root.id] if root else [])
+    for f, r in s.execute(select(ActorFact, ActorRecord).join(ActorRecord).where(ActorRecord.actor_id.in_(owners))):
+        inherited = r.actor_id != actor_id
+        facts[f.fact].append({"value": f.value, "label": f.label, "category": f.category, "url": f.ref_url,
+                              "date": f.ref_date, "inherited": inherited,
+                              "source": f"{src_name[r.source_id]} ({root.name} family)" if inherited else src_name[r.source_id]})
+    techniques = {}
+    for t in facts["technique"]:
+        techniques.setdefault(t["value"], {**t, "sources": set()})["sources"].add(t["source"])
+    tools = {}
+    for t in facts["tool"]:
+        k = t["value"].lower()
+        e = tools.setdefault(k, {"name": t["value"], "categories": set(), "sources": set(), "url": t["url"]})
+        e["categories"].add(t["category"] or "")
+        e["sources"].add(t["source"])
+    kev = {v.cve: v for v in s.scalars(select(Vulnerability).where(Vulnerability.cve.in_([c["value"] for c in facts["cve"]])))}
+    cves = {}
+    for c in facts["cve"]:
+        v = kev.get(c["value"])
+        cves.setdefault(c["value"], {"cve": c["value"], "product": c["label"], "vendor": c["category"], "url": c["url"],
+                                     "kev_added": v.kev_added if v else None, "kev_ransomware": v.kev_ransomware if v else None})
+    # graph neighbourhood facts: indicators, reports, wallets, related actors
+    edges = list(s.scalars(select(KgEdge).where(or_(KgEdge.src == actor_id, KgEdge.dst == actor_id))))
+    nb = {e.dst if e.src == actor_id else e.src: e for e in edges}
+    nodes = {n.id: n for n in s.scalars(select(KgNode).where(KgNode.id.in_(list(nb))))} if nb else {}
+
+    def inwin(e):
+        return kg._in_window(kg._edge_dict(e), start, end)
+    ind = [nodes[i] for i, e in nb.items() if i in nodes and nodes[i].kind == "indicator" and inwin(e)]
+    reports = sorted([{"id": i, "title": nodes[i].label, "date": nodes[i].first_seen, "url": (nodes[i].props or {}).get("url"),
+                       "source": (nodes[i].props or {}).get("source"), "kind": (nodes[i].props or {}).get("report_kind")}
+                      for i, e in nb.items() if i in nodes and nodes[i].kind == "report" and inwin(e)],
+                     key=lambda r: r["date"] or "", reverse=True)
+    wallets = [{"address": nodes[i].label, "chain": (nodes[i].props or {}).get("chain"), "payments": (nodes[i].props or {}).get("payments", 0),
+                "received": (nodes[i].props or {}).get("received", 0), "received_usd": (nodes[i].props or {}).get("received_usd", 0),
+                "first": nodes[i].first_seen, "last": nodes[i].last_seen}
+               for i, e in nb.items() if i in nodes and nodes[i].kind == "wallet"]
+    related = []
+    for i, e in nb.items():
+        if i in nodes and nodes[i].kind in ("actor", "group", "malware"):
+            related.append({"id": i, "name": nodes[i].label, "kind": nodes[i].kind, "relation": e.type,
+                            "direction": "out" if e.src == actor_id else "in", "confidence": e.confidence})
+    # shared victims: other actors that claimed the same organisations
+    orgs = [r[6] for r in snap.claims if r[2] == actor_id and r[6]]
+    shared = Counter()
+    if orgs:
+        oset = set(orgs)
+        for r in snap.claims:
+            if r[6] in oset and r[2] != actor_id:
+                shared[r[2]] += 1
+    rows = [r for r in Q.window(snap, start, end) if r[2] == actor_id]
+    all_rows = [r for r in snap.claims if r[2] == actor_id]
+    return {
+        "id": a.id, "name": a.name, "kind": a.kind, "family": a.family, "review": a.review, "aliases": a.aliases or [],
+        "family_root": {"id": root.id, "name": root.name} if root else None,
+        "claims": len(rows), "claims_all": len(all_rows),
+        "first": all_rows[0][0] if all_rows else None, "last": all_rows[-1][0] if all_rows else None,
+        "members": members,
+        "resolution": [{"a": l.a_label, "b": l.b_label, "method": l.method, "confidence": l.confidence, "evidence": l.evidence,
+                        "kind": l.kind} for l in links],
+        "series": Q.series(snap, start or (all_rows[0][0] if all_rows else None), end or (all_rows[-1][0] if all_rows else None),
+                           actor=actor_id) if all_rows else None,
+        "countries": Q.countries(snap, start, end, actor_id)["rows"][:12],
+        "sectors": Q.sectors(snap, start, end, actor_id)["rows"][:12],
+        "techniques": sorted([{**t, "sources": sorted(t["sources"])} for t in techniques.values()], key=lambda t: t["value"]),
+        "tools": sorted([{**t, "categories": sorted(x for x in t["categories"] if x), "sources": sorted(t["sources"])}
+                         for t in tools.values()], key=lambda t: t["name"].lower()),
+        "cves": sorted(cves.values(), key=lambda c: c["cve"], reverse=True),
+        "indicators": {"total": len(ind), "by_type": dict(Counter((n.props or {}).get("ioc_type") for n in ind)),
+                       "sample": [{"type": (n.props or {}).get("ioc_type"), "value": (n.props or {}).get("value"),
+                                   "context": (n.props or {}).get("context"), "first_seen": n.first_seen}
+                                  for n in sorted(ind, key=lambda n: n.first_seen or "", reverse=True)[:40]]},
+        "reports": reports[:60], "wallets": wallets, "related": related,
+        "shared_victims": [{"id": k, "name": snap.actors.get(k, {}).get("name", k), "orgs": n} for k, n in shared.most_common(10)],
+        "recent": Q.claims_list(snap, start, end, actor=actor_id, limit=25)["rows"],
+    }
+
+
+# ================================================================== timeline
+@api.get("/timeline")
+def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+    """Everything dated, on one time axis: claims (counts), news, IoC reports, KEV additions, payments."""
+    snap = Q.DATA.get(s)
+    start, end = d
+    s0, e0 = start or snap.first, end or snap.last
+    lanes = {"claims": Q.series(snap, s0, e0, actor=actor)}
+    ev = defaultdict(list)
+    titles = {n: t or n for n, t in s.execute(select(Source.name, Source.title)).all()}
+    if actor:
+        nbr = s.execute(select(KgEdge.src, KgEdge.dst, KgEdge.type).where(or_(KgEdge.src == actor, KgEdge.dst == actor))).all()
+        ids = {a if a != actor else b for a, b, _ in nbr}
+        cve_ids = {i[4:] for i in ids if i.startswith("cve:")}
+        rep_ids = {i for i in ids if i.startswith(("report:", "news:"))}
+        wal = {i.split(":", 2)[2] for i in ids if i.startswith("wallet:")}
+    for n in s.scalars(select(KgNode).where(KgNode.kind == "report", KgNode.first_seen >= s0, KgNode.first_seen <= e0)):
+        if actor and n.id not in rep_ids:
+            continue
+        p = n.props or {}
+        ev["news" if p.get("report_kind") == "news" else "ioc_reports"].append(
+            {"date": n.first_seen, "label": n.label, "id": n.id, "url": p.get("url"), "source": titles.get(p.get("source"), p.get("source"))})
+    qv = select(Vulnerability).where(Vulnerability.kev_added >= s0, Vulnerability.kev_added <= e0)
+    if actor:
+        qv = qv.where(Vulnerability.cve.in_(cve_ids or {"-"}))
+    else:
+        qv = qv.where(Vulnerability.kev_ransomware == "Known")
+    for v in s.scalars(qv):
+        ev["kev"].append({"date": v.kev_added, "label": f"{v.cve} {v.vendor} {v.product}", "id": f"cve:{v.cve}",
+                          "url": f"https://nvd.nist.gov/vuln/detail/{v.cve}", "source": "CISA KEV"})
+    qt = select(WalletTx).where(WalletTx.time.is_not(None))
+    if actor:
+        qt = qt.where(WalletTx.address.in_(wal or {"-"}))
+    for t in s.scalars(qt):
+        dd = Q.ymd(t.time)
+        if s0 <= dd <= e0:
+            ev["payments"].append({"date": dd, "label": f"{t.amount:.4f} BTC" + (f" (${t.usd:,.0f})" if t.usd else ""),
+                                   "id": f"wallet:{t.chain}:{t.address}", "amount": t.amount, "usd": t.usd, "txid": t.txid,
+                                   "url": f"https://mempool.space/tx/{t.txid}" if t.chain == "btc" else None, "source": "Bitcoin ledger"})
+    for k in ev:
+        ev[k].sort(key=lambda x: x["date"])
+    lanes.update({k: ev.get(k, []) for k in ("news", "ioc_reports", "kev", "payments")})   # always every lane
+    return {"start": s0, "end": e0, "actor": actor, "lanes": lanes,
+            "events": [e for e in Q.EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)]}
+
+
+# ================================================================== graph
+@api.get("/graph/neighborhood")
+def graph_neighborhood(id: str = Query(..., max_length=240), d=Depends(dates),
+                       expand: list[str] = Query(default=[]),
+                       caps: str = Query("", max_length=200, pattern=r"^([a-z]+:\d{1,3})?(,[a-z]+:\d{1,3})*$"),
+                       s: Session = Depends(db)):
+    """caps=victim:300 shows more of one kind (the UI's "+N more" nodes)."""
+    gs = kg.store(s)
+    if not gs.nodes([id]):
+        raise HTTPException(404, f"no node {id}")
+    cap = {k: min(int(v), 300) for k, v in (x.split(":") for x in caps.split(",") if x)}
+    return kg.neighborhood(gs, id, *d, caps=cap, expand=expand[:20])
+
+
+@api.get("/graph/path")
+def graph_path(a: str = Query(..., max_length=240), b: str = Query(..., max_length=240), d=Depends(dates),
+               max_hops: int = Query(5, ge=1, le=6), s: Session = Depends(db)):
+    return kg.shortest_path(kg.store(s), a, b, max_hops=max_hops, start=d[0], end=d[1])
+
+
+@api.get("/graph/search")
+def graph_search(q: str = Query(..., min_length=2, max_length=100), kinds: list[str] = Query(default=[]),
+                 limit: int = Query(20, ge=1, le=50), s: Session = Depends(db)):
+    return kg.store(s).search(q, kinds or None, limit)
+
+
+@api.get("/graph/stats")
+def graph_stats(s: Session = Depends(db)):
+    gs = kg.store(s)
+    return {"backend": gs.name, "neo4j": kg.store_status(), **gs.counts()}
+
+
+# ================================================================== sources, pipeline, resolution
+@api.get("/sources")
+def sources(s: Session = Depends(db)):
+    coll_counts = dict(s.execute(select(StixMember.collection, func.count()).group_by(StixMember.collection)).all())
+    out = []
+    counts = {
+        "posts": dict(s.execute(select(Source.name, func.count()).join(Sighting, Sighting.source_id == Source.id)
+                                .group_by(Source.name)).all()),
+        "documents": dict(s.execute(select(Source.name, func.count()).join(Document, Document.source_id == Source.id).group_by(Source.name)).all()),
+        "reports": dict(s.execute(select(Source.name, func.count()).join(Report, Report.source_id == Source.id).group_by(Source.name)).all()),
+        "indicators": dict(s.execute(select(Source.name, func.count()).join(Report, Report.source_id == Source.id)
+                                     .join(Indicator, Indicator.report_id == Report.id).group_by(Source.name)).all()),
+        "actor_records": dict(s.execute(select(Source.name, func.count()).join(ActorRecord, ActorRecord.source_id == Source.id).group_by(Source.name)).all()),
+        "wallets": dict(s.execute(select(Source.name, func.count()).join(Wallet, Wallet.source_id == Source.id).group_by(Source.name)).all()),
+        "payments": dict(s.execute(select(Source.name, func.count()).join(WalletTx, WalletTx.source_id == Source.id).group_by(Source.name)).all()),
+    }
+    coll_of = {"ransomwatch": ["leak-ransomwatch"], "threatcluster": ["leak-threatcluster"], "ransomlook": ["leak-ransomlook"],
+               "threatcluster-incidents": ["incidents-threatcluster"], "talos-iocs": ["iocs-talos"], "unit42-iocs": ["iocs-unit42"],
+               "eset-iocs": ["iocs-eset"], "mitre-attack": ["attack-enterprise"], "misp-galaxy": ["misp-ransomware"],
+               "ransomware-tool-matrix": ["tool-matrix"], "ransomware-vuln-matrix": ["vuln-matrix"], "cisa-kev": ["cisa-kev"],
+               "ransomwhere": ["wallets"], "ransomlook-crypto": ["wallets"], "ledger-btc": ["wallets"]}
+    raw = Path(__file__).resolve().parents[2] / "data" / "raw"
+    for src in s.scalars(select(Source).order_by(Source.layer, Source.name)):
+        recs = {k: v[src.name] for k, v in counts.items() if src.name in v}
+        if src.name == "cisa-kev":
+            recs["vulnerabilities"] = s.scalar(select(func.count()).select_from(Vulnerability))
+        meta = None
+        for ds in (src.name, {"ransomwatch": "ransomwatch", "threatcluster": "threatcluster-victims"}.get(src.name)):
+            if ds and (raw / ds / "SOURCE.json").exists():
+                meta = json.loads((raw / ds / "SOURCE.json").read_text())
+                break
+        out.append({"name": src.name, "title": src.title, "layer": src.layer, "license": src.license, "homepage": src.base_url,
+                    "kind": src.kind, "records": recs, "retrieved": (meta or {}).get("retrieved_at"),
+                    "files": [{"path": f["path"], "upstream": f["upstream_url"], "sha256": f["sha256"], "filter": f.get("filter")}
+                              for f in (meta or {}).get("files", [])][:30],
+                    "collections": [{"name": c, "id": collection_uuid(c), "objects": coll_counts.get(c, 0)}
+                                    for c in coll_of.get(src.name, [])]})
+    derived = [{"name": c, "id": collection_uuid(c), "objects": coll_counts.get(c, 0), "description": COLLECTIONS[c]}
+               for c in ("reference", "resolved", "derived")]
+    return {"sources": out, "derived_collections": derived}
+
+
+@api.get("/pipeline")
+def pipeline(s: Session = Depends(db)):
+    last = {}
+    for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
+        last[r.stage] = {"stage": r.stage, "status": r.status, "started": str(r.started_at)[:19], "finished": str(r.finished_at)[:19]
+                         if r.finished_at else None, "stats": r.stats, "error": r.error}
+    return list(last.values())
+
+
+@api.get("/resolution")
+def resolution(kind: str | None = Query(None, pattern="^(actor|actor-mention|actor-variant|claim|org|wallet|indicator)$"),
+               method: str | None = Query(None, max_length=60), max_confidence: int = Query(100, ge=0, le=100),
+               q: str | None = Query(None, max_length=80), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+               s: Session = Depends(db)):
+    qq = select(ErLink).where(ErLink.confidence <= max_confidence)
+    if kind:
+        qq = qq.where(ErLink.kind == kind)
+    if method:
+        qq = qq.where(ErLink.method == method)
+    if q:
+        like = f"%{q.lower()}%"
+        qq = qq.where(or_(func.lower(ErLink.a_label).like(like), func.lower(ErLink.b_label).like(like)))
+    total = s.scalar(select(func.count()).select_from(qq.subquery()))
+    rows = s.scalars(qq.order_by(ErLink.confidence, ErLink.id).offset(offset).limit(limit))
+    summary = [{"kind": k, "method": m, "links": n, "min_conf": lo, "max_conf": hi} for k, m, n, lo, hi in s.execute(
+        select(ErLink.kind, ErLink.method, func.count(), func.min(ErLink.confidence), func.max(ErLink.confidence))
+        .group_by(ErLink.kind, ErLink.method).order_by(ErLink.kind, func.count().desc()))]
+    review = s.scalar(select(PipelineRun.stats).where(PipelineRun.stage == "resolve-actors", PipelineRun.status == "ok")
+                      .order_by(PipelineRun.id.desc()).limit(1)) or {}
+    return {"total": total, "summary": summary,
+            "rows": [{"kind": l.kind, "a": l.a_label, "b": l.b_label, "method": l.method, "confidence": l.confidence,
+                      "evidence": l.evidence} for l in rows],
+            "blocked": review.get("review", []), "unresolved_names": review.get("unresolved", []),
+            "flagged_actors": [{"id": a.id, "name": a.name, "review": a.review} for a in s.scalars(select(Actor).where(Actor.review.is_not(None)))]}
+
+
+@api.get("/quality")
+def quality(s: Session = Depends(db)):
+    def last(stage):
+        return s.scalar(select(PipelineRun.stats).where(PipelineRun.stage == stage, PipelineRun.status == "ok")
+                        .order_by(PipelineRun.id.desc()).limit(1)) or {}
+    load = last("load")
+    snap = Q.DATA.get(s)
+    return {"extraction": last("extract"), "victims": last("resolve-victims"), "actors": {k: v for k, v in last("resolve-actors").items()
+                                                                                       if k not in ("review", "unresolved")},
+            "stix": {k: v for k, v in last("stix").items()}, "graph": last("graph"),
+            "wallets_rejected": list({(w["address"], w.get("family")): w
+                                      for w in (load.get("misp-galaxy") or {}).get("wallets_rejected", [])}.values()),
+            "coverage": Q.coverage(snap, None, None)}
+
+
+@api.get("/documents/by-ref")
+def document_by_ref(ref: str = Query(..., max_length=240), s: Session = Depends(db)):
+    """A report's text with what the extractor found, by graph id (news:<cluster> or report:<stix id>)."""
+    if ref.startswith("news:"):
+        d = s.scalar(select(Document).where(Document.kind == "incident-report", Document.source_key == ref[5:]))
+    elif ref.startswith("report:"):
+        r = s.scalar(select(Report).where(Report.stix_id == ref[7:]))
+        d = s.get(Document, r.document_id) if r and r.document_id else None
+    else:
+        d = None
+    if not d:
+        raise HTTPException(404, "no document for that reference")
+    return document(d.id, s)
+
+
+@api.get("/documents/{doc_id}")
+def document(doc_id: int, s: Session = Depends(db)):
+    d = s.get(Document, doc_id)
+    if not d:
+        raise HTTPException(404)
+    ex = [{"kind": e.kind, "value": e.value, "norm": e.norm, "start": e.start, "end": e.end, "valid": e.valid, "note": e.note}
+          for e in s.scalars(select(Extraction).where(Extraction.document_id == doc_id).order_by(Extraction.start))]
+    return {"id": d.id, "title": d.title, "text": (d.title or "") + "\n" + (d.body or ""), "published": d.published, "url": d.url,
+            "kind": d.kind, "extractions": ex, "source_tags": (d.meta or {}).get("entities")}
+
+
+@api.get("/documents")
+def documents(d=Depends(dates), actor: str | None = None, min_kinds: int = Query(0, ge=0, le=6),
+              limit: int = Query(30, ge=1, le=200), s: Session = Depends(db)):
+    """Newest first. min_kinds: only documents where the extractor found at least that many kinds of entity."""
+    qq = select(Document).order_by(desc(Document.published), Document.id)
+    if min_kinds:
+        rich = select(Extraction.document_id).where(Extraction.valid.is_(True)).group_by(Extraction.document_id) \
+            .having(func.count(func.distinct(Extraction.kind)) >= min_kinds)
+        qq = qq.where(Document.id.in_(rich))
+    if d[0]:
+        qq = qq.where(Document.published >= d[0])
+    if d[1]:
+        qq = qq.where(Document.published <= d[1])
+    if actor:
+        qq = qq.where(Document.id.in_(select(Extraction.document_id).where(Extraction.kind == "actor", Extraction.norm == actor)))
+    return [{"id": x.id, "title": x.title, "published": x.published, "kind": x.kind, "url": x.url} for x in s.scalars(qq.limit(limit))]
+
+
+# ================================================================== search
+@api.get("/search")
+def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depends(db)):
+    gs = kg.store(s)
+    nodes = gs.search(q, None, 30)
+    snap = Q.DATA.get(s)
+    ql = q.lower()
+    hits = [r for r in snap.claims if ql in (r[5] or "").lower()]
+    hits.sort(key=lambda r: r[0], reverse=True)
+    return {"entities": nodes,
+            "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
+                        "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
+            "claims_total": len(hits)}
+
+
+app.include_router(api)
+
+from .taxii import router as taxii_router  # noqa: E402
+
+app.include_router(taxii_router)
+
+_ext_dir = Path(__file__).resolve().parents[2] / "docs" / "stix-extensions"
+if _ext_dir.is_dir():                     # JSON Schemas for this platform's STIX extension-definitions
+    app.mount("/stix-extensions", StaticFiles(directory=_ext_dir), name="stix-extensions")
+
+# Serve the dashboard last so /api, /taxii2 and /docs win.
+_frontend = next((p for p in [Path(settings.frontend_dir) if settings.frontend_dir else None,
+                              Path(__file__).resolve().parents[2] / "frontend",
+                              Path(__file__).resolve().parents[1] / "frontend"] if p and p.is_dir()), None)
+if _frontend:
+    app.mount("/", StaticFiles(directory=_frontend, html=True), name="dashboard")

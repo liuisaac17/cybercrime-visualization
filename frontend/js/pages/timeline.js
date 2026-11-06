@@ -1,0 +1,129 @@
+// Timeline: every dated thing on one axis. Claims as bars; news, IoC reports, newly exploited CVEs
+// (CISA KEV) and payments as marks in their own lanes. Pick an actor to see only what touches it.
+App.pages.timeline = {
+  async render(main, st) {
+    const { h, fmt, api, win, href, tip } = App;
+    const actor = st.params.actor || null;
+    const [tl, prof] = await Promise.all([api("/timeline", { ...win(), actor }), actor ? api(`/actors/${actor}`, win()) : null]);
+    main.replaceChildren();
+    const title = actor ? `Everything dated about ${prof.name}` : "Everything dated, all groups";
+    main.appendChild(h("p", { class: "lede lede-wide", text: title }));
+    main.appendChild(h("p", { class: "sub", text: actor
+      ? "Its leak-site claims, the news and malware reports that name it, CVEs it is reported to exploit (when CISA added them to KEV), and payments into wallets attributed to it."
+      : "Leak-site claims, ransomware news, malware IoC reports, CVEs CISA flags as used in ransomware campaigns (on the day they were added to KEV), and payments into known ransom wallets." }));
+
+    // actor picker
+    const picker = h("div", { class: "picker" });
+    const sug = h("div", { class: "suggest" });
+    const inp = h("input", { type: "search", placeholder: "Choose a group", "aria-label": "Choose a group", value: actor ? prof.name : "" });
+    const res = h("div", { class: "results hidden" });
+    sug.append(inp, res);
+    picker.append(...[h("label", { class: "muted", text: "Group" }), sug,
+      actor ? h("button", { class: "btn secondary", type: "button", text: "All groups", onclick: () => App.go("timeline", "", {}) }) : null,
+      actor ? h("a", { href: href("actors", actor), text: `${prof.name} profile` }) : null].filter(Boolean));
+    let t = null;
+    inp.addEventListener("input", () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const q = inp.value.trim();
+        if (q.length < 2) { res.classList.add("hidden"); return; }
+        const r = await api("/actors", { ...win(), q });
+        res.replaceChildren(...r.rows.slice(0, 12).map((a) => h("button", { type: "button", onclick: () => App.go("timeline", "", { actor: a.id }) },
+          App.kindChip(a.kind === "threat-group" ? "group" : "actor", ""), h("span", { text: a.name }), h("span", { class: "muted", text: `${fmt.int(a.claims)} in window` }))));
+        res.classList.toggle("hidden", !r.rows.length);
+      }, 200);
+    });
+    main.appendChild(picker);
+
+    const lanes = [
+      { key: "news", label: "News", kind: "report", note: "incident summaries naming it" },
+      { key: "ioc_reports", label: "IoC reports", kind: "indicator", note: "malware-analysis reports" },
+      { key: "kev", label: "Exploited CVEs", kind: "cve", note: "added to CISA KEV" },
+      { key: "payments", label: "Payments", kind: "wallet", note: "into attributed wallets" },
+    ];
+    const panel = h("section", { class: "panel" });
+    main.appendChild(panel);
+    panel.appendChild(h("div", { class: "legend" }, h("span", { class: "kind victim" }, h("i"), "Claims per period"),
+      ...lanes.map((l) => App.kindChip(l.kind, `${l.label} (${fmt.int((tl.lanes[l.key] || []).length)})`))));
+    const box = h("div", { class: "chart lanes" });
+    panel.appendChild(box);
+    const W = box.clientWidth || 900, narrow = W < 640, L = narrow ? 4 : Math.min(150, W * 0.2);
+    const claimH = 130, laneH = 52, top = 18;
+    const H = top + claimH + lanes.length * laneH + 24;
+    const svg = d3.select(box).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", title);
+    const x = d3.scaleUtc([new Date(tl.start + "T00:00:00Z"), new Date(Date.parse(tl.end) + 864e5)], [L, W - 8]);
+    // claims lane
+    const cb = tl.lanes.claims.buckets;
+    const g = tl.lanes.claims.granularity;
+    const nextT = (s) => { const d = new Date((s.length === 7 ? s + "-01" : s) + "T00:00:00Z");
+      if (g === "month") d.setUTCMonth(d.getUTCMonth() + 1); else d.setUTCDate(d.getUTCDate() + (g === "week" ? 7 : 1)); return d; };
+    const y = d3.scaleLinear([0, d3.max(cb, (b) => b.claims) || 1], [top + claimH - 4, top + 8]);
+    if (!narrow) svg.append("text").attr("class", "lane-label").attr("x", 0).attr("y", top + 16).text("Claims");
+    if (!narrow) svg.append("text").attr("x", 0).attr("y", top + 32).attr("font-size", 11).attr("fill", "var(--muted)").text(`per ${g}, max ${fmt.int(d3.max(cb, (b) => b.claims) || 0)}`);
+    svg.append("line").attr("x1", L).attr("x2", W - 8).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", "var(--axis)");
+    svg.append("g").selectAll("rect").data(cb).join("rect")
+      .attr("x", (b) => x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) + 0.5)
+      .attr("width", (b) => Math.max(1, x(nextT(b.t)) - x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) - 1.5))
+      .attr("y", (b) => y(b.claims)).attr("height", (b) => y(0) - y(b.claims)).attr("fill", "var(--k-victim)").attr("rx", 1)
+      .on("pointerenter", (evt, b) => tip.show(evt, g === "month" ? fmt.month(b.t) : g === "week" ? `Week of ${fmt.date(b.t)}` : fmt.date(b.t), `${fmt.int(b.claims)} claims`))
+      .on("pointerleave", tip.hide);
+    // event lanes: marks stack upward when several fall on the same pixel column
+    // same shapes as the legend chips and the graph: report bar, indicator diamond, CVE hexagon, wallet triangle
+    const hexagon = { draw(ctx, size) { const r = Math.sqrt(size / 2.6); for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 3 * i; i ? ctx.lineTo(r * Math.cos(a), r * Math.sin(a)) : ctx.moveTo(r, 0); } ctx.closePath(); } };
+    const bar = { draw(ctx, size) { const w = Math.sqrt(size) * 0.7, hh = w * 1.45; ctx.rect(-w / 2, -hh / 2, w, hh); } };
+    const shapes = { report: bar, indicator: d3.symbolDiamond, cve: hexagon, wallet: d3.symbolTriangle };
+    lanes.forEach((l, i) => {
+      const y0 = top + claimH + i * laneH;
+      svg.append("line").attr("x1", L).attr("x2", W - 8).attr("y1", y0 + laneH - 8).attr("y2", y0 + laneH - 8).attr("stroke", "var(--grid)");
+      svg.append("text").attr("class", "lane-label").attr("x", narrow ? L : 0).attr("y", y0 + (narrow ? 14 : 20)).text(l.label);
+      if (!narrow) svg.append("text").attr("x", 0).attr("y", y0 + 35).attr("font-size", 11).attr("fill", "var(--muted)").text(l.note);
+      const evs = tl.lanes[l.key] || [];
+      const stack = new Map();
+      const pts = evs.map((e) => {
+        const px = Math.round(x(new Date(e.date + "T00:00:00Z")) / 5) * 5;
+        const k = stack.get(px) || 0; stack.set(px, k + 1);
+        return { e, px, py: y0 + laneH - 16 - Math.min(k, 4) * 7, over: k >= 4 };
+      });
+      const amt = l.key === "payments" ? d3.scaleSqrt([0, d3.max(evs, (e) => e.usd || 0) || 1], [30, 160]) : null;
+      svg.append("g").selectAll("path").data(pts).join("path").attr("class", "ev")
+        .attr("d", (p) => d3.symbol(shapes[l.kind], amt ? amt(p.e.usd || 0) : 42)())
+        .attr("transform", (p) => `translate(${p.px},${p.py})`).attr("fill", `var(--k-${l.kind})`)
+        .attr("stroke", "var(--surface)").attr("stroke-width", 1).attr("tabindex", pts.length < 300 ? 0 : null)
+        .on("pointerenter focus", (evt, p) => tip.show(evt, fmt.date(p.e.date), p.e.label, [{ text: p.e.source || l.label }]))
+        .on("pointerleave blur", tip.hide)
+        .on("click", (evt, p) => p.e.url && window.open(p.e.url, "_blank", "noopener"));
+      if (!evs.length) svg.append("text").attr("x", L + 6).attr("y", y0 + laneH - 14).attr("font-size", 12).attr("fill", "var(--muted)")
+        .text(l.key === "payments" ? (narrow ? "No payment data yet: run update.bat" : "No payment data yet: run update.bat to pull wallets (Ransomwhere, RansomLook) and the Bitcoin ledger.") : "None in this window");
+    });
+    // axis + reference events across all lanes
+    const ax = svg.append("g").attr("transform", `translate(0,${H - 18})`);
+    for (const d of x.ticks(Math.max(3, Math.floor((W - L) / 110)))) {
+      ax.append("text").attr("x", x(d)).attr("y", 12).attr("text-anchor", "middle").attr("font-size", 11).attr("fill", "var(--muted)")
+        .text(d3.utcFormat(fmt.days(tl.start, tl.end) > 500 ? "%Y" : "%b %Y")(d));
+    }
+    for (const e of tl.events) {
+      const ex = x(new Date(e.date + "T00:00:00Z"));
+      svg.append("line").attr("x1", ex).attr("x2", ex).attr("y1", top).attr("y2", H - 20).attr("stroke", "var(--ink)").attr("stroke-width", 1);
+      const tx = svg.append("text").attr("y", top - 4).attr("font-size", 11.5).attr("fill", "var(--ink)").text(e.label);
+      const w = tx.node().getComputedTextLength();
+      tx.attr("x", ex + w + 4 > W ? ex - w - 4 : ex + 4);
+    }
+
+    // event list
+    const all = lanes.flatMap((l) => (tl.lanes[l.key] || []).map((e) => ({ ...e, lane: l })))
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const list = h("section", { class: "panel", style: { marginTop: "16px" } },
+      h("h2", { text: `Events in the window (${fmt.int(all.length)})` }),
+      h("p", { class: "note", text: "Newest first. Links go to the original report." }));
+    const ul = h("ul");
+    for (const e of all.slice(0, 400)) {
+      ul.appendChild(h("li", {}, h("time", { datetime: e.date, text: fmt.date(e.date) }), App.kindChip(e.lane.kind, ""), " ",
+        e.url ? h("a", { href: e.url, target: "_blank", rel: "noopener", text: e.label }) : e.label,
+        e.source ? h("span", { class: "muted", text: `  ${e.source}` }) : null));
+    }
+    if (all.length > 400) ul.appendChild(h("li", { class: "muted", text: `and ${fmt.int(all.length - 400)} more; narrow the window to see them.` }));
+    list.appendChild(h("div", { class: "evlist" }, ul));
+    main.appendChild(list);
+  },
+};

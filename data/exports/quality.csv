@@ -1,0 +1,7 @@
+metric,label,value
+same_day_duplicates,Same-day duplicate posts removed,59
+multi_group,Victims claimed by 2+ groups,196
+groups_tracked,Group profiles in database,218
+captcha,Groups with CAPTCHA on leak site,9
+js_render,Groups needing JS rendering,26
+backfill,Posts stamped on crawler launch day (9 Sep 2021),613

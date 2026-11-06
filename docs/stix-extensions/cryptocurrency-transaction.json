@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cryptocurrency-transaction.json",
+  "title": "cryptocurrency-transaction",
+  "description": "STIX 2.1 new-sco extension: one confirmed on-chain payment into a cryptocurrency-wallet. One object per (chain, txid, receiving address), because a transaction can pay several tracked wallets.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "cryptocurrency-transaction"
+    },
+    "spec_version": {
+      "const": "2.1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^cryptocurrency-transaction--[0-9a-f-]{36}$"
+    },
+    "object_marking_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^marking-definition--"
+      }
+    },
+    "extensions": {
+      "type": "object"
+    },
+    "chain": {
+      "type": "string",
+      "enum": [
+        "btc",
+        "eth",
+        "xmr"
+      ],
+      "description": "Chain ticker: btc (Bitcoin), eth (Ethereum and EVM chains), xmr (Monero)."
+    },
+    "txid": {
+      "type": "string",
+      "description": "Transaction hash as shown by block explorers."
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Block time (UTC, STIX timestamp format)."
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Amount received by to_ref, in the chain's base unit (BTC, ETH)."
+    },
+    "amount_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "amount x the daily USD close on the block date."
+    },
+    "to_ref": {
+      "type": "string",
+      "pattern": "^cryptocurrency-wallet--",
+      "description": "The receiving wallet."
+    }
+  },
+  "required": [
+    "type",
+    "spec_version",
+    "id",
+    "chain",
+    "txid",
+    "to_ref"
+  ],
+  "x-id-contributing-properties": [
+    "chain",
+    "txid",
+    "to"
+  ]
+}

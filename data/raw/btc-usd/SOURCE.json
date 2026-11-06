@@ -1,0 +1,20 @@
+{
+  "id": "btc-usd",
+  "title": "BTC-USD daily prices (from the Ransomwhere project)",
+  "homepage": "https://github.com/cablej/ransomwhere",
+  "license": "MIT",
+  "license_url": "https://github.com/cablej/ransomwhere/blob/main/LICENSE",
+  "repo": "cablej/ransomwhere",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "BTC-USD.csv",
+      "bytes": 371700,
+      "sha256": "129a242ab178b8f729b84d866073baccee953662ba79fa45a62801a453970a1f",
+      "upstream_path": "backend/BTC-USD.csv",
+      "upstream_url": "https://github.com/cablej/ransomwhere/blob/main/backend/BTC-USD.csv",
+      "upstream_sha256": "129a242ab178b8f729b84d866073baccee953662ba79fa45a62801a453970a1f"
+    }
+  ]
+}

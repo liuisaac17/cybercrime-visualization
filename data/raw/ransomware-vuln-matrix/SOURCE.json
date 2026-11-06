@@ -1,0 +1,108 @@
+{
+  "id": "ransomware-vuln-matrix",
+  "title": "Ransomware Vulnerability Matrix (BushidoToken)",
+  "homepage": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "repo": "BushidoUK/Ransomware-Vulnerability-Matrix",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "GroupProfiles/Akira.md",
+      "bytes": 3328,
+      "sha256": "8af5ee93f04d99b85bb67f55d50e7d1ff0e1294f7f46b4a38b754a784a45febc",
+      "upstream_path": "GroupProfiles/Akira.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/Akira.md",
+      "upstream_sha256": "8af5ee93f04d99b85bb67f55d50e7d1ff0e1294f7f46b4a38b754a784a45febc"
+    },
+    {
+      "path": "GroupProfiles/BlackBasta.md",
+      "bytes": 2125,
+      "sha256": "9ade397575a4e616514fc2a6d06b05e90d6230cbbf6295f62084f0c9f37a41b8",
+      "upstream_path": "GroupProfiles/BlackBasta.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/BlackBasta.md",
+      "upstream_sha256": "9ade397575a4e616514fc2a6d06b05e90d6230cbbf6295f62084f0c9f37a41b8"
+    },
+    {
+      "path": "GroupProfiles/BlackCat.md",
+      "bytes": 3058,
+      "sha256": "faea2afd3fd61ead2541d13b921d403878bd961aece64e084973377ba84b1cd2",
+      "upstream_path": "GroupProfiles/BlackCat.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/BlackCat.md",
+      "upstream_sha256": "faea2afd3fd61ead2541d13b921d403878bd961aece64e084973377ba84b1cd2"
+    },
+    {
+      "path": "GroupProfiles/Clop.md",
+      "bytes": 3208,
+      "sha256": "bae4a8c1c1acab480382d3f59655000b8a90dbb423c3e8d3d044acc2cd6f09e3",
+      "upstream_path": "GroupProfiles/Clop.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/Clop.md",
+      "upstream_sha256": "bae4a8c1c1acab480382d3f59655000b8a90dbb423c3e8d3d044acc2cd6f09e3"
+    },
+    {
+      "path": "GroupProfiles/DragonForce.md",
+      "bytes": 2986,
+      "sha256": "3a0115eca1f1a022877d0c1f04d22b5eb74c2bc43c1ca1780882791ffe7a7d0f",
+      "upstream_path": "GroupProfiles/DragonForce.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/DragonForce.md",
+      "upstream_sha256": "3a0115eca1f1a022877d0c1f04d22b5eb74c2bc43c1ca1780882791ffe7a7d0f"
+    },
+    {
+      "path": "GroupProfiles/LockBit.md",
+      "bytes": 2413,
+      "sha256": "45b3be1817dc08325a45cb39493a5da0b8a3df24720db6ff5bb48b425bac1744",
+      "upstream_path": "GroupProfiles/LockBit.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/LockBit.md",
+      "upstream_sha256": "45b3be1817dc08325a45cb39493a5da0b8a3df24720db6ff5bb48b425bac1744"
+    },
+    {
+      "path": "GroupProfiles/PioneerKitten.md",
+      "bytes": 2212,
+      "sha256": "ee84eb9074dd3ef24fac066a864037935039aede73af44f8e3dbc4c4775a24a2",
+      "upstream_path": "GroupProfiles/PioneerKitten.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/PioneerKitten.md",
+      "upstream_sha256": "ee84eb9074dd3ef24fac066a864037935039aede73af44f8e3dbc4c4775a24a2"
+    },
+    {
+      "path": "GroupProfiles/ProphetSpider.md",
+      "bytes": 2674,
+      "sha256": "84413bac43fe553db134bd7719ca0772bf73d54adcc1a9b36a2469e0b9e61f25",
+      "upstream_path": "GroupProfiles/ProphetSpider.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/ProphetSpider.md",
+      "upstream_sha256": "84413bac43fe553db134bd7719ca0772bf73d54adcc1a9b36a2469e0b9e61f25"
+    },
+    {
+      "path": "GroupProfiles/Qilin.md",
+      "bytes": 4256,
+      "sha256": "69ced7cab58c6e630c72b74878c3bc4d4a4d034bf7077fa6ff16a414abcacd94",
+      "upstream_path": "GroupProfiles/Qilin.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/Qilin.md",
+      "upstream_sha256": "69ced7cab58c6e630c72b74878c3bc4d4a4d034bf7077fa6ff16a414abcacd94"
+    },
+    {
+      "path": "GroupProfiles/RansomHub.md",
+      "bytes": 2042,
+      "sha256": "52a34005e121c6ce5ea77de92ae4412af9f95059c89d55dea158c2848e33522d",
+      "upstream_path": "GroupProfiles/RansomHub.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/RansomHub.md",
+      "upstream_sha256": "52a34005e121c6ce5ea77de92ae4412af9f95059c89d55dea158c2848e33522d"
+    },
+    {
+      "path": "GroupProfiles/TheGentlemen.md",
+      "bytes": 1970,
+      "sha256": "ac01a6093164a0380a63300efd81f49dfe87f433e14df93ee53a45760c84782d",
+      "upstream_path": "GroupProfiles/TheGentlemen.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/TheGentlemen.md",
+      "upstream_sha256": "ac01a6093164a0380a63300efd81f49dfe87f433e14df93ee53a45760c84782d"
+    },
+    {
+      "path": "GroupProfiles/WarLock.md",
+      "bytes": 1865,
+      "sha256": "36178f21a4596ba7541fca9860b1b35d5b62732a8afc20fcd59bfc33c4b3c079",
+      "upstream_path": "GroupProfiles/WarLock.md",
+      "upstream_url": "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix/blob/main/GroupProfiles/WarLock.md",
+      "upstream_sha256": "36178f21a4596ba7541fca9860b1b35d5b62732a8afc20fcd59bfc33c4b3c079"
+    }
+  ]
+}

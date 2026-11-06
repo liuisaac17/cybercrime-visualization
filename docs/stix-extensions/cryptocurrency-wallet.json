@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cryptocurrency-wallet.json",
+  "title": "cryptocurrency-wallet",
+  "description": "STIX 2.1 new-sco extension: a cryptocurrency address. The id is a UUIDv5 over the id-contributing properties {address, chain}, in the STIX SCO namespace (00abedb4-aa42-466c-9c01-fed23315a9b7), so every producer derives the same id for the same address. Addresses are only emitted after checksum validation (Base58Check, Bech32/Bech32m, EIP-55) and with documentation example addresses rejected.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "cryptocurrency-wallet"
+    },
+    "spec_version": {
+      "const": "2.1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^cryptocurrency-wallet--[0-9a-f-]{36}$"
+    },
+    "object_marking_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^marking-definition--"
+      }
+    },
+    "extensions": {
+      "type": "object"
+    },
+    "address": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 120,
+      "description": "The address as used on chain; EVM addresses in EIP-55 checksum case."
+    },
+    "chain": {
+      "type": "string",
+      "enum": [
+        "btc",
+        "eth",
+        "xmr"
+      ],
+      "description": "Chain ticker: btc (Bitcoin), eth (Ethereum and EVM chains), xmr (Monero)."
+    }
+  },
+  "required": [
+    "type",
+    "spec_version",
+    "id",
+    "address",
+    "chain"
+  ],
+  "x-id-contributing-properties": [
+    "address",
+    "chain"
+  ]
+}

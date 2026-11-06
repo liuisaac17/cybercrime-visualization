@@ -1,0 +1,8 @@
+# Full stack: PostgreSQL, Elasticsearch, Redis, tests. Used by Docker; install locally with
+#   pip install -r requirements-full.txt
+-r requirements.txt
+psycopg[binary]>=3.1
+elasticsearch>=8,<9
+redis>=5
+pytest>=8
+neo4j>=5.20

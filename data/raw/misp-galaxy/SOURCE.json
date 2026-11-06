@@ -1,0 +1,20 @@
+{
+  "id": "misp-galaxy",
+  "title": "MISP galaxy: ransomware clusters",
+  "homepage": "https://github.com/MISP/misp-galaxy",
+  "license": "CC0 1.0 / BSD-2-Clause",
+  "license_url": "https://github.com/MISP/misp-galaxy/blob/main/LICENSE.md",
+  "repo": "MISP/misp-galaxy",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "ransomware.json",
+      "bytes": 1955836,
+      "sha256": "5bb087baaef2f595a632f40667e8a3ad0199cb1a542ea2d82a31ad1382bdaa71",
+      "upstream_path": "clusters/ransomware.json",
+      "upstream_url": "https://github.com/MISP/misp-galaxy/blob/main/clusters/ransomware.json",
+      "upstream_sha256": "5bb087baaef2f595a632f40667e8a3ad0199cb1a542ea2d82a31ad1382bdaa71"
+    }
+  ]
+}

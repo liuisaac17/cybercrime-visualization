@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cybercrime Visualization</title>
+  <link rel="preload" href="vendor/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="#/overview">Cybercrime Visualization <small>open-source ransomware intelligence</small></a>
+  <nav class="pages" aria-label="Pages">
+    <a href="#/overview" data-page="overview">Overview</a>
+    <a href="#/timeline" data-page="timeline">Timeline</a>
+    <a href="#/graph" data-page="graph">Graph</a>
+    <a href="#/actors" data-page="actors">Actors</a>
+    <a href="#/sources" data-page="sources">Sources &amp; pipeline</a>
+  </nav>
+  <span class="spacer"></span>
+  <div class="find">
+    <input id="find" type="search" placeholder="Search actors, victims, CVEs, wallets, IoCs" aria-label="Search everything" autocomplete="off" maxlength="100">
+    <div class="results hidden" id="find-results" role="listbox"></div>
+  </div>
+  <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header>
+
+<section class="window" aria-label="Time window">
+  <div class="window-row">
+    <div class="window-title" id="window-title">Time window <span></span></div>
+    <div class="presets" role="group" aria-label="Preset windows" id="presets"></div>
+    <div class="dates">
+      <label class="muted" for="d-start">From</label><input type="date" id="d-start">
+      <label class="muted" for="d-end">to</label><input type="date" id="d-end" aria-describedby="d-err">
+      <span class="date-err" id="d-err" role="alert"></span>
+    </div>
+  </div>
+  <div class="timebar" id="timebar" aria-label="Claims per week across all data; drag to choose a window"></div>
+</section>
+
+<main id="main" tabindex="-1"></main>
+
+<footer id="footer">
+  Data: RansomWatch (public domain), ThreatCluster (CC BY 4.0), RansomLook (CC BY 4.0, when updated), MITRE ATT&amp;CK, MISP galaxy,
+  Ransomware Tool and Vulnerability Matrices (BushidoToken, CC BY 4.0), CISA KEV, Cisco Talos, Palo Alto Unit 42 and ESET IoCs,
+  Ransomwhere and the public Bitcoin ledger (when updated). Leak sites list organisations that did not pay; every count is a floor,
+  and every listing is a claim by a criminal group, not a confirmed breach.
+  <br>Machine access: STIX 2.1 over TAXII 2.1 at <a href="/taxii2/">/taxii2/</a>, and the REST API documented at <a href="/docs">/docs</a>.
+</footer>
+
+<div class="tip" id="tip" role="status" aria-live="polite"></div>
+<dialog id="dlg"><div id="dlg-body"></div><p><button class="btn secondary" type="button" onclick="this.closest('dialog').close()">Close</button></p></dialog>
+
+<script src="vendor/d3.v7.9.0.min.js"></script>
+<script src="vendor/topojson-client.v3.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/timebar.js"></script>
+<script src="js/pages/overview.js"></script>
+<script src="js/pages/timeline.js"></script>
+<script src="js/pages/graph.js"></script>
+<script src="js/pages/actors.js"></script>
+<script src="js/pages/sources.js"></script>
+<script>App.start();</script>
+</body>
+</html>

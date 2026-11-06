@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+backend/.venv/
+node_modules/
+.pytest_cache/
+backend/.pydeps/
+backend/.python-path.txt
+backend/setup.log

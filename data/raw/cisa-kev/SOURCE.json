@@ -1,0 +1,20 @@
+{
+  "id": "cisa-kev",
+  "title": "CISA Known Exploited Vulnerabilities",
+  "homepage": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+  "license": "CC0 1.0",
+  "license_url": "https://github.com/cisagov/kev-data/blob/main/LICENSE",
+  "repo": "cisagov/kev-data",
+  "branch": "main",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "known_exploited_vulnerabilities.json",
+      "bytes": 1792713,
+      "sha256": "b6e27975f6635ecfc546fbd4fd6e444ba63a07ab2abc8876229d77fe083d357d",
+      "upstream_path": "known_exploited_vulnerabilities.json",
+      "upstream_url": "https://github.com/cisagov/kev-data/blob/main/known_exploited_vulnerabilities.json",
+      "upstream_sha256": "b6e27975f6635ecfc546fbd4fd6e444ba63a07ab2abc8876229d77fe083d357d"
+    }
+  ]
+}

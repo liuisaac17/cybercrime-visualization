@@ -1,0 +1,99 @@
+// Overview: what happened in the window. One sentence first, then the shape of it over time,
+// who did it, where, and to which sectors; then the claims themselves.
+App.pages.overview = {
+  async render(main, st) {
+    const { h, fmt, api, win, href } = App;
+    const w = win();
+    const [ov, ser, top, mat, ctry, sect] = await Promise.all([
+      api("/overview", w), api("/series", w), api("/actors/top", { ...w, limit: 15 }), api("/actors/matrix", { ...w, top: 12 }),
+      api("/countries", w), api("/sectors", w)]);
+    main.replaceChildren();
+
+    // lede: the window in one sentence
+    const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims) : null;
+    const lede = h("p", { class: "lede lede-wide" },
+      `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`,
+      ch ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : ".");
+    const facts = h("div", { class: "facts" },
+      h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
+      ov.prior ? h("div", {}, h("b", { class: ch ? ch.cls : "", text: ch ? ch.text : "—" }), h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days` })) : null,
+      ov.top_actor ? h("div", {}, h("b", {}, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
+        h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
+      h("div", {}, h("b", { text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
+      ov.seen_by_2plus_sources ? h("div", {}, h("b", { text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
+    main.append(lede, facts);
+
+    const grid = h("div", { class: "grid" });
+    main.appendChild(grid);
+
+    // over time
+    const p1 = Charts.panel(grid, { title: "Claims over time",
+      note: `${ser.granularity === "month" ? "Monthly" : ser.granularity === "week" ? "Weekly" : "Daily"}. Counted on the day a crawler first saw the post. `
+        + "Click a bar to narrow the window to it.",
+      table: () => ({ columns: [{ key: "t", label: "Period" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int },
+        ...Object.keys(ser.buckets[0]?.by_source || {}).map((k) => ({ key: k, label: `Posts seen by ${k}`, align: "r", fmt: fmt.int }))],
+      rows: ser.buckets.map((b) => ({ t: b.t, claims: b.claims, ...(b.by_source || {}) })), initialSort: { key: "t", dir: 1 } }) });
+    Charts.timeBars(p1.body, ser.buckets, { granularity: ser.granularity, events: ser.events, end: ov.end, bySource: true,
+      onPick: (s, e) => App.setWindow(s < App.meta.first ? App.meta.first : s, e > App.meta.last ? App.meta.last : e) });
+
+    // who
+    const p2 = Charts.panel(grid, { title: "Most active groups", span: 5,
+      note: "Claims in the window; the figure on the right is the change on the previous period of the same length.",
+      table: () => ({ columns: [{ key: "name", label: "Group" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int },
+        { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }, { key: "share", label: "Share", align: "r", fmt: (v) => fmt.pct(v, 1) },
+        { key: "first", label: "First in window", fmt: fmt.date }, { key: "last", label: "Last", fmt: fmt.date }], rows: top }) });
+    Charts.hbars(p2.body, top.map((r) => ({ ...r, value: r.claims })), { kind: "actor", href: (r) => href("actors", r.id),
+      sub: (r) => { const c = fmt.change(r.claims, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : h("small", { class: "muted", text: "new" }); } });
+
+    const p3 = Charts.panel(grid, { title: "Who led each period", span: 7,
+      note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,
+      table: () => ({ columns: [{ key: "name", label: "Group" }, ...mat.columns.map((c, i) => ({ key: "c" + i, label: c, align: "r", fmt: fmt.int }))],
+        rows: mat.rows.map((r) => ({ name: r.name, ...Object.fromEntries(r.cells.map((v, i) => ["c" + i, v])) })) }) });
+    Charts.heat(p3.body, mat, { onRow: (r) => App.go("actors", r.id) });
+
+    // where
+    const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7,
+      note: `Country is known for ${fmt.int(ctry.with_country)} of ${fmt.int(ctry.total)} claims in the window (ThreatCluster records it from 2024; RansomWatch never did). Click a country to list its claims.`,
+      table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: ctry.rows }) });
+    await Charts.worldMap(p4.body, ctry.rows, { onPick: (r) => App.go("overview", "", { country: r.a2 }) });
+
+    const p5 = Charts.panel(grid, { title: "Sectors", span: 5,
+      note: `Known for ${fmt.int(sect.with_sector)} of ${fmt.int(sect.total)} claims. Labels come from ThreatCluster, mapped to STIX industry sectors. Click one to list its claims.`,
+      table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows }) });
+    Charts.hbars(p5.body, sect.rows.slice(0, 14).map((r) => ({ ...r, value: r.claims })), { kind: "victim", href: (r) => href("overview", "", { sector: r.id }) });
+
+    // the claims themselves
+    const sectorName = Object.fromEntries(sect.rows.map((r) => [r.id, r.name]));
+    const p6 = Charts.panel(grid, { title: "Claims", note: "Newest first. A claim merges the same post seen by several crawlers." });
+    const bar = h("div", { class: "tablebar" });
+    const q = h("input", { type: "search", placeholder: "Filter by victim name", "aria-label": "Filter claims by victim name", maxlength: 100 });
+    const filterNote = h("span", { class: "muted" });
+    bar.append(q, filterNote);
+    const box = h("div", { class: "scroll" });
+    const pager = h("div", { class: "pager" });
+    p6.body.append(bar, box, pager);
+    let offset = 0;
+    const load = async () => {
+      const res = await api("/claims", { ...w, q: q.value.trim(), limit: 100, offset, country: st.params.country, sector: st.params.sector });
+      box.replaceChildren();
+      Charts.renderTable(box, { sortable: false, rows: res.rows, columns: [
+        { key: "date", label: "Seen", fmt: fmt.date },
+        { key: "victim", label: "Victim", render: (r) => h("span", { text: r.victim }) },
+        { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
+        { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName[r.sector] || r.sector || "" },
+        { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
+      pager.replaceChildren(
+        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - 100); load(); }, text: "Newer" }),
+        h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + 100, res.total))} of ${fmt.int(res.total)}` }),
+        h("button", { type: "button", disabled: offset + 100 >= res.total, onclick: () => { offset += 100; load(); }, text: "Older" }));
+    };
+    if (st.params.country || st.params.sector) {
+      filterNote.replaceChildren(`Only ${st.params.country ? (ctry.rows.find((r) => r.a2 === st.params.country)?.name || st.params.country) : (sectorName[st.params.sector] || st.params.sector)}. `,
+        h("a", { href: href("overview", "", {}), text: "Show all" }));
+    }
+    let tq = null;
+    q.addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => { offset = 0; load(); }, 250); });
+    await load();
+    if (st.params.country || st.params.sector) p6.el.scrollIntoView({ block: "start" });
+  },
+};

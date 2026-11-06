@@ -1,0 +1,60 @@
+{
+  "id": "unit42-iocs",
+  "title": "Palo Alto Unit 42 IOCs (STIX bundles, ransomware reports)",
+  "homepage": "https://github.com/pan-unit42/iocs",
+  "license": "MIT",
+  "license_url": "https://github.com/pan-unit42/iocs/blob/master/LICENSE",
+  "repo": "pan-unit42/iocs",
+  "branch": "master",
+  "retrieved_at": "2026-10-20T10:09:18+00:00",
+  "files": [
+    {
+      "path": "stix2-reports/report_json/2024-02-24-Lockbit-imposter-ransomware.json",
+      "bytes": 4316,
+      "sha256": "2f73f1b734b6f2549c10efc2195bb855ebe4e1fcc9391bc25ed744589daa7036",
+      "upstream_path": "stix2-reports/report_json/2024-02-24-Lockbit-imposter-ransomware.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/2024-02-24-Lockbit-imposter-ransomware.json",
+      "upstream_sha256": "2f73f1b734b6f2549c10efc2195bb855ebe4e1fcc9391bc25ed744589daa7036"
+    },
+    {
+      "path": "stix2-reports/report_json/2024-02-27-Akira-Ransomware.json",
+      "bytes": 12529,
+      "sha256": "491ec9cdc335b9bae9557060a580e6b2eeee58a853c80bea2363edd2ed20fb50",
+      "upstream_path": "stix2-reports/report_json/2024-02-27-Akira-Ransomware.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/2024-02-27-Akira-Ransomware.json",
+      "upstream_sha256": "491ec9cdc335b9bae9557060a580e6b2eeee58a853c80bea2363edd2ed20fb50"
+    },
+    {
+      "path": "stix2-reports/report_json/2025-06-24-01flip-ransomware.json",
+      "bytes": 2922,
+      "sha256": "e7a4f225ec42a6c00f5a4822760da1d38dc530810b4878a4fc3afaf73cf8e2ef",
+      "upstream_path": "stix2-reports/report_json/2025-06-24-01flip-ransomware.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/2025-06-24-01flip-ransomware.json",
+      "upstream_sha256": "e7a4f225ec42a6c00f5a4822760da1d38dc530810b4878a4fc3afaf73cf8e2ef"
+    },
+    {
+      "path": "stix2-reports/report_json/Phobos_TA.json",
+      "bytes": 142728,
+      "sha256": "0aec7fb8e0a57fcbe1f255a32a0fd2d119a92c4980d9470cd412b622f79753ed",
+      "upstream_path": "stix2-reports/report_json/Phobos_TA.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/Phobos_TA.json",
+      "upstream_sha256": "0aec7fb8e0a57fcbe1f255a32a0fd2d119a92c4980d9470cd412b622f79753ed"
+    },
+    {
+      "path": "stix2-reports/report_json/REvil_SupplyChain_Attack_Kaseya.json",
+      "bytes": 93131,
+      "sha256": "c45386780c81d5840c6a6fcf3b50e163f93a1ef3ccf7d53f6ab23a31ce6b32e9",
+      "upstream_path": "stix2-reports/report_json/REvil_SupplyChain_Attack_Kaseya.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/REvil_SupplyChain_Attack_Kaseya.json",
+      "upstream_sha256": "c45386780c81d5840c6a6fcf3b50e163f93a1ef3ccf7d53f6ab23a31ce6b32e9"
+    },
+    {
+      "path": "stix2-reports/report_json/ech0raix-ransomware.json",
+      "bytes": 122154,
+      "sha256": "9796e7f52b1cef0350a64611fd93fc61987d597596c91377645ea897b65e5dc5",
+      "upstream_path": "stix2-reports/report_json/ech0raix-ransomware.json",
+      "upstream_url": "https://github.com/pan-unit42/iocs/blob/master/stix2-reports/report_json/ech0raix-ransomware.json",
+      "upstream_sha256": "9796e7f52b1cef0350a64611fd93fc61987d597596c91377645ea897b65e5dc5"
+    }
+  ]
+}
