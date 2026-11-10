@@ -45,26 +45,26 @@ App.pages.overview = {
     Charts.hbars(p2.body, top.map((r) => ({ ...r, value: r.claims })), { kind: "actor", href: (r) => href("actors", r.id),
       sub: (r) => { const c = fmt.change(r.claims, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : h("small", { class: "muted", text: "new" }); } });
 
-    const p3 = Charts.panel(grid, { title: "Who led each period", span: 7,
+    const p3 = Charts.panel(grid, { title: "Who led each period", span: 7, open: false,
       note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,
       table: () => ({ columns: [{ key: "name", label: "Group" }, ...mat.columns.map((c, i) => ({ key: "c" + i, label: c, align: "r", fmt: fmt.int }))],
         rows: mat.rows.map((r) => ({ name: r.name, ...Object.fromEntries(r.cells.map((v, i) => ["c" + i, v])) })) }) });
     Charts.heat(p3.body, mat, { onRow: (r) => App.go("actors", r.id) });
 
     // where
-    const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7,
+    const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7, open: false,
       note: `Country is known for ${fmt.int(ctry.with_country)} of ${fmt.int(ctry.total)} claims in the window (ThreatCluster records it from 2024; RansomWatch never did). Click a country to list its claims.`,
       table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: ctry.rows }) });
     await Charts.worldMap(p4.body, ctry.rows, { onPick: (r) => App.go("overview", "", { country: r.a2 }) });
 
-    const p5 = Charts.panel(grid, { title: "Sectors", span: 5,
+    const p5 = Charts.panel(grid, { title: "Sectors", span: 5, open: false,
       note: `Known for ${fmt.int(sect.with_sector)} of ${fmt.int(sect.total)} claims. Labels come from ThreatCluster, mapped to STIX industry sectors. Click one to list its claims.`,
       table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows }) });
     Charts.hbars(p5.body, sect.rows.slice(0, 14).map((r) => ({ ...r, value: r.claims })), { kind: "victim", href: (r) => href("overview", "", { sector: r.id }) });
 
     // the claims themselves
     const sectorName = Object.fromEntries(sect.rows.map((r) => [r.id, r.name]));
-    const p6 = Charts.panel(grid, { title: "Claims", note: "Newest first. A claim merges the same post seen by several crawlers." });
+    const p6 = Charts.panel(grid, { title: "Claims", open: false, note: "Newest first. A claim merges the same post seen by several crawlers." });
     const bar = h("div", { class: "tablebar" });
     const q = h("input", { type: "search", placeholder: "Filter by victim name", "aria-label": "Filter claims by victim name", maxlength: 100 });
     const filterNote = h("span", { class: "muted" });
@@ -94,6 +94,6 @@ App.pages.overview = {
     let tq = null;
     q.addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => { offset = 0; load(); }, 250); });
     await load();
-    if (st.params.country || st.params.sector) p6.el.scrollIntoView({ block: "start" });
+    if (st.params.country || st.params.sector) { p6.setOpen(true); p6.el.scrollIntoView({ block: "start" }); }
   },
 };

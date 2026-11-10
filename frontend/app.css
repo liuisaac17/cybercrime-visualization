@@ -120,6 +120,21 @@ h3 { font-weight: 620; font-size: 14.5px; margin: 14px 0 6px; }
 .panel.flat { background: none; border: 0; padding: 0; }
 .panel-head { display: flex; align-items: flex-start; gap: 12px; }
 .panel-head .grow { flex: 1; min-width: 0; }
+/* collapsible panels: the header is a disclosure button; the body animates between 0 and its natural height */
+.disclose { all: unset; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; max-width: 100%; border-radius: var(--r); }
+.disclose:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.disclose:hover span { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+.disclose .chev { flex: none; display: inline-flex; color: var(--muted); transition: transform .18s ease; }
+.panel.collapsed .disclose .chev { transform: rotate(-90deg); }
+.panel-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease; }
+.panel-inner { min-height: 0; overflow: hidden; padding: 3px; margin: -3px; }   /* padding keeps focus rings unclipped */
+.panel.collapsed .panel-body { grid-template-rows: 0fr; }
+.panel.collapsed .panel-inner { visibility: hidden; transition: visibility 0s .2s; }  /* out of tab order once closed */
+.panel.collapsed .toggle { display: none; }
+.panel.collapsible.collapsed { padding-bottom: 14px; }
+.panel.collapsible .panel-head h2 { margin: 0; }
+.panel.collapsible .panel-inner > .note:first-child { margin-top: 6px; }
+.grid { align-items: start; }   /* a collapsed panel doesn't stretch to its open neighbour's height */
 .toggle { border: 1px solid var(--rule); background: none; border-radius: var(--r); font-size: 12.5px; padding: 2px 8px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
 .toggle:hover { color: var(--ink); border-color: var(--axis); }
 .chart { position: relative; }
