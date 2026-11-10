@@ -134,6 +134,30 @@ const App = (() => {
     t.textContent = `${fmt.date(state.start)} to ${fmt.date(state.end)}, ${fmt.plural(fmt.days(state.start, state.end), "day")}`;
   }
 
+  // ---------- menu underline: one bar that slides to the active tab
+  // Progressive enhancement: CSS underlines the active tab itself until nav gets .has-ind.
+  let navInd = null;
+  function placeNavIndicator(animate) {
+    const nav = $("nav.pages"), cur = nav && nav.querySelector('a[aria-current="page"]');
+    if (!nav || !cur) return;
+    if (!navInd) { navInd = h("span", { class: "nav-ind", "aria-hidden": "true" }); nav.appendChild(navInd); nav.classList.add("has-ind"); }
+    navInd.classList.toggle("no-anim", !animate);
+    navInd.style.width = cur.offsetWidth + "px";
+    navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop + cur.offsetHeight - 2}px)`;
+    if (!animate) void navInd.offsetWidth;   // commit the jump before transitions are re-enabled
+    navInd.classList.remove("no-anim");
+  }
+
+  // ---------- page entrance: fade the new page in when the page itself changes (not on resize/theme/window)
+  let lastView = "";
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  function playEnter(main) {
+    if (reduceMotion.matches) return;         // the CSS disables the animation too; skip so the class never lingers
+    main.classList.remove("enter");
+    void main.offsetWidth;                    // restart the animation if it is already running
+    main.classList.add("enter");
+  }
+
   // ---------- render loop
   async function render() {
     const r = parse();
@@ -147,6 +171,7 @@ const App = (() => {
     }
     Object.assign(state, r, { start, end });
     document.querySelectorAll("nav.pages a").forEach((a) => a.setAttribute("aria-current", a.dataset.page === state.page ? "page" : "false"));
+    placeNavIndicator(!!navInd);
     drawWindowControls();
     Timebar.update(state.start, state.end);
     const key = JSON.stringify([state.page, state.rest, state.params]);
@@ -157,8 +182,10 @@ const App = (() => {
     const page = pages[state.page] || pages.overview;
     const main = $("#main");
     document.body.classList.add("loading");
+    const view = JSON.stringify([state.page, state.rest]);
     try {
       await page.render(main, state, ctrl.signal);
+      if (view !== lastView) { lastView = view; playEnter(main); }
     } catch (e) {
       if (e.name !== "AbortError") {
         main.replaceChildren(h("p", { class: "lede", text: "This view could not load." }),
@@ -233,7 +260,9 @@ const App = (() => {
     await Timebar.init($("#timebar"), meta);
     window.addEventListener("hashchange", render);
     let rt = null;
-    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { lastKey = ""; render(); Timebar.redraw(); }, 200); });
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { lastKey = ""; render(); Timebar.redraw(); placeNavIndicator(false); }, 200); });
+    document.fonts?.ready.then(() => placeNavIndicator(false));   // tab widths change once the web font loads
+    $("#main").addEventListener("animationend", (e) => { if (e.target.id === "main") e.target.classList.remove("enter"); });
     render();
   }
 
