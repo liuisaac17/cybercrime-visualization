@@ -12,12 +12,12 @@ App.pages.actors = {
     const { h, fmt, api, win, href } = App;
     const kind = st.params.kind || "";
     const res = await api("/actors", { ...win(), kind: kind || null });
-    main.replaceChildren(
-      h("p", { class: "lede lede-wide", text: `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window` }),
-      h("p", { class: "sub", text: `Each row is one actor after entity resolution: leak-site names from different crawlers, MITRE ATT&CK groups and software, MISP families, the Ransomware Tool/Vulnerability Matrices and names used in news are merged when the evidence says they are the same. ${fmt.int(res.total)} actors in all.` }));
+    main.replaceChildren();
+    App.head(main, "Actors", `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window`,
+      `Each row is one actor after entity resolution: leak-site names from different crawlers, MITRE ATT&CK groups and software, MISP families, the Ransomware Tool/Vulnerability Matrices and names used in news are merged when the evidence says they are the same. ${fmt.int(res.total)} actors in all.`);
     const bar = h("div", { class: "tablebar" });
-    const q = h("input", { type: "search", placeholder: "Filter by name or alias", "aria-label": "Filter actors", maxlength: 80 });
-    const sel = h("select", { "aria-label": "Kind" },
+    const q = h("input", { type: "search", placeholder: "Filter by name or alias", "aria-label": "Filter actors by name or alias", maxlength: 80 });
+    const sel = h("select", { "aria-label": "Kind of actor" },
       h("option", { value: "", text: "Ransomware and threat groups" }), h("option", { value: "ransomware", text: "Ransomware operations" }),
       h("option", { value: "threat-group", text: "Threat groups (ATT&CK)" }));
     sel.value = kind;
@@ -34,10 +34,10 @@ App.pages.actors = {
         { key: "name", label: "Actor", render: (r) => h("span", {}, App.kindChip(r.kind === "threat-group" ? "group" : "actor", ""), " ", h("a", { href: href("actors", r.id), text: r.name })) },
         { key: "claims", label: "Claims in window", align: "r", fmt: fmt.int },
         { key: "claims_all", label: "All time", align: "r", fmt: fmt.int },
-        { key: "first", label: "First claim", fmt: fmt.date }, { key: "last", label: "Latest", fmt: fmt.date },
+        { key: "first", label: "First claim", fmt: fmt.date, cls: "nowrap" }, { key: "last", label: "Latest", fmt: fmt.date, cls: "nowrap" },
         { key: "ttps", label: "Tools, TTPs, CVEs", align: "r", fmt: fmt.int },
         { key: "aliases", label: "Names", align: "r", fmt: fmt.int },
-        { key: "review", label: "Check", render: (r) => r.review ? h("span", { class: "tag", title: r.review, text: "review" }) : "" }] });
+        { key: "review", label: "Check", render: (r) => r.review ? h("span", { class: "tag", title: r.review, "aria-label": `Needs review: ${r.review}`, text: "review" }) : "" }] });
     };
     let t = null;
     q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(draw, 150); });
@@ -49,7 +49,7 @@ App.pages.actors = {
     const a = await api(`/actors/${id}`, win());
     main.replaceChildren();
     const kindKey = a.kind === "threat-group" ? "group" : a.kind === "malware" ? "malware" : "actor";
-    main.appendChild(h("p", {}, h("a", { href: href("actors", ""), text: "All actors" })));
+    main.appendChild(h("p", { class: "eyebrow" }, h("a", { href: href("actors", ""), text: "← All actors" })));
     const seen = new Set([a.name.toLowerCase()]);
     const aka = a.aliases.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     main.appendChild(h("div", { class: "profile-head" }, h("div", {},
@@ -57,13 +57,14 @@ App.pages.actors = {
       h("h1", { text: a.name }),
       aka.length ? h("p", { class: "aka", text: `Also called ${aka.slice(0, 18).join(", ")}${aka.length > 18 ? ", …" : ""}` }) : null,
       a.review ? h("p", { class: "note", text: `Needs a check: ${a.review}` }) : null)));
-    main.appendChild(h("div", { class: "facts" },
-      h("div", {}, h("b", { text: fmt.int(a.claims) }), h("span", { text: "claims in the window" })),
-      h("div", {}, h("b", { text: fmt.int(a.claims_all) }), h("span", { text: a.first ? `all time, ${fmt.date(a.first)} to ${fmt.date(a.last)}` : "all time" })),
-      h("div", {}, h("b", { text: fmt.int(a.techniques.length) }), h("span", { text: "ATT&CK techniques" })),
-      h("div", {}, h("b", { text: fmt.int(a.tools.length) }), h("span", { text: "tools" })),
-      h("div", {}, h("b", { text: fmt.int(a.cves.length) }), h("span", { text: "exploited CVEs" })),
-      h("div", {}, h("a", { href: href("timeline", "", { actor: a.id }), text: "Timeline" }), h("span", {}, " "), h("a", { href: href("graph", "", { node: a.id }), text: "Graph" }))));
+    const fact = (value, label) => h("div", {}, h("dt", { text: label }), h("dd", {}, value));
+    main.appendChild(h("dl", { class: "facts" },
+      fact(fmt.int(a.claims), "claims in the window"),
+      fact(fmt.int(a.claims_all), a.first ? `all time, ${fmt.date(a.first)} to ${fmt.date(a.last)}` : "all time"),
+      fact(fmt.int(a.techniques.length), "ATT&CK techniques"),
+      fact(fmt.int(a.tools.length), "tools"),
+      fact(fmt.int(a.cves.length), "exploited CVEs"),
+      fact(h("span", {}, h("a", { href: href("timeline", "", { actor: a.id }), text: "Timeline" }), " · ", h("a", { href: href("graph", "", { node: a.id }), text: "Graph" })), "see also")));
 
     if (a.first && a.claims < a.claims_all * 0.5 && (a.first < App.state.start || a.last > App.state.end)) {
       main.appendChild(h("p", { class: "callout" }, `${a.claims ? "Most" : "All"} of ${a.name}'s ${fmt.int(a.claims_all)} claims fall outside the window. `,
@@ -114,7 +115,7 @@ App.pages.actors = {
     if (a.cves.length) Charts.renderTable(pv.body, { rows: a.cves, initialSort: { key: "cve", dir: -1 }, columns: [
       { key: "cve", label: "CVE", cls: "nowrap", render: (c) => h("a", { href: href("graph", "", { node: `cve:${c.cve}` }), text: c.cve }) },
       { key: "vendor", label: "Vendor" }, { key: "product", label: "Product" },
-      { key: "kev_added", label: "In KEV since", fmt: fmt.date },
+      { key: "kev_added", label: "In KEV since", fmt: fmt.date, cls: "nowrap" },
       { key: "kev_ransomware", label: "CISA ransomware flag", render: (c) => c.kev_ransomware ? h("span", { class: `tag ${c.kev_ransomware === "Known" ? "kev" : ""}`, text: c.kev_ransomware }) : "—" }] });
     else pv.body.appendChild(h("p", { class: "empty", text: "None recorded." }));
 
@@ -130,7 +131,7 @@ App.pages.actors = {
       const ul = h("ul", { style: { margin: 0, paddingLeft: "18px" } });
       for (const r of a.reports) ul.appendChild(h("li", { style: { marginBottom: "4px" } }, h("span", { class: "muted", text: `${fmt.date(r.date)}  ` }),
         r.url ? h("a", { href: r.url, target: "_blank", rel: "noopener", text: r.title }) : r.title, " ",
-        h("button", { class: "toggle", type: "button", text: "Extraction", onclick: () => showDoc(r.id) })));
+        h("button", { class: "toggle", type: "button", text: "Extraction", "aria-label": `Show what was extracted from: ${r.title}`, onclick: () => showDoc(r.id) })));
       pr.body.appendChild(h("div", { class: "scroll" }, ul));
     } else pr.body.appendChild(h("p", { class: "empty", text: "None in this window." }));
 
@@ -159,7 +160,7 @@ App.pages.actors = {
 
     const pcl = Charts.panel(grid, { title: "Latest claims", note: "In the window, newest first." });
     Charts.renderTable(pcl.body, { rows: a.recent, sortable: false, columns: [
-      { key: "date", label: "Seen", fmt: fmt.date }, { key: "victim", label: "Victim" }, { key: "country", label: "Country" },
+      { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" }, { key: "victim", label: "Victim" }, { key: "country", label: "Country" },
       { key: "sector", label: "Sector" }, { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
   },
 };
@@ -170,8 +171,8 @@ async function showDoc(ref) {
   const d = await fetch(`/api/documents/by-ref?ref=${encodeURIComponent(ref)}`).then((r) => (r.ok ? r.json() : null));
   const body = App.$("#dlg-body");
   body.replaceChildren();
-  if (!d) { body.appendChild(h("p", { text: "This report has no stored text." })); App.$("#dlg").showModal(); return; }
-  body.append(h("h2", { text: d.title }), h("p", { class: "note", text: `${fmt.date(d.published)}. Underlined: what the extractor found. Dotted: found but rejected (failed checksum or a known example value).` }));
+  if (!d) { body.appendChild(h("p", { text: "This report has no stored text.", id: "dlg-title" })); App.$("#dlg").showModal(); return; }
+  body.append(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${fmt.date(d.published)}. Underlined: what the extractor found. Dotted: found but rejected (failed checksum or a known example value).` }));
   const p = h("div", { class: "doc-text" });
   let at = 0;
   for (const e of d.extractions.filter((e, i, arr) => !arr.slice(0, i).some((x) => x.start < e.end && e.start < x.end))) {

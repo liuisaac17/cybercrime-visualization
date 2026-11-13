@@ -42,6 +42,7 @@ COLLECTIONS = {
     "leak-ransomwatch": "Leak-site claims seen by RansomWatch (archive, 2020-2025)",
     "leak-threatcluster": "Leak-site claims in ThreatCluster's open dataset (2024-)",
     "leak-ransomlook": "Leak-site claims pulled from RansomLook",
+    "leak-ransomwarelive": "Leak-site claims pulled from Ransomware.live",
     "incidents-threatcluster": "News incident summaries, with entities extracted from the text",
     "iocs-talos": "Cisco Talos IoC reports (STIX 2.0 upgraded to 2.1)",
     "iocs-unit42": "Palo Alto Unit 42 IoC reports (STIX 2.0 upgraded to 2.1)",
@@ -276,7 +277,7 @@ def build(s: Session) -> Bundle:
 
     # ---- leak-site claims, one collection per crawler
     for src_name, coll in (("ransomwatch", "leak-ransomwatch"), ("threatcluster", "leak-threatcluster"),
-                           ("ransomlook", "leak-ransomlook")):
+                           ("ransomlook", "leak-ransomlook"), ("ransomwarelive", "leak-ransomwarelive")):
         src = src_by_name.get(src_name)
         if not src:
             continue
@@ -456,7 +457,8 @@ def _resolved(s: Session, b: Bundle) -> None:
         for side in (l.a, l.b):
             conf_of[side] = max(conf_of.get(side, 0), l.confidence)
     src_name = dict(s.execute(select(Source.id, Source.name)).all())
-    leak_coll = {"ransomwatch": "ransomwatch", "threatcluster": "threatcluster", "ransomlook": "ransomlook"}
+    leak_coll = {"ransomwatch": "ransomwatch", "threatcluster": "threatcluster", "ransomlook": "ransomlook",
+                 "ransomwarelive": "ransomwarelive"}
     for r in s.scalars(select(ActorRecord).where(ActorRecord.actor_id.is_not(None))):
         cid = canon.get(r.actor_id)
         if not cid:

@@ -205,3 +205,67 @@ class ThreatFoxIOCs:
         r.raise_for_status()
         body = r.json()
         return body.get("data") or [] if body.get("query_status") == "ok" else []
+
+
+class RansomwareLiveAPI:
+    """Ransomware.live (API PRO, https://api-pro.ransomware.live; free personal key from https://my.ransomware.live,
+    sent as the X-API-KEY header). The old keyless host api.ransomware.live/v2 was retired, so this adapter is
+    only used when RANSOMWARELIVE_API_KEY is set.
+      GET /victims/recent                 -> the 100 most recent victims
+      GET /victims/?year=YYYY&month=MM    -> every victim discovered in that month
+    Victim objects: victim (organisation), group, discovered, attackdate, country (ISO-2), activity (sector),
+    website, description, id, permalink. They are mapped onto the RansomLook post shape that normalize.py reads
+    (post_title, group_name, discovered, published, country, sector, website, description), so the rest of the
+    pipeline treats both crawlers the same way. Attribution required: credit ransomware.live where data is shown."""
+    info = SourceInfo("ransomwarelive", "api", "https://www.ransomware.live", "CC-BY-4.0")
+    BASE = "https://api-pro.ransomware.live"
+
+    def __init__(self, api_key: str, since: date | None = None, until: date | None = None,
+                 client: httpx.Client | None = None, base_url: str | None = None):
+        self.since, self.until = since, until or date.today()
+        self.client = client or httpx.Client(base_url=base_url or self.BASE, timeout=60,
+                                             headers={"User-Agent": "cti-dashboard-research/0.4"})
+        self.client.headers["X-API-KEY"] = api_key
+
+    @staticmethod
+    def as_post(v: dict) -> dict:
+        """Ransomware.live victim -> RansomLook-shaped post (what normalize_post expects)."""
+        return {"post_title": (v.get("victim") or v.get("post_title") or "").strip(),
+                "group_name": (v.get("group") or v.get("group_name") or "").strip(),
+                "discovered": v.get("discovered") or v.get("attackdate") or "",
+                "published": (v.get("attackdate") or v.get("published") or None),
+                "country": ((v.get("country") or "").strip().upper() or None),
+                "sector": (v.get("activity") or v.get("sector") or None),
+                "website": v.get("website") or None, "description": v.get("description") or None,
+                "link": v.get("permalink") or v.get("post_url") or None}
+
+    def _get(self, path: str, **params) -> list[dict]:
+        r = self.client.get(path, params=params or None)
+        if r.status_code == 404:
+            return []
+        r.raise_for_status()
+        body = r.json()
+        return body if isinstance(body, list) else (body.get("victims") or body.get("data") or [])
+
+    def fetch_posts(self) -> Iterator[dict]:
+        # The recent listing is enough for frequent polling; when resuming from further back, walk the months.
+        seen: set[tuple[str, str, str]] = set()
+        months: list[tuple[int, int]] = []
+        if self.since and (self.until - self.since).days > 7:
+            y, m = self.since.year, self.since.month
+            while (y, m) <= (self.until.year, self.until.month):
+                months.append((y, m))
+                y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        rows = [v for y, m in months for v in self._get("/victims/", year=y, month=f"{m:02d}")] + self._get("/victims/recent")
+        for v in rows:
+            p = self.as_post(v)
+            key = (p["group_name"].lower(), p["post_title"].lower(), str(p["discovered"])[:10])
+            if not p["post_title"] or not p["group_name"] or key in seen:
+                continue
+            if self.since and str(p["discovered"])[:10] < self.since.isoformat():
+                continue
+            seen.add(key)
+            yield p
+
+    def fetch_groups(self) -> Iterator[dict]:
+        return iter(())

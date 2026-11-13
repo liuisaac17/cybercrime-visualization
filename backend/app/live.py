@@ -1,6 +1,7 @@
 """Live sources (need internet; run from update.bat / `python -m app.pipeline update`).
 
 ransomlook        new leak-site posts (resume from the newest stored post)
+ransomwarelive    the same from Ransomware.live (only if RANSOMWARELIVE_API_KEY is set)
 ransomwhere       crowd-sourced ransom payment addresses + their transactions
 ransomlook-crypto RansomLook's wallet list
 ledger-btc        payments into every known Bitcoin wallet, from the public ledger (mempool.space)
@@ -25,7 +26,9 @@ from .ingest import ingest, resume_date
 from .loaders import _clear_reports, _add_report, source
 from .models import Actor, Indicator, Victim, Wallet, WalletTx
 from .opendata import RAW_DIR
-from .sources import EsploraLedger, RansomLookAPI, RansomLookCrypto, RansomwhereExport, ThreatFoxIOCs
+from .config import settings
+from .sources import (EsploraLedger, RansomLookAPI, RansomLookCrypto, RansomwareLiveAPI, RansomwhereExport,
+                      ThreatFoxIOCs)
 
 log = logging.getLogger("live")
 CHAIN = {"bitcoin": "btc", "btc": "btc", "ethereum": "eth", "eth": "eth", "monero": "xmr", "xmr": "xmr"}
@@ -61,6 +64,20 @@ def pull_ransomlook_posts(s: Session) -> dict:
     s.commit()
     if run.status == "failed" and not run.inserted:
         raise RuntimeError(run.error or "RansomLook pull failed")
+    return {"since": str(since), "status": run.status, "inserted": run.inserted, "duplicates": run.duplicates,
+            **({"error": run.error} if run.error else {})}
+
+
+def pull_ransomwarelive_posts(s: Session, key: str | None = None, adapter: RansomwareLiveAPI | None = None) -> dict:
+    key = key or settings.ransomwarelive_api_key
+    if not key and not adapter:
+        return {"skipped": "set RANSOMWARELIVE_API_KEY (free key from https://my.ransomware.live) to pull Ransomware.live posts"}
+    since = resume_date(s, "ransomwarelive")
+    run = ingest(s, adapter or RansomwareLiveAPI(key, since=since))
+    source(s, "ransomwarelive", "api")
+    s.commit()
+    if run.status == "failed" and not run.inserted:
+        raise RuntimeError(run.error or "Ransomware.live pull failed")
     return {"since": str(since), "status": run.status, "inserted": run.inserted, "duplicates": run.duplicates,
             **({"error": run.error} if run.error else {})}
 

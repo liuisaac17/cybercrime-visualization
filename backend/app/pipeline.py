@@ -103,8 +103,9 @@ def update(s: Session, opendata: bool = True, skip: set[str] = frozenset()) -> d
                 res[d.id] = f"failed: {e.__class__.__name__}: {str(e)[:120]}"
         out["opendata"] = _stage(s, "opendata", lambda: res)
     out["load"] = _stage(s, "load", loaders.load_all, s)
-    for name, fn in (("ransomlook", live.pull_ransomlook_posts), ("ransomwhere", live.pull_ransomwhere),
-                     ("ransomlook-crypto", live.pull_ransomlook_crypto), ("threatfox", live.pull_threatfox)):
+    for name, fn in (("ransomlook", live.pull_ransomlook_posts), ("ransomwarelive", live.pull_ransomwarelive_posts),
+                     ("ransomwhere", live.pull_ransomwhere), ("ransomlook-crypto", live.pull_ransomlook_crypto),
+                     ("threatfox", live.pull_threatfox)):
         if name in skip:
             continue
         try:

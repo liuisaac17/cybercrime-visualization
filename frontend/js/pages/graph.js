@@ -12,8 +12,8 @@ App.pages.graph = {
     const [nb] = await Promise.all([api("/graph/neighborhood", { id: center, ...win(), caps })]);
     main.replaceChildren();
     const cnode = nb.nodes.find((n) => n.id === center);
-    main.append(h("p", { class: "lede lede-wide", text: `Connections of ${cnode?.label || center}` }),
-      h("p", { class: "sub", text: "Claims and reports are limited to the time window; tools, techniques and CVEs come from ATT&CK and the tool/vulnerability matrices and aren't dated. Drag to rearrange, scroll to zoom, click a node for details." }));
+    App.head(main, "Knowledge graph", `Connections of ${cnode?.label || center}`,
+      "Claims and reports are limited to the time window; tools, techniques and CVEs come from ATT&CK and the tool/vulnerability matrices and aren't dated. Click or Tab to a node for its details; the buttons on the canvas zoom and re-centre.");
 
     // ---- tools: centre search + path finder
     const tools = h("div", { class: "graph-tools" });
@@ -41,13 +41,13 @@ App.pages.graph = {
     const to = picker("…to", () => {});
     from.inp.value = cnode?.label || ""; from.inp.dataset.id = center;
     const pathBtn = h("button", { type: "button", text: "Find connection" });
-    const pathNote = h("span", { class: "muted" });
+    const pathNote = h("span", { class: "muted", role: "status" });
     tools.append(go.wrap, h("span", { class: "muted", text: "or" }), from.wrap, to.wrap, pathBtn, pathNote);
     main.appendChild(tools);
 
     const legendKinds = ["actor", "group", "malware", "victim", "indicator", "wallet", "cve", "tool", "technique", "report", "country", "sector"];
-    main.appendChild(h("div", { class: "legend" }, legendKinds.filter((k) => nb.nodes.some((n) => n.kind === k) || ["actor", "victim"].includes(k))
-      .map((k) => kindChip(k, `${App.KIND_LABEL[k]} ${nb.totals?.[k] ? `(${fmt.int(nb.totals[k])})` : ""}`))));
+    main.appendChild(h("ul", { class: "legend", "aria-label": "Kinds of node" }, legendKinds.filter((k) => nb.nodes.some((n) => n.kind === k) || ["actor", "victim"].includes(k))
+      .map((k) => h("li", {}, kindChip(k, `${App.KIND_LABEL[k]} ${nb.totals?.[k] ? `(${fmt.int(nb.totals[k])})` : ""}`)))));
 
     const wrap = h("div", { class: "graph-wrap" });
     const canvas = h("div", { class: "graph-canvas" });
@@ -70,10 +70,15 @@ App.pages.graph = {
 
     // ---- drawing
     const W = canvas.clientWidth, H = canvas.clientHeight;
-    const svg = d3.select(canvas).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `Graph around ${cnode?.label}`);
+    const svg = d3.select(canvas).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "group").attr("aria-label", `Graph around ${cnode?.label}. Each node is a button.`);
     const root = svg.append("g");
     const zoom = d3.zoom().scaleExtent([0.25, 4]).on("zoom", (e) => root.attr("transform", e.transform));
     svg.call(zoom);
+    // zoom without a wheel or a pinch (WCAG 2.5.7): buttons on the canvas
+    canvas.appendChild(h("div", { class: "graph-zoom", role: "group", "aria-label": "Zoom" },
+      h("button", { type: "button", "aria-label": "Zoom in", text: "+", onclick: () => svg.transition().duration(200).call(zoom.scaleBy, 1.4) }),
+      h("button", { type: "button", "aria-label": "Zoom out", text: "−", onclick: () => svg.transition().duration(200).call(zoom.scaleBy, 1 / 1.4) }),
+      h("button", { type: "button", "aria-label": "Fit the whole graph in view", text: "⤢", onclick: () => fit([...nodes.values()].filter((n) => n.x != null)) })));
     // once the layout settles, fit everything in view (the user can zoom from there)
     const fit = (ns) => {
       const xs = ns.map((d) => d.x), ys = ns.map((d) => d.y), pad = 48;
@@ -119,6 +124,7 @@ App.pages.graph = {
         .attr("stroke-dasharray", (d) => d.type === "MORE" ? "3 3" : null).attr("stroke-width", (d) => Math.min(3, 0.7 + Math.log2((d.weight || 1))));
       const node = gn.selectAll("g.node").data(ns, (d) => d.id).join((enter) => {
         const g = enter.append("g").attr("class", "node").attr("tabindex", 0).attr("role", "button");
+        g.append("circle").attr("class", "hit").attr("r", 12).attr("fill", "transparent");   // 24px target, whatever the shape
         g.append("path");
         g.append("text").attr("dy", "-0.9em").attr("text-anchor", "middle");
         return g;
@@ -128,7 +134,7 @@ App.pages.graph = {
       node.select("path").attr("d", shape).attr("fill", fillOf).attr("stroke", strokeOf).attr("stroke-width", (d) => ["group", "malware"].includes(d.kind) ? 2.5 : d.kind === "more" ? 1 : 1.2)
         .attr("stroke-dasharray", (d) => d.kind === "more" ? "3 2" : null);
       node.select("text").text((d) => (labelled(d) ? (d.label.length > 28 ? d.label.slice(0, 27) + "…" : d.label) : ""));
-      node.on("click", (evt, d) => select(d)).on("keydown", (evt, d) => { if (evt.key === "Enter") select(d); })
+      node.on("click", (evt, d) => select(d)).on("keydown", (evt, d) => { if (evt.key === "Enter" || evt.key === " ") { evt.preventDefault(); select(d); } })
         .on("pointerenter", (evt, d) => tip.show(evt, App.KIND_LABEL[d.kind] || "", d.label, d.first_seen ? [{ text: `${fmt.date(d.first_seen)}${d.last_seen && d.last_seen !== d.first_seen ? " to " + fmt.date(d.last_seen) : ""}` }] : []))
         .on("pointerleave", tip.hide)
         .call(d3.drag().on("start", (e, d) => { if (!e.active) sim.alphaTarget(0.2).restart(); d.fx = d.x; d.fy = d.y; })
@@ -156,6 +162,7 @@ App.pages.graph = {
       }
       side.replaceChildren();
       side.append(kindChip(n.kind), h("h2", { text: n.label, style: { marginTop: "6px" } }));
+      App.announce(`${App.KIND_LABEL[n.kind] || "Node"} ${n.label} selected; details are in the panel beside the graph.`);
       const dl = h("dl");
       const add = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(h("dt", { text: k }), h("dd", {}, v)); };
       const p = n.props || {};

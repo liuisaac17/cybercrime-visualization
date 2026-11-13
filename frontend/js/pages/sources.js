@@ -5,8 +5,9 @@ App.pages.sources = {
     const { h, fmt, api } = App;
     const [src, runs, q, er, gs, docs] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
       api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 })]);
-    main.replaceChildren(h("p", { class: "lede lede-wide", text: "Where the numbers come from, and how far to trust them" }),
-      h("p", { class: "sub", text: "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per real-world thing and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1." }));
+    main.replaceChildren();
+    App.head(main, "Sources & pipeline", "Where the numbers come from, and how far to trust them",
+      "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per real-world thing and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1.");
 
     const run = Object.fromEntries(runs.map((r) => [r.stage, r]));
     const by = (layer) => src.sources.filter((s) => s.layer === layer);
@@ -28,7 +29,7 @@ App.pages.sources = {
           : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : "SQL tables (set NEO4J_URI to use Neo4j)"}`]],
       ["4", "Visualization and API", ["Overview, timeline, graph, actor profiles", "REST API at /docs", "TAXII 2.1 at /taxii2/ for OpenCTI, MISP and other tools"]],
     ];
-    main.appendChild(h("div", { class: "layers" }, layers.map(([n, t, items]) => h("div", { class: "layer" },
+    main.appendChild(h("ol", { class: "layers", "aria-label": "The four layers" }, layers.map(([n, t, items]) => h("li", { class: "layer" },
       h("div", { class: "n", text: `Layer ${n}` }), h("h3", { text: t }), h("ul", {}, items.map((i) => h("li", { text: i })))))));
 
     const grid = h("div", { class: "grid" });
@@ -58,7 +59,7 @@ App.pages.sources = {
     pe.body.appendChild(h("p", { class: "note", text: `Found in all text: ${Object.entries(ex.extractions || {}).map(([k, v]) => `${fmt.int(v)} ${k}`).join(", ")}. ${fmt.int(ex.indicator_context_actors)} IoCs labelled with an actor by their report's own description.` }));
     pe.body.appendChild(h("h3", { text: "Read a summary with what was extracted from it" }));
     pe.body.appendChild(h("ul", { style: { margin: 0, paddingLeft: "18px", fontSize: "13.5px" } }, docs.map((d) => h("li", {},
-      h("span", { class: "muted", text: `${fmt.date(d.published)} ` }), h("a", { href: "#", onclick: (e) => { e.preventDefault(); showDocId(d.id); }, text: d.title })))));
+      h("span", { class: "muted", text: `${fmt.date(d.published)} ` }), h("button", { class: "linklike", type: "button", onclick: () => showDocId(d.id), text: d.title })))));
 
     // resolution review
     const pr = Charts.panel(grid, { title: "Entity resolution", span: 12,
@@ -77,7 +78,7 @@ App.pages.sources = {
     const filt = h("div", { class: "tablebar" });
     const kindSel = h("select", { "aria-label": "Decision type" }, ["", "actor", "actor-mention", "actor-variant", "claim", "org", "wallet", "indicator"]
       .map((k) => h("option", { value: k, text: k || "All decision types" })));
-    const qIn = h("input", { type: "search", placeholder: "Filter by name", "aria-label": "Filter decisions" });
+    const qIn = h("input", { type: "search", placeholder: "Filter by name", "aria-label": "Filter decisions by name" });
     filt.append(kindSel, qIn);
     lowBox.appendChild(filt);
     const tbl = h("div", { class: "scroll" });
@@ -106,9 +107,9 @@ App.pages.sources = {
     pq.body.appendChild(h("ul", { style: { margin: 0, paddingLeft: "18px" } }, notes.map((n) => h("li", { text: n, style: { marginBottom: "4px" } }))));
 
     // pipeline runs
-    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "python -m app.pipeline build (or update.bat for live sources)." });
+    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "update.bat runs everything once; refresh.bat keeps it running (new posts every few minutes, the full pipeline on a schedule)." });
     Charts.renderTable(pp.body, { sortable: false, rows: runs, columns: [
-      { key: "stage", label: "Stage" }, { key: "status", label: "Status", render: (r) => h("span", { class: `status-${r.status}`, text: r.status }) },
+      { key: "stage", label: "Stage" }, { key: "status", label: "Status", render: (r) => h("span", { class: `status-${r.status}`, text: r.status, "aria-label": r.status === "ok" ? "ok" : r.status }) },
       { key: "finished", label: "Finished" }, { key: "stats", label: "Took", align: "r", render: (r) => r.stats?.seconds != null ? `${r.stats.seconds}s` : "" },
       { key: "error", label: "Error", render: (r) => r.error ? h("span", { class: "delta-up", text: r.error.slice(0, 160) }) : "" }] });
 
@@ -129,7 +130,7 @@ async function showDocId(id) {
   const d = await fetch(`/api/documents/${id}`).then((r) => r.json());
   const { h, fmt } = App;
   const body = App.$("#dlg-body");
-  body.replaceChildren(h("h2", { text: d.title }), h("p", { class: "note", text: `${fmt.date(d.published)}. Underlined: what the extractor found. Dotted: found but rejected.` }));
+  body.replaceChildren(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${fmt.date(d.published)}. Underlined: what the extractor found. Dotted: found but rejected.` }));
   const p = h("div", { class: "doc-text" });
   let at = 0;
   for (const e of d.extractions) {

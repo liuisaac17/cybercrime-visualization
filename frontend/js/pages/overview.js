@@ -12,7 +12,9 @@ App.pages.overview = {
     // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
     // the numbers row below and the time-window bar above)
     const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims) : null;
-    const lede = h("p", { class: "lede", text: "Bottom Line Up Front" });
+    App.head(main, `Overview · ${fmt.date(ov.start)} to ${fmt.date(ov.end)}`, "Bottom Line Up Front",
+      `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`
+      + (ch ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : "."));
     const facts = h("div", { class: "facts" },
       h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
       h("div", {}, h("b", { text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
@@ -21,7 +23,7 @@ App.pages.overview = {
         h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
       h("div", {}, h("b", { text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
       ov.seen_by_2plus_sources ? h("div", {}, h("b", { text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
-    main.append(lede, facts);
+    main.appendChild(facts);
 
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
@@ -54,12 +56,14 @@ App.pages.overview = {
     // where
     const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7, open: false,
       note: `Country is known for ${fmt.int(ctry.with_country)} of ${fmt.int(ctry.total)} claims in the window (ThreatCluster records it from 2024; RansomWatch never did). Click a country to list its claims.`,
-      table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: ctry.rows }) });
+      table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: ctry.rows,
+        onRow: (r) => App.go("overview", "", { country: r.a2 }), caption: "Claims by victim country. Press Enter on a row to list its claims." }) });
     await Charts.worldMap(p4.body, ctry.rows, { onPick: (r) => App.go("overview", "", { country: r.a2 }) });
 
     const p5 = Charts.panel(grid, { title: "Sectors", span: 5, open: false,
       note: `Known for ${fmt.int(sect.with_sector)} of ${fmt.int(sect.total)} claims. Labels come from ThreatCluster, mapped to STIX industry sectors. Click one to list its claims.`,
-      table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows }) });
+      table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows,
+        onRow: (r) => App.go("overview", "", { sector: r.id }), caption: "Claims by sector. Press Enter on a row to list its claims." }) });
     Charts.hbars(p5.body, sect.rows.slice(0, 14).map((r) => ({ ...r, value: r.claims })), { kind: "victim", href: (r) => href("overview", "", { sector: r.id }) });
 
     // the claims themselves
@@ -67,7 +71,7 @@ App.pages.overview = {
     const p6 = Charts.panel(grid, { title: "Claims", open: false, note: "Newest first. A claim merges the same post seen by several crawlers." });
     const bar = h("div", { class: "tablebar" });
     const q = h("input", { type: "search", placeholder: "Filter by victim name", "aria-label": "Filter claims by victim name", maxlength: 100 });
-    const filterNote = h("span", { class: "muted" });
+    const filterNote = h("span", { class: "muted", role: "status" });
     bar.append(q, filterNote);
     const box = h("div", { class: "scroll" });
     const pager = h("div", { class: "pager" });
@@ -77,7 +81,7 @@ App.pages.overview = {
       const res = await api("/claims", { ...w, q: q.value.trim(), limit: 100, offset, country: st.params.country, sector: st.params.sector });
       box.replaceChildren();
       Charts.renderTable(box, { sortable: false, rows: res.rows, columns: [
-        { key: "date", label: "Seen", fmt: fmt.date },
+        { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" },
         { key: "victim", label: "Victim", render: (r) => h("span", { text: r.victim }) },
         { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
         { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName[r.sector] || r.sector || "" },

@@ -23,6 +23,9 @@ class Settings:
     neo4j_uri: str | None = _env("NEO4J_URI", None)            # e.g. bolt://localhost:7687 (docker-compose)
     neo4j_user: str = _env("NEO4J_USER", "neo4j")
     neo4j_password: str = _env("NEO4J_PASSWORD", "cybercrime-dashboard")
+    # Live refresh (app.scheduler): where the scheduler writes its status for /api/meta, and optional keys.
+    refresh_status_path: str = _env("REFRESH_STATUS_PATH", str(_DEFAULT_SQLITE.parent / "refresh-status.json"))
+    ransomwarelive_api_key: str | None = _env("RANSOMWARELIVE_API_KEY", None)   # free key from https://my.ransomware.live
 
 
 settings = Settings()

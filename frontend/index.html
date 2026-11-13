@@ -3,12 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cybercrime Visualization</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ransomware leak-site claims, actors, indicators, wallets and vulnerabilities from open sources, resolved into one knowledge graph.">
+  <title>Overview · Cybercrime Visualization</title>
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
   <link rel="stylesheet" href="app.css?v=20261113i">
+  <script>
+    // Apply the saved theme before the first paint so the page never flashes the wrong colours.
+    try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 
 <!-- Layout: a full-height sidebar (title + page menu) on the left; header (search + theme, left-aligned so they sit
      beside the title) and content on the right. Below 900px the sidebar dissolves into rows: title + header, tab row, content. -->
@@ -22,44 +29,67 @@
     <a href="#/actors" data-page="actors">Actors</a>
     <a href="#/sources" data-page="sources">Sources &amp; pipeline</a>
   </nav>
+  <p class="fresh" id="fresh"><span class="dot" aria-hidden="true"></span><span id="fresh-text">Connecting to the local server…</span></p>
 </div>
 <div class="main-col">
 <header class="top">
   <div class="find">
-    <input id="find" type="search" placeholder="Search actors, victims, CVEs, wallets, IoCs" aria-label="Search everything" autocomplete="off" maxlength="100">
-    <div class="results hidden" id="find-results" role="listbox"></div>
+    <label class="sr-only" for="find">Search actors, victims, CVEs, wallets and indicators</label>
+    <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-results" aria-autocomplete="list"
+           placeholder="Search actors, victims, CVEs, wallets, IoCs" autocomplete="off" maxlength="100">
+    <div class="results hidden" id="find-results" role="listbox" aria-label="Search results"></div>
   </div>
-  <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+  <div class="theme" role="group" aria-label="Colour theme" id="theme">
+    <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+    <button type="button" data-theme="auto" aria-pressed="true" title="Follow the system setting">Auto</button>
+  </div>
 </header>
 <div class="content">
-<section class="window" aria-label="Time window">
+
+<div class="notice hidden" id="notice" role="status">
+  <span id="notice-text"></span>
+  <button class="btn small" type="button" id="notice-apply">Show the new data</button>
+  <button class="toggle" type="button" id="notice-dismiss">Later</button>
+</div>
+
+<section class="window" aria-labelledby="window-title">
   <div class="window-row">
-    <div class="window-title" id="window-title">Time window <span></span></div>
+    <p class="window-title" id="window-title">Time window<span id="window-span"></span></p>
     <div class="presets" role="group" aria-label="Preset windows" id="presets"></div>
     <div class="dates">
-      <label class="muted" for="d-start">From</label><input type="date" id="d-start">
-      <label class="muted" for="d-end">to</label><input type="date" id="d-end" aria-describedby="d-err">
+      <label for="d-start">From</label><input type="date" id="d-start">
+      <label for="d-end">to</label><input type="date" id="d-end" aria-describedby="d-err">
       <span class="date-err" id="d-err" role="alert"></span>
     </div>
   </div>
-  <div class="timebar" id="timebar" aria-label="Claims per week across all data; drag to choose a window"></div>
+  <div class="timebar" id="timebar" tabindex="0" role="group" aria-describedby="window-span"
+       aria-label="Claims per week across all data, with the current window highlighted. Drag to choose a window, or use the keyboard: Left and Right arrows move it a week, Shift with an arrow changes its end, Home and End jump to the start or end of the data."></div>
 </section>
 
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1" aria-busy="false"></main>
+<p class="sr-only" id="live" aria-live="polite"></p>
 
-<footer id="footer">
-  Data: RansomWatch (public domain), ThreatCluster (CC BY 4.0), RansomLook (CC BY 4.0, when updated), MITRE ATT&amp;CK, MISP galaxy,
-  Ransomware Tool and Vulnerability Matrices (BushidoToken, CC BY 4.0), CISA KEV, Cisco Talos, Palo Alto Unit 42 and ESET IoCs,
-  Ransomwhere and the public Bitcoin ledger (when updated). Leak sites list organisations that did not pay; every count is a floor,
-  and every listing is a claim by a criminal group, not a confirmed breach.
-  <br>Machine access: STIX 2.1 over TAXII 2.1 at <a href="/taxii2/">/taxii2/</a>, and the REST API documented at <a href="/docs">/docs</a>.
+<footer>
+  <div>
+    <p class="ft-h">About the data</p>
+    <p>RansomWatch (public domain), ThreatCluster (CC BY 4.0), RansomLook and Ransomware.live (CC BY 4.0, when updated), MITRE ATT&amp;CK, MISP galaxy,
+    the Ransomware Tool and Vulnerability Matrices (BushidoToken, CC BY 4.0), CISA KEV, Cisco Talos, Palo Alto Unit 42 and ESET IoCs,
+    Ransomwhere and the public Bitcoin ledger (when updated).</p>
+    <p>Leak sites list organisations that did not pay; every count is a floor, and every listing is a claim by a criminal group, not a confirmed breach.</p>
+  </div>
+  <div>
+    <p class="ft-h">Machine access</p>
+    <p>STIX 2.1 over TAXII 2.1 at <a href="/taxii2/">/taxii2/</a>. REST API documented at <a href="/docs">/docs</a>.</p>
+    <p>Keep the data fresh with <span class="mono">refresh.bat</span> (see the README).</p>
+  </div>
 </footer>
 </div>
 </div>
 </div>
 
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
-<dialog id="dlg"><div id="dlg-body"></div><p><button class="btn secondary" type="button" onclick="this.closest('dialog').close()">Close</button></p></dialog>
+<dialog id="dlg" aria-labelledby="dlg-title"><div id="dlg-body"></div><p><button class="btn secondary" type="button" id="dlg-close">Close</button></p></dialog>
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
