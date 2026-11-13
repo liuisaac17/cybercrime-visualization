@@ -137,4 +137,4 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 
 ## Licenses
 
-Code: yours. Data: see the table above and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Archivo and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.
+Code: yours. Data: see the table above and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Schibsted Grotesk and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.

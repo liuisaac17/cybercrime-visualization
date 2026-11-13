@@ -134,16 +134,22 @@ const App = (() => {
     t.textContent = `${fmt.date(state.start)} to ${fmt.date(state.end)}, ${fmt.plural(fmt.days(state.start, state.end), "day")}`;
   }
 
-  // ---------- menu underline: one bar that slides to the active tab
-  // Progressive enhancement: CSS underlines the active tab itself until nav gets .has-ind.
+  // ---------- menu marker: one bar that slides to the active page
+  // Sidebar (column): a 3px bar on the left of the item. Tab row (narrow screens): a 2px underline.
+  // Progressive enhancement: CSS marks the active page itself until nav gets .has-ind.
   let navInd = null;
   function placeNavIndicator(animate) {
     const nav = $("nav.pages"), cur = nav && nav.querySelector('a[aria-current="page"]');
     if (!nav || !cur) return;
     if (!navInd) { navInd = h("span", { class: "nav-ind", "aria-hidden": "true" }); nav.appendChild(navInd); nav.classList.add("has-ind"); }
     navInd.classList.toggle("no-anim", !animate);
-    navInd.style.width = cur.offsetWidth + "px";
-    navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop + cur.offsetHeight - 2}px)`;
+    if (getComputedStyle(nav).flexDirection === "column") {
+      navInd.style.width = "3px"; navInd.style.height = cur.offsetHeight + "px";
+      navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop}px)`;
+    } else {
+      navInd.style.width = cur.offsetWidth + "px"; navInd.style.height = "2px";
+      navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop + cur.offsetHeight - 2}px)`;
+    }
     if (!animate) void navInd.offsetWidth;   // commit the jump before transitions are re-enabled
     navInd.classList.remove("no-anim");
   }

@@ -1,10 +1,12 @@
 /* Cybercrime Visualization — ink on cool blue-gray. Colour means one thing: the kind of entity
    (actor, victim, indicator, wallet, CVE, tool). The time-window yellow marks what you're looking at. */
-@font-face { font-family: "Archivo"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
-  src: url(vendor/fonts/archivo-latin-wdth-normal.woff2) format("woff2-variations");
+/* Schibsted Grotesk (SIL OFL, vendor/fonts/SchibstedGrotesk-OFL.txt): variable weight 400-900, no width axis,
+   so the font-stretch values below have no effect. Latin + latin-ext split as published by fontsource. */
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-display: swap; font-weight: 400 900;
+  src: url(vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2) format("woff2-variations");
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: "Archivo"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
-  src: url(vendor/fonts/archivo-latin-ext-wdth-normal.woff2) format("woff2-variations");
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-display: swap; font-weight: 400 900;
+  src: url(vendor/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2) format("woff2-variations");
   unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 @font-face { font-family: "Plex Mono"; font-style: normal; font-display: swap; font-weight: 400;
   src: url(vendor/fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); }
@@ -17,9 +19,10 @@
   --k-report: #66727f; --k-place: #9aa5b1;
   --seq-0: #e3edf9; --seq-1: #b7d3f6; --seq-2: #86b6ef; --seq-3: #5598e7; --seq-4: #2a78d6; --seq-5: #1c5cab; --seq-6: #104281;
   --up: #a33a2a; --down: #1f6b3a;
-  --sans: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --r: 3px;
+  --bar-h: 68px;   /* header height = sidebar title block height, so their bottom rules meet */
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
@@ -54,24 +57,47 @@ button, input, select { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
 /* ---------------------------------------------------------------- frame */
-.top { display: flex; align-items: center; gap: 12px 20px; padding: 0 24px; min-height: 60px; flex-wrap: wrap;
-  background: var(--surface); border-bottom: 1px solid var(--rule); margin-bottom: 20px; }
-.mark { font-stretch: 122%; font-weight: 780; font-size: 19px; letter-spacing: -.01em; line-height: 1; text-decoration: none; color: var(--ink);
-  display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.mark small { font-stretch: 85%; font-weight: 500; font-size: 13px; color: var(--muted); letter-spacing: 0; }
-nav.pages { display: flex; gap: 2px; flex-wrap: wrap; align-self: stretch; position: relative; }
-nav.pages a { display: flex; align-items: center; padding: 0 12px; color: var(--ink-2); text-decoration: none; font-weight: 520;
-  border-bottom: 2px solid transparent; margin-bottom: -1px; }   /* active tab sits on the header rule */
-nav.pages a:hover { color: var(--ink); border-bottom-color: var(--axis); }
-nav.pages a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 620; }
-nav.pages.has-ind a[aria-current="page"] { border-bottom-color: transparent; }   /* the sliding bar takes over */
-.nav-ind { position: absolute; top: 0; left: 0; height: 2px; background: var(--ink); pointer-events: none;
-  transition: transform .28s cubic-bezier(.2, .7, .2, 1), width .28s cubic-bezier(.2, .7, .2, 1); }
+.top { display: flex; align-items: center; justify-content: center; gap: 12px 8px; padding: 0 24px;   /* search + theme centred as a pair */ min-height: var(--bar-h); flex-wrap: wrap;
+  background: var(--surface); border-bottom: 1px solid var(--rule); }
+/* title block at the top of the sidebar: title, then the subtitle on its own line */
+.mark { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--bar-h); padding: 10px 12px 10px 20px;
+  text-decoration: none; color: var(--ink);
+  font-weight: 760; font-size: 16px; letter-spacing: -.01em; line-height: 1.1; }   /* title and subtitle each fit the 240px sidebar on one line */
+.mark small { font-weight: 500; font-size: 11.5px; color: var(--muted); letter-spacing: 0; line-height: 1.25; }
+/* page menu: a sidebar that stays beside the content; a tab row above it below 900px */
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
+.sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column;
+  background: var(--surface); border-right: 1px solid var(--rule); }
+.main-col { min-width: 0; }
+.content { min-width: 0; padding-top: 24px; }
+nav.pages { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; }
+nav.pages a { position: relative; display: block; padding: 9px 14px; border-radius: var(--r); color: var(--ink-2); text-decoration: none; font-weight: 520; }
+nav.pages a:hover { background: var(--well); color: var(--ink); }
+nav.pages a[aria-current="page"] { background: var(--well); color: var(--ink); font-weight: 620; box-shadow: inset 3px 0 0 var(--ink); }
+nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding bar takes over */
+.nav-ind { position: absolute; top: 0; left: 0; background: var(--ink); pointer-events: none;
+  transition: transform .28s cubic-bezier(.2, .7, .2, 1), width .28s cubic-bezier(.2, .7, .2, 1), height .28s cubic-bezier(.2, .7, .2, 1); }
 .nav-ind.no-anim { transition: none; }
-.top .spacer { flex: 1; }
+/* narrow: the sidebar's pieces become rows (display: contents lets them join the shell grid) */
+@media (max-width: 899px) {
+  .shell { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "mark top" "nav nav" "content content"; }
+  .sidebar, .main-col { display: contents; }
+  .mark { grid-area: mark; background: var(--surface); padding: 10px 0 10px 20px; border-bottom: 1px solid var(--rule); }   /* part of the top bar here */
+  .top { grid-area: top; }
+  nav.pages { grid-area: nav; flex-direction: row; overflow-x: auto; scrollbar-width: none;
+    padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--rule); }
+  nav.pages a { padding: 12px 10px; white-space: nowrap; border-radius: 0; }
+  nav.pages a:hover, nav.pages a[aria-current="page"] { background: none; }
+  nav.pages a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--ink); }
+  .content { grid-area: content; padding-top: 20px; }
+}
+@media (max-width: 640px) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "mark" "top" "nav" "content"; }
+  .mark { border-bottom: 0; padding: 12px 14px 0; min-height: 0; }
+}
 .find { position: relative; }
-.find input { width: min(250px, 60vw); padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
-.find .results { position: absolute; right: 0; top: calc(100% + 4px); width: min(440px, 92vw); max-height: 70vh; overflow: auto; z-index: 30;
+.find input { width: min(375px, 60vw); padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
+.find .results { position: absolute; left: 0; top: calc(100% + 4px);   /* opens rightward, away from the sidebar */ width: min(440px, 92vw); max-height: 70vh; overflow: auto; z-index: 30;
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.14); }
 .find .results a { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; text-decoration: none; color: var(--ink); }
 .find .results a:hover, .find .results a:focus { background: var(--well); outline: none; }
@@ -278,8 +304,7 @@ dialog::backdrop { background: rgba(10, 16, 24, .45); }
 footer { padding: 0 24px 36px; color: var(--muted); font-size: 12.5px; max-width: 120ch; }
 
 @media (max-width: 640px) {
-  .top { padding: 10px 14px 0; gap: 10px 12px; }
-  .mark { flex: 1 0 100%; }
+  .top { padding: 10px 14px 12px; gap: 10px 12px; min-height: 0; }
   .window { margin: 0 12px; }
   main { padding: 22px 12px 44px; }
   .panel { padding: 16px 16px 18px; }
@@ -290,17 +315,10 @@ footer { padding: 0 24px 36px; color: var(--muted); font-size: 12.5px; max-width
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-@media (max-width: 1360px) { .mark small { display: none; } }
-/* narrower screens: brand, search and theme on one row; the menu gets its own row and scrolls sideways if needed */
-@media (max-width: 1100px) {
-  .top { padding-top: 12px; row-gap: 10px; }
-  nav.pages { order: 2; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; }
-  nav.pages a { padding: 10px; white-space: nowrap; }
-}
 @media (max-width: 640px) {
   .find { flex: 1; min-width: 0; }
   .find input { width: 100%; }
-  .top .spacer { display: none; }
+  .find .results { left: 0; right: 0; width: auto; }   /* match the search box so the list stays on screen */
 }
 .callout { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; padding: 10px 14px;
   background: var(--surface); border-left: 3px solid var(--select); border-radius: 0 var(--r) var(--r) 0; }
