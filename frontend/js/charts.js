@@ -1,55 +1,72 @@
 // Shared chart pieces. Thin marks, hairline grid, one hue per job; every chart has a hover layer
-// and a table twin (the "Table" toggle), so no value is only reachable by hovering.
+// and a table twin (the "Table" toggle), so no value is only reachable by hovering or by pointer.
 const Charts = (() => {
   const { h, fmt, tip } = App;
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const SEQ = () => [1, 2, 3, 4, 5, 6].map((i) => css(`--seq-${i}`));
+  let seq = 0;
+
+  // WCAG relative luminance, so a label on a coloured cell always takes the colour (ink or surface) that reads better.
+  function luminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return 0.5;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const textOn = (bg) => (contrast(css("--ink"), bg) >= contrast(css("--surface"), bg) ? "var(--ink)" : "var(--surface)");
 
   // ---------- panel with a chart/table toggle
   function panel(parent, { title, note, span = 12, table, flat }) {
-    const body = h("div", { class: "chart" });
-    const tableBox = h("div", { class: "hidden scroll" });
-    const noteEl = h("p", { class: "note" });
+    const id = `panel-${++seq}`;
+    const body = h("div", { class: "chart", id: `${id}-chart` });
+    const tableBox = h("div", { class: "hidden scroll", id: `${id}-table` });
+    const noteEl = h("p", { class: "note", id: `${id}-note` });
     if (note) noteEl.textContent = note;
     let showing = "chart";
     const toggle = table ? h("button", { class: "toggle", type: "button", "aria-pressed": "false", text: "Table",
+      "aria-label": `Show as table: ${title || "this chart"}`, "aria-controls": `${id}-table ${id}-chart`,
       onclick: () => {
         showing = showing === "chart" ? "table" : "chart";
         toggle.textContent = showing === "chart" ? "Table" : "Chart";
+        toggle.setAttribute("aria-label", `${showing === "chart" ? "Show as table" : "Show as chart"}: ${title || "this chart"}`);
         toggle.setAttribute("aria-pressed", String(showing === "table"));
         body.classList.toggle("hidden", showing === "table");
         tableBox.classList.toggle("hidden", showing === "chart");
         if (showing === "table") { tableBox.replaceChildren(); renderTable(tableBox, table()); }
+        App.announce(`${title || "Chart"} shown as ${showing}.`);
       } }) : null;
-    const el = h("section", { class: `panel span-${span}${flat ? " flat" : ""}` },
-      h("div", { class: "panel-head" }, h("div", { class: "grow" }, title ? h("h2", { text: title }) : null, noteEl), toggle),
+    const el = h("section", { class: `panel span-${span}${flat ? " flat" : ""}`, "aria-labelledby": title ? `${id}-h` : null },
+      h("div", { class: "panel-head" }, h("div", { class: "grow" }, title ? h("h2", { text: title, id: `${id}-h` }) : null, noteEl), toggle),
       body, tableBox);
     parent.appendChild(el);
     return { el, body, note: noteEl };
   }
 
   // ---------- table
-  function renderTable(el, { columns, rows, onRow, sortable = true, initialSort }) {
+  function renderTable(el, { columns, rows, onRow, sortable = true, initialSort, caption }) {
     let sortKey = initialSort?.key, dir = initialSort?.dir || -1;
     const tbl = h("table");
+    if (caption) tbl.appendChild(h("caption", { class: "sr-only", text: caption }));
     const draw = () => {
       const sorted = sortKey ? [...rows].sort((a, b) => {
         const x = a[sortKey], y = b[sortKey];
         return (typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""))) * dir;
       }) : rows;
       const thead = h("thead", {}, h("tr", {}, columns.map((c) => {
-        const label = sortable ? h("button", { type: "button", onclick: () => { dir = sortKey === c.key ? -dir : -1; sortKey = c.key; draw(); },
-          text: c.label + (sortKey === c.key ? (dir > 0 ? " ▲" : " ▼") : "") }) : c.label;
+        const label = sortable ? h("button", { type: "button", onclick: () => { dir = sortKey === c.key ? -dir : -1; sortKey = c.key; draw(); } },
+          c.label, sortKey === c.key ? h("span", { "aria-hidden": "true", text: dir > 0 ? " ▲" : " ▼" }) : null) : c.label;
         return h("th", { class: c.align === "r" ? "r" : null, scope: "col",
           "aria-sort": sortKey === c.key ? (dir > 0 ? "ascending" : "descending") : null }, label);
       })));
       const tbody = h("tbody", {}, sorted.map((r) => h("tr", { class: onRow ? "click" : null, onclick: onRow ? () => onRow(r) : null,
-        tabindex: onRow ? 0 : null, onkeydown: onRow ? (e) => { if (e.key === "Enter") onRow(r); } : null },
+        tabindex: onRow ? 0 : null, onkeydown: onRow ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRow(r); } } : null },
         columns.map((c) => {
           const v = c.render ? c.render(r) : c.fmt ? c.fmt(r[c.key]) : r[c.key];
           return h("td", { class: c.align === "r" ? "r" : c.cls || null }, v instanceof Node ? v : (v ?? "—"));
         }))));
-      tbl.replaceChildren(thead, tbody);
+      tbl.replaceChildren(...[tbl.querySelector("caption"), thead, tbody].filter(Boolean));
     };
     draw();
     el.appendChild(h("div", { class: "tablewrap" }, tbl));   // scrolls sideways on narrow screens
@@ -72,7 +89,7 @@ const Charts = (() => {
     for (const t of y.ticks(4).filter(Number.isInteger)) {
       g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(t)).attr("y2", y(t));
       svg.append("text").attr("x", M.l - 6).attr("y", y(t) + 4).attr("text-anchor", "end").attr("class", "tick-label")
-        .attr("fill", "var(--muted)").attr("font-size", 11).text(fmt.int(t));
+        .attr("fill", "var(--muted)").attr("font-size", 11).attr("font-family", "var(--mono)").text(fmt.int(t));
     }
     svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
     const bucketEnd = (t) => {
@@ -82,47 +99,44 @@ const Charts = (() => {
     };
     const partial = (b) => end && bucketEnd(b.t) > end;
     const bw = x.bandwidth();
-    const r = Math.min(3, bw / 2);
-    const barPath = (b) => {
-      const x0 = x(b.t), y0 = y(b.claims), y1 = y(0);
-      if (y1 - y0 < 0.5) return "";
-      const rr = Math.min(r, y1 - y0);
-      return `M${x0},${y1}V${y0 + rr}Q${x0},${y0} ${x0 + rr},${y0}H${x0 + bw - rr}Q${x0 + bw},${y0} ${x0 + bw},${y0 + rr}V${y1}Z`;
-    };
-    svg.append("g").selectAll("path").data(buckets).join("path").attr("d", barPath)
+    svg.append("g").selectAll("rect").data(buckets).join("rect")
+      .attr("x", (b) => x(b.t)).attr("y", (b) => y(b.claims)).attr("width", bw).attr("height", (b) => Math.max(0, y(0) - y(b.claims)))
       .attr("fill", color).attr("fill-opacity", (b) => (partial(b) ? 0.45 : 1));
     // labels: ~8 across
     const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
     const lab = (t) => granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
     svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
       .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
-      .attr("font-size", 11).text((b) => lab(b.t));
+      .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
     // reference events
     const evg = svg.append("g");
-    events.forEach((e, i) => {
+    events.forEach((e) => {
       const t = buckets.find((b) => e.date >= b.t && e.date <= bucketEnd(b.t));
       if (!t) return;
       const ex = x(t.t) + bw / 2;
       evg.append("line").attr("x1", ex).attr("x2", ex).attr("y1", M.t - 6).attr("y2", height - M.b).attr("stroke", "var(--ink)").attr("stroke-width", 1);
-      const tx = evg.append("text").attr("y", M.t - 10 - (i % 2) * 0).attr("font-size", 11.5).attr("fill", "var(--ink)").text(e.label);
+      const tx = evg.append("text").attr("y", M.t - 10).attr("font-size", 11.5).attr("fill", "var(--ink)").text(e.label);
       const w = tx.node().getComputedTextLength();
       tx.attr("x", ex + 4 + w > W - M.r ? ex - 4 - w : ex + 4);
     });
-    // hover layer: the whole column is the target
-    svg.append("g").selectAll("rect").data(buckets).join("rect")
+    // hover/focus layer: the whole column is the target, and it carries its value for keyboard users
+    const span = (b) => granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
+    svg.append("g").selectAll("rect").data(buckets).join("rect").attr("class", "hit")
       .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
       .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null)
+      .attr("role", onPick ? "button" : null)
+      .attr("aria-label", (b) => `${span(b)}: ${fmt.int(b.claims)} ${label}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
       .style("cursor", onPick ? "pointer" : null)
       .on("pointerenter focus", (evt, b) => {
         const rows = [];
-        if (bySource && b.by_source) for (const [k, v] of Object.entries(b.by_source)) rows.push({ text: `${fmt.int(v)} posts seen by ${k}` });
+        if (bySource && b.by_source) for (const [k, v] of Object.entries(b.by_source)) if (v) rows.push({ text: `${fmt.int(v)} posts seen by ${k}` });
         if (partial(b)) rows.push({ text: "Partial: the window ends inside this period" });
-        const span = granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
-        tip.show(evt, span, `${fmt.int(b.claims)} ${label}`, rows);
-        d3.select(evt.currentTarget).attr("fill", "var(--well)").attr("fill-opacity", 0.35);
+        tip.show(evt, span(b), `${fmt.int(b.claims)} ${label}`, rows);
+        d3.select(evt.currentTarget).attr("fill", "var(--well)").attr("fill-opacity", 0.5);
       })
       .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
-      .on("click", (evt, b) => onPick && onPick(b.t, bucketEnd(b.t)));
+      .on("click", (evt, b) => onPick && onPick(b.t, bucketEnd(b.t)))
+      .on("keydown", (evt, b) => { if (onPick && (evt.key === "Enter" || evt.key === " ")) { evt.preventDefault(); onPick(b.t, bucketEnd(b.t)); } });
   }
 
   // ---------- horizontal bars (HTML: wraps and reads well at any width)
@@ -141,45 +155,49 @@ const Charts = (() => {
     el.appendChild(grid);
   }
 
-  // ---------- heatmap: rows x columns, one sequential hue
+  // ---------- heatmap: rows x columns, one sequential hue; the number is printed in every cell wide enough
   function heat(el, { columns, rows }, { onRow, label = "claims" } = {}) {
     el.replaceChildren();
     if (!rows.length) { el.appendChild(h("p", { class: "empty", text: "Nothing in this window." })); return; }
     const W = el.clientWidth || 600;
-    const rowH = 24, top = 22;
+    const rowH = 26, top = 22;
     const labW = Math.min(170, W * 0.28);
     const H = top + rows.length * rowH + 4;
     const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by actor and period`);
-    const x = d3.scaleBand(columns, [labW, W]).paddingInner(0.06);
+    const x = d3.scaleBand(columns, [labW, W]).paddingInner(0.08);
     const max = d3.max(rows, (r) => d3.max(r.cells)) || 1;
     const ramp = SEQ();
     const color = d3.scaleQuantize([1, max], ramp);
     const step = Math.max(1, Math.ceil(columns.length / Math.floor((W - labW) / 54)));
     svg.append("g").selectAll("text").data(columns.filter((c, i) => i % step === 0)).join("text")
-      .attr("x", (c) => x(c) + x.bandwidth() / 2).attr("y", 13).attr("text-anchor", "middle").attr("font-size", 11)
+      .attr("x", (c) => x(c) + x.bandwidth() / 2).attr("y", 13).attr("text-anchor", "middle").attr("font-size", 11).attr("font-family", "var(--mono)")
       .attr("fill", "var(--muted)").text((c) => c);
     rows.forEach((r, i) => {
       const yy = top + i * rowH;
       const gl = svg.append("text").attr("x", labW - 8).attr("y", yy + rowH / 2 + 4).attr("text-anchor", "end").attr("font-size", 12.5)
-        .attr("fill", "var(--ink)").style("cursor", onRow ? "pointer" : null).text(r.name).on("click", () => onRow && onRow(r));
+        .attr("fill", onRow ? "var(--link)" : "var(--ink)").attr("text-decoration", onRow ? "underline" : null)
+        .style("cursor", onRow ? "pointer" : null).text(r.name);
+      if (onRow) gl.attr("tabindex", 0).attr("role", "link").attr("aria-label", `${r.name}, open profile`)
+        .on("click", () => onRow(r)).on("keydown", (evt) => { if (evt.key === "Enter") onRow(r); });
       r.cells.forEach((v, j) => {
-        svg.append("rect").attr("x", x(columns[j])).attr("y", yy + 2).attr("width", x.bandwidth()).attr("height", rowH - 4).attr("rx", 2)
-          .attr("fill", v ? color(v) : "var(--well)")
+        const fill = v ? color(v) : "var(--well)";
+        svg.append("rect").attr("x", x(columns[j])).attr("y", yy + 2).attr("width", x.bandwidth()).attr("height", rowH - 4)
+          .attr("fill", fill).attr("stroke", "var(--grid)").attr("stroke-width", 1)
           .on("pointerenter", (evt) => tip.show(evt, `${r.name}, ${columns[j]}`, `${fmt.int(v)} ${label}`))
           .on("pointerleave", tip.hide);
         if (x.bandwidth() > 34 && v) {
           svg.append("text").attr("x", x(columns[j]) + x.bandwidth() / 2).attr("y", yy + rowH / 2 + 4).attr("text-anchor", "middle")
-            .attr("font-size", 11).attr("pointer-events", "none")
-            .attr("fill", ramp.indexOf(color(v)) >= 3 ? "var(--surface)" : "var(--ink)").text(fmt.int(v));
+            .attr("font-size", 11).attr("font-family", "var(--mono)").attr("pointer-events", "none")
+            .attr("fill", textOn(fill)).text(fmt.int(v));
         }
       });
     });
     const sc = h("div", { class: "scale" }, h("span", { text: "Fewer" }),
-      h("span", { class: "ramp" }, ramp.map((c) => h("span", { style: { background: c } }))), h("span", { text: `More (max ${fmt.int(max)})` }));
+      h("span", { class: "ramp", "aria-hidden": "true" }, ramp.map((c) => h("span", { style: { background: c } }))), h("span", { text: `More (max ${fmt.int(max)})` }));
     el.appendChild(sc);
   }
 
-  // ---------- world map
+  // ---------- world map. Countries with no claims are hatched, so "none" is a pattern, not a paler colour.
   let world = null;
   async function worldMap(el, rows, { label = "claims", onPick } = {}) {
     el.replaceChildren();
@@ -193,23 +211,28 @@ const Charts = (() => {
     const ramp = SEQ();
     const color = d3.scaleQuantile(rows.map((r) => Math.log10(r.claims + 1)), ramp);
     const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by victim country`);
+    const pid = `hatch-${++seq}`;
+    svg.append("defs").append("pattern").attr("id", pid).attr("width", 6).attr("height", 6).attr("patternUnits", "userSpaceOnUse")
+      .attr("patternTransform", "rotate(45)").call((p) => {
+        p.append("rect").attr("width", 6).attr("height", 6).attr("fill", "var(--well)");
+        p.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 6).attr("stroke", "var(--rule)").attr("stroke-width", 1.5);
+      });
     svg.append("g").selectAll("path").data(feats).join("path").attr("d", path)
-      .attr("fill", (f) => (byNum.get(f.id) ? color(Math.log10(byNum.get(f.id).claims + 1)) : "var(--well)"))
+      .attr("fill", (f) => (byNum.get(f.id) ? color(Math.log10(byNum.get(f.id).claims + 1)) : `url(#${pid})`))
       .attr("stroke", "var(--surface)").attr("stroke-width", 0.6)
       .style("cursor", (f) => (onPick && byNum.get(f.id) ? "pointer" : null))
       .on("pointerenter", (evt, f) => {
         const r = byNum.get(f.id);
-        tip.show(evt, r ? r.name : f.properties.name, r ? `${fmt.int(r.claims)} ${label}` : `No ${label}`);
+        tip.show(evt, r ? r.name : f.properties.name, r ? `${fmt.int(r.claims)} ${label}` : `No ${label} recorded`);
         d3.select(evt.currentTarget).attr("stroke", "var(--ink)").attr("stroke-width", 1.2).raise();
       })
       .on("pointerleave", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("stroke", "var(--surface)").attr("stroke-width", 0.6); })
       .on("click", (evt, f) => { const r = byNum.get(f.id); if (r && onPick) onPick(r); });
     el.appendChild(h("div", { class: "scale" }, h("span", { text: "1" }),
-      h("span", { class: "ramp" }, ramp.map((c) => h("span", { style: { background: c } }))),
-      h("span", { text: `${fmt.int(max)} ${label} (log scale)` }), h("span", { style: { marginLeft: "12px" } },
-        h("span", { style: { display: "inline-block", width: "10px", height: "10px", background: "var(--well)", border: "1px solid var(--rule)", verticalAlign: "-1px" } }),
-        " none recorded")));
+      h("span", { class: "ramp", "aria-hidden": "true" }, ramp.map((c) => h("span", { style: { background: c } }))),
+      h("span", { text: `${fmt.int(max)} ${label} (log scale)` }),
+      h("span", {}, h("span", { class: "swatch", "aria-hidden": "true", style: { background: "repeating-linear-gradient(45deg, var(--well) 0 2px, var(--rule) 2px 3px)" } }), "none recorded")));
   }
 
-  return { panel, renderTable, timeBars, hbars, heat, worldMap, css };
+  return { panel, renderTable, timeBars, hbars, heat, worldMap, css, textOn, contrast };
 })();

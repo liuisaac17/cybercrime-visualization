@@ -19,6 +19,9 @@ from .models import (Actor, ActorFact, ActorRecord, Document, ErLink, Extraction
                      PipelineRun, Report, Sighting, Source, StixMember, Victim, Vulnerability, Wallet, WalletTx)
 from .normalize import SECTOR_LABELS
 
+# Leak-site crawlers whose sightings count as claims (bit i of a claim's source mask = LEAK_SOURCES order).
+LEAK_SOURCES = ("ransomwatch", "threatcluster", "ransomlook", "ransomwarelive")
+
 COUNTRIES = {c["a2"]: c for c in json.loads((Path(__file__).parent / "data" / "countries.json").read_text(encoding="utf-8"))}
 
 
@@ -85,7 +88,7 @@ class Data:
 
     def _load(self, s: Session, v: tuple) -> Snapshot:
         src_names = {i: n for i, n in s.execute(select(Source.id, Source.name))}
-        leak_ids = sorted(i for i, n in src_names.items() if n in ("ransomwatch", "threatcluster", "ransomlook"))
+        leak_ids = sorted(i for i, n in src_names.items() if n in LEAK_SOURCES)
         bit = {sid: 1 << k for k, sid in enumerate(leak_ids)}
         vsrc = defaultdict(int)
         posts = []

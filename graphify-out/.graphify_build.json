@@ -1,0 +1,1 @@
+{"excludes": ["data/raw/**", "frontend/vendor/**", "db/**", "graphify-out/**"]}

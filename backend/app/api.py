@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +36,16 @@ engine = create_engine(settings.database_url, pool_pre_ping=True)
 app = FastAPI(title="Cybercrime Visualization API", version="0.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
+
+
+@app.middleware("http")
+async def revalidate_static(request, call_next):
+    """The dashboard's files change with every release and carry no version in their names, so tell browsers to
+    revalidate them each time (ETag -> 304, cheap) instead of serving a stale index.html with new scripts."""
+    response = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/taxii2/")):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 try:
     import redis
@@ -80,14 +90,34 @@ def health(s: Session = Depends(db)):
             "neo4j": kg.store_status(), "search_outbox_pending": pending}
 
 
+def refresh_status() -> dict | None:
+    """What app.scheduler last wrote (db/refresh-status.json), plus when it last touched the file."""
+    p = Path(settings.refresh_status_path)
+    try:
+        st = json.loads(p.read_text(encoding="utf-8"))
+        st["heartbeat"] = datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
+        return st
+    except (OSError, ValueError):
+        return None
+
+
 @api.get("/meta")
 def meta(s: Session = Depends(db)):
     snap = Q.DATA.get(s)
     runs = {}
+    updated = None
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
         runs[r.stage] = {"status": r.status, "finished": Q.ymd(r.finished_at), "error": r.error}
+        if r.status == "ok" and r.finished_at and (updated is None or r.finished_at > updated):
+            updated = r.finished_at
     return {"first": snap.first, "last": snap.last, "leak_sources": snap.sources, "db": s.bind.dialect.name,
-            "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat()}
+            "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat(),
+            "claims": len(snap.claims),
+            # the dashboard polls these to notice new data without reloading everything
+            "data_version": ".".join(str(x) for x in snap.version),
+            # SQLite hands back naive datetimes (stored as UTC); say so, or browsers read them as local time
+            "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
+            "refresh": refresh_status()}
 
 
 # ================================================================== overview
@@ -356,6 +386,7 @@ def sources(s: Session = Depends(db)):
         "payments": dict(s.execute(select(Source.name, func.count()).join(WalletTx, WalletTx.source_id == Source.id).group_by(Source.name)).all()),
     }
     coll_of = {"ransomwatch": ["leak-ransomwatch"], "threatcluster": ["leak-threatcluster"], "ransomlook": ["leak-ransomlook"],
+               "ransomwarelive": ["leak-ransomwarelive"],
                "threatcluster-incidents": ["incidents-threatcluster"], "talos-iocs": ["iocs-talos"], "unit42-iocs": ["iocs-unit42"],
                "eset-iocs": ["iocs-eset"], "mitre-attack": ["attack-enterprise"], "misp-galaxy": ["misp-ransomware"],
                "ransomware-tool-matrix": ["tool-matrix"], "ransomware-vuln-matrix": ["vuln-matrix"], "cisa-kev": ["cisa-kev"],

@@ -1,4 +1,4 @@
-# Cybercrime Visualization Platform v0.3 (ransomware)
+# Cybercrime Visualization Platform v0.4 (ransomware)
 
 A ransomware intelligence dashboard built only on open-source data, structured in four layers so it can grow into a full-stack cybercrime platform:
 
@@ -22,7 +22,7 @@ Everything runs on your computer: code, raw data, database and dashboard. No acc
 
 Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh`.
 
-To refresh everything (new leak-site posts, wallets, payments, re-downloaded datasets): close the dashboard, double-click **`update.bat`**, then start again. See [Updating](#updating).
+To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
@@ -43,8 +43,10 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | Path | What it is |
 |---|---|
 | `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port) |
-| `update.bat` / `update.ps1` / `update.sh` | Refresh all sources and rebuild layers 2 and 3 (`python -m app.pipeline update`) |
-| `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; light and dark; phone width |
+| `update.bat` / `update.ps1` / `update.sh` | One-off refresh of all sources and rebuild of layers 2 and 3 (`python -m app.pipeline update`) |
+| `refresh.bat` / `refresh.ps1` / `refresh.sh` | Keeps the database updating in the background while the dashboard runs (`python -m app.scheduler`) |
+| `scripts/install-refresh-task.ps1` | Registers `refresh.ps1` as a Windows Task Scheduler job that starts at logon (`-Remove` to undo) |
+| `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; light, dark or system theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
 | `backend/app/` | Python, one module per layer (below) |
 | `backend/tests/` | `pip install -r requirements-full.txt`, then `pytest -q` |
 | `db/cti.sqlite` | **The built database** (all layers, about 135 MB). What start.bat uses |
@@ -56,7 +58,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 |---|---|---|
 | 1 Sources | `opendata.py` | Downloads the GitHub datasets (or reads local clones) into `data/raw/` with checksums |
 | | `loaders.py` | Loads each dataset into tables, recording what was loaded from which version |
-| | `sources.py`, `live.py` | Live adapters: RansomLook posts and wallets, Ransomwhere, Bitcoin ledger (mempool.space Esplora API), ThreatFox |
+| | `sources.py`, `live.py` | Live adapters: RansomLook and Ransomware.live posts, RansomLook wallets, Ransomwhere, Bitcoin ledger (mempool.space Esplora API), ThreatFox |
 | | `cryptoaddr.py` | Bitcoin Base58Check and Bech32/Bech32m, Ethereum EIP-55 (own Keccak-256); rejects documentation example addresses |
 | 2 Standardize | `extract.py` | Finds actors, CVEs, wallets, IPs, domains, URLs (defanged or not), emails, ransom amounts, data volumes and countries in prose |
 | | `stix_layer.py` | Builds STIX 2.1 with deterministic ids (UUIDv5), upgrades Talos/Unit 42 STIX 2.0, versions objects by content hash |
@@ -64,6 +66,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | 3 Resolve + graph | `resolve.py` | Actors (union-find over names and aliases, with guards), claims across crawlers, organisations, wallets |
 | | `graph.py` | Builds the knowledge graph; serves it from SQL or Neo4j; outbox sync and reconciliation with Neo4j |
 | | `pipeline.py` | Runs and records every stage (`build`, `derive`, `update`, `graph-sync`) |
+| | `scheduler.py` | Live refresh: new posts every few minutes into the running database, the full pipeline on a schedule on a copy that is swapped in atomically |
 | 4 Serve | `api.py`, `queries.py` | REST API (every endpoint takes `start`/`end`) and static dashboard |
 | Storage | `models.py`, `dbcopy.py` | 25 tables; copy between SQLite and PostgreSQL with row-count verification |
 
@@ -82,18 +85,47 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | BTC-USD daily close | ledger | for valuing payments | public market data |
 | **Live, via update.bat** | | | |
 | [RansomLook](https://www.ransomlook.io) | leak-site posts, wallets | new posts since the newest stored one; Bitcoin wallets | CC BY 4.0 |
+| [Ransomware.live](https://www.ransomware.live) | leak-site posts | new posts, with country and sector; only with a free `RANSOMWARELIVE_API_KEY` from https://my.ransomware.live (the keyless API was retired) | CC BY 4.0 |
 | [Ransomwhere](https://ransomwhe.re) | wallets, payments | crowd-sourced ransom addresses with transactions | see site |
 | Bitcoin ledger ([mempool.space](https://mempool.space) API) | payments | incoming payments into known wallets, valued in USD | public blockchain |
 | [ThreatFox](https://threatfox.abuse.ch) | IoCs | only with a free `ABUSECH_AUTH_KEY` | CC0 |
 
 The bundled database has no Ransomwhere, RansomLook or ledger data (they can only be fetched live), so the payments lane is empty until you run update.bat. Sophos IoCs are not included because that repository has no license.
 
-## Updating
+## Keeping the data fresh
+
+`refresh.bat` keeps the database updating while the dashboard is running; the header shows "updated N min ago" and a notice appears on the page when new data has arrived (nothing re-renders behind your back).
+
+```
+refresh.bat                                  new leak-site posts every 10 min, full pipeline every 24 h
+refresh.bat --posts-every 2m --full-every 6h
+refresh.bat --posts-every 30s                as often as you like (RansomLook asks for about one request a minute)
+refresh.bat --full-every 0                   posts only, never the full rebuild
+refresh.bat --once posts                     one incremental pull, then exit (for cron or Task Scheduler)
+refresh.bat --once full --no-opendata        one full refresh without stopping the dashboard
+```
+
+Two tiers, because the full rebuild takes minutes and new posts arrive all day:
+
+| Tier | What | How often | How it stays safe |
+|---|---|---|---|
+| posts | New posts from RansomLook (and Ransomware.live with a key), straight into the live database, each given its actor from the last resolution | every minute if you like; one or two HTTP requests | Append-only. The SQLite file is switched to write-ahead logging, so readers are never blocked |
+| full | `update.bat`'s whole pipeline: datasets, wallets, ledger, ThreatFox, extraction, resolution, STIX, graph | hourly to daily | Runs on a copy of the database; the copy replaces the live file in one SQLite online-backup transaction only if every stage succeeded. A failed run changes nothing |
+
+Status goes to `db/refresh-status.json` and `/api/meta`. To run it without a console window on Windows:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\install-refresh-task.ps1 -PostsEvery 5m -FullEvery 12h
+```
+
+With Docker, the `updater` service in `docker-compose.yml` does the same against PostgreSQL. On Linux, a cron line such as `*/10 * * * * /path/to/refresh.sh --once posts` and a nightly `refresh.sh --once full` work too.
+
+### One-off update
 
 ```
 update.bat                       everything (several minutes)
 update.bat --no-opendata         skip re-downloading the GitHub datasets
-update.bat --skip ledger-btc     skip a live step: ransomlook, ransomwhere, ransomlook-crypto, threatfox, ledger-btc
+update.bat --skip ledger-btc     skip a live step: ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc
 ```
 
 Each step is recorded on the *Sources & pipeline* page; a failing source doesn't stop the others. Rebuilding is deterministic: running it twice changes nothing, and SQLite and PostgreSQL produce byte-identical STIX objects and graph rows.
@@ -108,7 +140,7 @@ On first start the api container copies `db/cti.sqlite` into PostgreSQL (`app.db
 
 - Dashboard: http://localhost:8000 (the *Sources & pipeline* page says whether the graph is served from Neo4j)
 - Neo4j Browser: http://localhost:7474, user `neo4j`, password `cybercrime-dashboard`. Try `MATCH p=(a:Actor {label:'Akira'})-[:CLAIMED]->(:Victim)<-[:CLAIMED]-(b:Actor) RETURN p LIMIT 50`
-- Update inside Docker: `docker compose exec api python -m app.pipeline update`
+- Update inside Docker: `docker compose exec api python -m app.pipeline update` (the `updater` service also does this on a schedule)
 - Start again from scratch: `docker compose down -v`
 
 Neo4j without Docker: set `NEO4J_URI=bolt://localhost:7687` (and `NEO4J_USER`, `NEO4J_PASSWORD`), run `python -m app.pipeline graph-sync`, then start the dashboard. If Neo4j becomes unreachable the dashboard falls back to the SQL copy of the graph and says so.
@@ -135,6 +167,10 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 - Crypto: only Bitcoin payments can be traced from public data. Monero is opaque, attribution of a wallet to a group comes from crowd-sourced or vendor reports, and a payment into a wallet isn't proof that a victim paid.
 - Text extraction is pattern-based. Compared with ThreatCluster's own tags it agrees on most actor names it finds, but misses many tags taken from full articles it doesn't see (the extraction panel shows the numbers).
 
+## Accessibility and design
+
+The dashboard follows WCAG 2.2 Level AA: every colour pair is at or above 4.5:1 for text and 3:1 for interface parts in both themes, every chart has a table twin, every pointer action has a keyboard and non-drag equivalent (the time window answers to the arrow keys, the graph has zoom buttons), the theme switch is three labelled buttons (light, dark, system), and status changes are announced to screen readers. The full checklist, with the contrast table, is in [`docs/accessibility.md`](docs/accessibility.md).
+
 ## Licenses
 
-Code: yours. Data: see the table above and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Archivo and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.
+Code: yours. Data: see the table above (credit RansomLook and Ransomware.live when their posts are shown) and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Archivo and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.

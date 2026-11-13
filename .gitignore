@@ -8,3 +8,21 @@ node_modules/
 backend/.pydeps/
 backend/.python-path.txt
 backend/setup.log
+# written by app.scheduler (live refresh): SQLite write-ahead log, the work copy, and the status file
+db/*.sqlite-wal
+db/*.sqlite-shm
+db/*.building.sqlite*
+db/refresh-status.json
+.claude/launch.json
+
+# graphify knowledge graph: the graph itself, its viewer and its report are committed
+# so anyone with the repo can query the same context. These are either specific to one
+# machine (absolute paths) or regenerable intermediates, so they stay out.
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+graphify-out/.graphify_ast.json
+graphify-out/.graphify_extract.json
+graphify-out/.graphify_semantic.json
+graphify-out/.graphify_detect.json
+graphify-out/.graphify_analysis.json
+graphify-out/cache/

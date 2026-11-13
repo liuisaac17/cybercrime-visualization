@@ -1,8 +1,10 @@
-// Core: routing (#/page/rest?start=&end=&...), the shared time window, API access, formatting, tooltip.
+// Core: routing (#/page/rest?start=&end=&...), the shared time window, API access, formatting, tooltip,
+// theme, search, and the freshness line that watches /api/meta for new data.
 // Every page renders against the same window; changing it re-renders the page.
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
+  const PAGE_TITLE = { overview: "Overview", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
@@ -26,6 +28,12 @@ const App = (() => {
   }
   const $ = (sel, root = document) => root.querySelector(sel);
 
+  // Every page starts the same way: a small-caps eyebrow, the headline (the page's h1), an optional sentence.
+  function head(main, eyebrow, lede, sub, { wide = true } = {}) {
+    main.append(h("p", { class: "eyebrow", text: eyebrow }), h("h1", { class: `lede${wide ? " lede-wide" : ""}`, text: lede }));
+    if (sub) main.appendChild(h("p", { class: "sub", text: sub }));
+  }
+
   // ---------- formatting
   const nf = new Intl.NumberFormat("en-US");
   const fmt = {
@@ -39,6 +47,14 @@ const App = (() => {
     },
     month: (s) => new Date(s.slice(0, 7) + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }),
     days: (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1,
+    ago(iso) {
+      if (!iso) return null;
+      const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+      if (s < 90) return "just now";
+      if (s < 3600) return `${Math.round(s / 60)} min ago`;
+      if (s < 86400 * 2) return `${Math.round(s / 3600)} h ago`;
+      return `${Math.round(s / 86400)} days ago`;
+    },
     change(now, before) {
       if (before == null || before === 0) return null;
       const c = (now - before) / before;
@@ -50,7 +66,17 @@ const App = (() => {
     sector: "Sector", technique: "ATT&CK technique", tool: "Tool", cve: "Vulnerability", indicator: "Indicator", report: "Report", wallet: "Wallet" };
   const kindChip = (kind, label) => h("span", { class: `kind ${kind}` }, h("i", { "aria-hidden": "true" }), label ?? KIND_LABEL[kind] ?? kind);
 
-  // ---------- tooltip
+  // ---------- status messages for assistive tech (WCAG 4.1.3): one polite live region
+  let liveT = null;
+  function announce(text) {
+    const el = $("#live");
+    if (!el) return;
+    clearTimeout(liveT);
+    el.textContent = "";
+    liveT = setTimeout(() => { el.textContent = text; }, 50);
+  }
+
+  // ---------- tooltip (hover or focus; Escape hides it, WCAG 1.4.13)
   const tipEl = () => $("#tip");
   const tip = {
     show(evt, title, value, rows) {
@@ -64,8 +90,9 @@ const App = (() => {
       }
       t.style.display = "block";
       const w = t.offsetWidth, ht = t.offsetHeight;
-      const x = evt.clientX ?? (evt.target.getBoundingClientRect().left + 10);
-      const y = evt.clientY ?? (evt.target.getBoundingClientRect().top);
+      const box = evt.target?.getBoundingClientRect ? evt.target.getBoundingClientRect() : null;
+      const x = evt.clientX ?? (box ? box.left + box.width / 2 : 20);
+      const y = evt.clientY ?? (box ? box.top : 20);
       t.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, x + 14)) + "px";
       t.style.top = Math.max(6, y - ht - 12) + "px";
     },
@@ -130,8 +157,7 @@ const App = (() => {
       onclick: () => setWindow(s, e), text: label })));
     $("#d-start").value = state.start; $("#d-end").value = state.end;
     $("#d-start").min = $("#d-end").min = meta.first; $("#d-start").max = $("#d-end").max = meta.last;
-    const t = $("#window-title span");
-    t.textContent = `${fmt.date(state.start)} to ${fmt.date(state.end)}, ${fmt.plural(fmt.days(state.start, state.end), "day")}`;
+    $("#window-span").textContent = `${fmt.date(state.start)} to ${fmt.date(state.end)}, ${fmt.plural(fmt.days(state.start, state.end), "day")}`;
   }
 
   // ---------- render loop
@@ -146,7 +172,10 @@ const App = (() => {
       return;
     }
     Object.assign(state, r, { start, end });
-    document.querySelectorAll("nav.pages a").forEach((a) => a.setAttribute("aria-current", a.dataset.page === state.page ? "page" : "false"));
+    document.querySelectorAll("nav.pages a").forEach((a) => {
+      if (a.dataset.page === state.page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    document.title = `${PAGE_TITLE[state.page] || "Overview"} · Cybercrime Visualization`;
     drawWindowControls();
     Timebar.update(state.start, state.end);
     const key = JSON.stringify([state.page, state.rest, state.params]);
@@ -156,87 +185,179 @@ const App = (() => {
     ctrl = new AbortController();
     const page = pages[state.page] || pages.overview;
     const main = $("#main");
-    document.body.classList.add("loading");
+    main.setAttribute("aria-busy", "true");
+    announce(`Loading ${PAGE_TITLE[state.page] || "overview"}…`);
     try {
       await page.render(main, state, ctrl.signal);
+      announce(`${PAGE_TITLE[state.page] || "Overview"} loaded, ${$("#window-span").textContent}.`);
     } catch (e) {
       if (e.name !== "AbortError") {
-        main.replaceChildren(h("p", { class: "lede", text: "This view could not load." }),
+        main.replaceChildren(h("h1", { class: "lede", text: "This view could not load." }),
           h("p", { class: "sub", text: `${e.message}. Check that the server is running (start.bat), then reload.` }));
+        announce("This view could not load.");
         console.error(e);
       }
     } finally {
-      document.body.classList.remove("loading");
+      main.setAttribute("aria-busy", "false");
     }
   }
 
-  // ---------- global search
+  // ---------- global search: a combobox with a listbox of links (arrow keys move, Enter opens, Escape closes)
   function wireSearch() {
     const input = $("#find"), box = $("#find-results");
-    let t = null, seq = 0;
+    let t = null, seq = 0, active = -1;
+    const options = () => [...box.querySelectorAll('[role="option"]')];
+    const close = () => { box.classList.add("hidden"); input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; };
+    const open = () => { box.classList.remove("hidden"); input.setAttribute("aria-expanded", "true"); };
+    const mark = (i) => {
+      const opts = options();
+      opts.forEach((o, j) => o.setAttribute("aria-selected", String(j === i)));
+      active = i;
+      if (i >= 0) { input.setAttribute("aria-activedescendant", opts[i].id); opts[i].scrollIntoView({ block: "nearest" }); }
+      else input.removeAttribute("aria-activedescendant");
+    };
     input.addEventListener("input", () => {
       clearTimeout(t);
       const q = input.value.trim();
-      if (q.length < 2) { box.classList.add("hidden"); return; }
+      if (q.length < 2) { close(); return; }
       t = setTimeout(async () => {
         const my = ++seq;
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => null);
         if (!res || my !== seq) return;
         box.replaceChildren();
+        let n = 0;
+        const opt = (link, ...kids) => h("a", { href: link, role: "option", id: `find-opt-${n++}`, "aria-selected": "false", onclick: close }, ...kids);
         if (res.entities.length) box.appendChild(h("div", { class: "grp", text: "In the graph" }));
-        for (const n of res.entities.slice(0, 14)) {
-          const link = ["actor", "group"].includes(n.kind) ? href("actors", n.id) : href("graph", "", { node: n.id });
-          box.appendChild(h("a", { href: link, role: "option", onclick: () => box.classList.add("hidden") },
-            kindChip(n.kind, ""), h("span", { text: n.label }), h("span", { class: "muted", text: KIND_LABEL[n.kind] || n.kind })));
+        for (const e of res.entities.slice(0, 14)) {
+          const link = ["actor", "group"].includes(e.kind) ? href("actors", e.id) : href("graph", "", { node: e.id });
+          box.appendChild(opt(link, kindChip(e.kind, ""), h("span", { text: e.label }), h("span", { class: "muted", text: KIND_LABEL[e.kind] || e.kind })));
         }
         if (res.claims.length) box.appendChild(h("div", { class: "grp", text: `Leak-site claims (${fmt.int(res.claims_total)})` }));
         for (const c of res.claims.slice(0, 8)) {
-          box.appendChild(h("a", { href: href("actors", c.actor), role: "option", onclick: () => box.classList.add("hidden") },
-            kindChip("victim", ""), h("span", { text: c.victim }), h("span", { class: "muted", text: `${c.actor_name}, ${fmt.date(c.date)}` })));
+          box.appendChild(opt(href("actors", c.actor), kindChip("victim", ""), h("span", { text: c.victim }), h("span", { class: "muted", text: `${c.actor_name}, ${fmt.date(c.date)}` })));
         }
-        if (!box.children.length) box.appendChild(h("div", { class: "grp", text: "Nothing matches. Try a group name, a CVE or part of an address." }));
-        box.classList.remove("hidden");
+        if (!n) box.appendChild(h("div", { class: "grp", text: "Nothing matches. Try a group name, a CVE or part of an address." }));
+        open();
+        mark(-1);
+        announce(n ? `${n} results. Use the arrow keys to choose one.` : "No results.");
       }, 220);
     });
-    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.classList.add("hidden"); input.blur(); } });
-    document.addEventListener("click", (e) => { if (!e.target.closest(".find")) box.classList.add("hidden"); });
+    input.addEventListener("keydown", (e) => {
+      const opts = options();
+      if (e.key === "Escape") { close(); return; }
+      if (box.classList.contains("hidden") || !opts.length) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); mark((active + 1) % opts.length); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); mark((active - 1 + opts.length) % opts.length); }
+      else if (e.key === "Home") { e.preventDefault(); mark(0); }
+      else if (e.key === "End") { e.preventDefault(); mark(opts.length - 1); }
+      else if (e.key === "Enter" && active >= 0) { e.preventDefault(); opts[active].click(); location.hash = opts[active].getAttribute("href"); }
+    });
+    input.addEventListener("focus", () => { if (box.children.length && input.value.trim().length >= 2) open(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".find")) close(); });
   }
 
+  // ---------- theme: light, dark, or follow the system; remembered per browser
   function wireTheme() {
     const root = document.documentElement;
-    try { const t = localStorage.getItem("theme"); if (t) root.dataset.theme = t; } catch (e) { /* storage blocked */ }
-    $("#theme").addEventListener("click", () => {
-      const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-      root.dataset.theme = dark ? "light" : "dark";
-      try { localStorage.setItem("theme", root.dataset.theme); } catch (e) { /* ignore */ }
+    const buttons = [...document.querySelectorAll("#theme button")];
+    const current = () => root.dataset.theme || "auto";
+    const paint = () => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.theme === current())));
+    const apply = (mode) => {
+      if (mode === "auto") delete root.dataset.theme; else root.dataset.theme = mode;
+      try { if (mode === "auto") localStorage.removeItem("theme"); else localStorage.setItem("theme", mode); } catch (e) { /* storage blocked */ }
+      paint();
       lastKey = ""; render();
       Timebar.redraw();
+      announce(`${mode === "auto" ? "System" : mode[0].toUpperCase() + mode.slice(1)} theme.`);
+    };
+    buttons.forEach((b) => b.addEventListener("click", () => apply(b.dataset.theme)));
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (current() === "auto") { lastKey = ""; render(); Timebar.redraw(); } });
+    paint();
+  }
+
+  // ---------- freshness: the header line, and a notice when the database changed underneath us
+  let pending = null;          // meta of the newer data, until the user asks to see it
+  function describeFresh(m) {
+    const parts = [`Data to ${fmt.date(m.last)}`, `${fmt.int(m.claims)} claims`];
+    const ago = fmt.ago(m.updated_at);
+    if (ago) parts.push(`updated ${ago}`);
+    const r = m.refresh;
+    let dot = "";
+    if (r && r.heartbeat) {
+      const alive = r.running && (Date.now() - Date.parse(r.heartbeat)) < 5 * 60e3;
+      if (alive) {
+        dot = "on";
+        const every = r.posts?.every_s;
+        parts.push(every ? `live refresh every ${every >= 3600 ? `${Math.round(every / 3600)} h` : every >= 60 ? `${Math.round(every / 60)} min` : `${every} s`}` : "live refresh on");
+        if (r.full?.phase === "running") parts.push("full rebuild running");
+      } else {
+        dot = "off";
+        parts.push("live refresh stopped");
+      }
+    }
+    return { text: parts.join(" · "), dot };
+  }
+  function paintFresh(m) {
+    if (!$("#fresh-text")) return;
+    const { text, dot } = describeFresh(m);
+    $("#fresh-text").textContent = text;
+    $("#fresh .dot").className = `dot ${dot}`;
+  }
+  async function pollMeta() {
+    let m;
+    try { m = await fetch("/api/meta", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch (e) { m = null; }
+    if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering."; $("#fresh .dot").className = "dot off"; } return; }
+    if (m.data_version !== meta.data_version) {
+      pending = m;
+      const more = m.claims - meta.claims;
+      $("#notice-text").textContent = more > 0 ? `${fmt.plural(more, "new claim")} arrived since this page loaded.` : "The database was updated since this page loaded.";
+      $("#notice").classList.remove("hidden");
+    }
+    paintFresh(pending || m);
+  }
+  function wireNotice() {
+    if (!$("#notice-apply")) return;           // an older index.html without the notice bar
+    $("#notice-apply").addEventListener("click", async () => {
+      if (!pending) return;
+      meta = pending; pending = null;
+      $("#notice").classList.add("hidden");
+      await Timebar.init($("#timebar"), meta);
+      lastKey = ""; render();
+      announce("Showing the new data.");
     });
+    $("#notice-dismiss").addEventListener("click", () => $("#notice").classList.add("hidden"));
   }
 
   async function start() {
     wireTheme();
     wireSearch();
+    wireNotice();
+    $("#dlg-close")?.addEventListener("click", () => $("#dlg").close());
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") tip.hide(); });
     ["#d-start", "#d-end"].forEach((sel) => $(sel).addEventListener("change", () => {
       const s = $("#d-start").value, e = $("#d-end").value, bad = s && e && s > e;
       $("#d-end").setCustomValidity(bad ? "The end date is before the start date." : "");
-      $("#d-err").textContent = bad ? "End date is before the start date" : "";
+      $("#d-end").setAttribute("aria-invalid", String(!!bad));
+      $("#d-err").textContent = bad ? "The end date is before the start date. Choose an end date on or after the start date." : "";
       if (s && e && !bad) setWindow(s, e);
     }));
     try {
       meta = await fetch("/api/meta").then((r) => r.json());
     } catch (e) {
-      $("#main").replaceChildren(h("p", { class: "lede", text: "The local server isn't answering." }),
+      $("#main").replaceChildren(h("h1", { class: "lede", text: "The local server isn't answering." }),
         h("p", { class: "sub", text: "Start it with start.bat (Windows) or start.sh, then reload this page." }));
+      if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is not answering.";
       return;
     }
+    paintFresh(meta);
     await Timebar.init($("#timebar"), meta);
     window.addEventListener("hashchange", render);
     let rt = null;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { lastKey = ""; render(); Timebar.redraw(); }, 200); });
+    setInterval(pollMeta, 60e3);
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL,
+  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

@@ -30,6 +30,7 @@ SOURCE_META = {
     "ransomwatch": ("RansomWatch archive", "leak-site", "https://github.com/joshhighet/ransomwatch", "Unlicense"),
     "threatcluster": ("ThreatCluster leak-site victims", "leak-site", "https://threatcluster.io/datasets", "CC BY 4.0"),
     "ransomlook": ("RansomLook", "leak-site", "https://www.ransomlook.io", "CC BY 4.0"),
+    "ransomwarelive": ("Ransomware.live", "leak-site", "https://www.ransomware.live", "CC BY 4.0 (see ransomware.live terms)"),
     "threatcluster-incidents": ("ThreatCluster incident summaries", "text", "https://threatcluster.io/datasets", "CC BY 4.0"),
     "talos-iocs": ("Cisco Talos IOCs", "ioc", "https://github.com/Cisco-Talos/IOCs", "CC0 1.0"),
     "unit42-iocs": ("Palo Alto Unit 42 IOCs", "ioc", "https://github.com/pan-unit42/iocs", "MIT"),

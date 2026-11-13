@@ -7,18 +7,17 @@ App.pages.timeline = {
     const [tl, prof] = await Promise.all([api("/timeline", { ...win(), actor }), actor ? api(`/actors/${actor}`, win()) : null]);
     main.replaceChildren();
     const title = actor ? `Everything dated about ${prof.name}` : "Everything dated, all groups";
-    main.appendChild(h("p", { class: "lede lede-wide", text: title }));
-    main.appendChild(h("p", { class: "sub", text: actor
+    App.head(main, "Timeline", title, actor
       ? "Its leak-site claims, the news and malware reports that name it, CVEs it is reported to exploit (when CISA added them to KEV), and payments into wallets attributed to it."
-      : "Leak-site claims, ransomware news, malware IoC reports, CVEs CISA flags as used in ransomware campaigns (on the day they were added to KEV), and payments into known ransom wallets." }));
+      : "Leak-site claims, ransomware news, malware IoC reports, CVEs CISA flags as used in ransomware campaigns (on the day they were added to KEV), and payments into known ransom wallets.");
 
     // actor picker
     const picker = h("div", { class: "picker" });
     const sug = h("div", { class: "suggest" });
-    const inp = h("input", { type: "search", placeholder: "Choose a group", "aria-label": "Choose a group", value: actor ? prof.name : "" });
+    const inp = h("input", { type: "search", id: "tl-group", placeholder: "Type a group name", value: actor ? prof.name : "", autocomplete: "off" });
     const res = h("div", { class: "results hidden" });
     sug.append(inp, res);
-    picker.append(...[h("label", { class: "muted", text: "Group" }), sug,
+    picker.append(...[h("label", { for: "tl-group", text: "Group" }), sug,
       actor ? h("button", { class: "btn secondary", type: "button", text: "All groups", onclick: () => App.go("timeline", "", {}) }) : null,
       actor ? h("a", { href: href("actors", actor), text: `${prof.name} profile` }) : null].filter(Boolean));
     let t = null;
@@ -43,8 +42,8 @@ App.pages.timeline = {
     ];
     const panel = h("section", { class: "panel" });
     main.appendChild(panel);
-    panel.appendChild(h("div", { class: "legend" }, h("span", { class: "kind victim" }, h("i"), "Claims per period"),
-      ...lanes.map((l) => App.kindChip(l.kind, `${l.label} (${fmt.int((tl.lanes[l.key] || []).length)})`))));
+    panel.appendChild(h("ul", { class: "legend", "aria-label": "Lanes" }, h("li", {}, App.kindChip("victim", "Claims per period")),
+      ...lanes.map((l) => h("li", {}, App.kindChip(l.kind, `${l.label} (${fmt.int((tl.lanes[l.key] || []).length)})`)))));
     const box = h("div", { class: "chart lanes" });
     panel.appendChild(box);
     const W = box.clientWidth || 900, narrow = W < 640, L = narrow ? 4 : Math.min(150, W * 0.2);
@@ -90,9 +89,11 @@ App.pages.timeline = {
         .attr("d", (p) => d3.symbol(shapes[l.kind], amt ? amt(p.e.usd || 0) : 42)())
         .attr("transform", (p) => `translate(${p.px},${p.py})`).attr("fill", `var(--k-${l.kind})`)
         .attr("stroke", "var(--surface)").attr("stroke-width", 1).attr("tabindex", pts.length < 300 ? 0 : null)
+        .attr("role", (p) => (p.e.url ? "link" : null)).attr("aria-label", (p) => `${l.label}, ${fmt.date(p.e.date)}: ${p.e.label}${p.e.url ? ". Opens the source in a new tab" : ""}`)
         .on("pointerenter focus", (evt, p) => tip.show(evt, fmt.date(p.e.date), p.e.label, [{ text: p.e.source || l.label }]))
         .on("pointerleave blur", tip.hide)
-        .on("click", (evt, p) => p.e.url && window.open(p.e.url, "_blank", "noopener"));
+        .on("click", (evt, p) => p.e.url && window.open(p.e.url, "_blank", "noopener"))
+        .on("keydown", (evt, p) => { if (evt.key === "Enter" && p.e.url) window.open(p.e.url, "_blank", "noopener"); });
       if (!evs.length) svg.append("text").attr("x", L + 6).attr("y", y0 + laneH - 14).attr("font-size", 12).attr("fill", "var(--muted)")
         .text(l.key === "payments" ? (narrow ? "No payment data yet: run update.bat" : "No payment data yet: run update.bat to pull wallets (Ransomwhere, RansomLook) and the Bitcoin ledger.") : "None in this window");
     });
@@ -119,7 +120,7 @@ App.pages.timeline = {
     const ul = h("ul");
     for (const e of all.slice(0, 400)) {
       ul.appendChild(h("li", {}, h("time", { datetime: e.date, text: fmt.date(e.date) }), App.kindChip(e.lane.kind, ""), " ",
-        e.url ? h("a", { href: e.url, target: "_blank", rel: "noopener", text: e.label }) : e.label,
+        e.url ? h("a", { href: e.url, target: "_blank", rel: "noopener", text: e.label, "aria-label": `${e.label} (opens in a new tab)` }) : e.label,
         e.source ? h("span", { class: "muted", text: `  ${e.source}` }) : null));
     }
     if (all.length > 400) ul.appendChild(h("li", { class: "muted", text: `and ${fmt.int(all.length - 400)} more; narrow the window to see them.` }));
