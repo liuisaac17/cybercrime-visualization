@@ -9,13 +9,13 @@ App.pages.overview = {
       api("/countries", w), api("/sectors", w)]);
     main.replaceChildren();
 
-    // lede: the window in one sentence
+    // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
+    // the numbers row below and the time-window bar above)
     const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims) : null;
-    const lede = h("p", { class: "lede lede-wide" },
-      `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`,
-      ch ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : ".");
+    const lede = h("p", { class: "lede", text: "Bottom Line Up Front" });
     const facts = h("div", { class: "facts" },
       h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
+      h("div", {}, h("b", { text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
       ov.prior ? h("div", {}, h("b", { class: ch ? ch.cls : "", text: ch ? ch.text : "—" }), h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days` })) : null,
       ov.top_actor ? h("div", {}, h("b", {}, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
         h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
