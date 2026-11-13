@@ -17,8 +17,30 @@ const Charts = (() => {
   const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const textOn = (bg) => (contrast(css("--ink"), bg) >= contrast(css("--surface"), bg) ? "var(--ink)" : "var(--surface)");
 
-  // ---------- panel with a chart/table toggle
-  function panel(parent, { title, note, span = 12, table, flat }) {
+  // ---------- panel: a collapsible box with a chart/table toggle
+  // Each panel is a disclosure (WAI-ARIA APG pattern): the title is a button with aria-expanded that
+  // shows or hides everything below the header. Collapsed content stays in the layout at zero height
+  // (not display:none), so charts drawn while collapsed still measure the panel's real width.
+  // The open/closed choice is remembered per page and title, across re-renders and reloads.
+  const OPEN_KEY = "panels-open";
+  const openState = (() => {
+    try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch (e) { return {}; }
+  })();
+  const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(openState)); } catch (e) { /* storage blocked */ } };
+
+  /**
+   * Add a panel to `parent`.
+   * @param {object} o
+   * @param {string} [o.title]  heading; also the key for remembering open/closed
+   * @param {string} [o.note]   explanatory text, hidden with the body when collapsed
+   * @param {number} [o.span=12] grid columns out of 12
+   * @param {Function} [o.table] returns {columns, rows} for the Table view
+   * @param {boolean} [o.flat]   no box styling
+   * @param {boolean} [o.open=true] default state when the viewer hasn't chosen one
+   * @param {boolean} [o.collapsible=true] false for a fixed panel (also forced when there is no title)
+   * @returns {{el: HTMLElement, body: HTMLElement, note: HTMLElement, setOpen: (open: boolean, remember?: boolean) => void}}
+   */
+  function panel(parent, { title, note, span = 12, table, flat, open = true, collapsible = true }) {
     const id = `panel-${++seq}`;
     const body = h("div", { class: "chart", id: `${id}-chart` });
     const tableBox = h("div", { class: "hidden scroll", id: `${id}-table` });
@@ -37,11 +59,37 @@ const Charts = (() => {
         if (showing === "table") { tableBox.replaceChildren(); renderTable(tableBox, table()); }
         App.announce(`${title || "Chart"} shown as ${showing}.`);
       } }) : null;
-    const el = h("section", { class: `panel span-${span}${flat ? " flat" : ""}`, "aria-labelledby": title ? `${id}-h` : null },
-      h("div", { class: "panel-head" }, h("div", { class: "grow" }, title ? h("h2", { text: title, id: `${id}-h` }) : null, noteEl), toggle),
-      body, tableBox);
+
+    const canCollapse = collapsible && !!title;
+    const key = `${App.state.page}:${title}`;
+    let isOpen = canCollapse && key in openState ? !!openState[key] : true;
+    if (canCollapse && !(key in openState)) isOpen = open;
+    const bodyId = `${id}-body`;
+    const inner = h("div", { class: "panel-inner" }, noteEl, body, tableBox);
+    const region = h("div", { class: "panel-body", id: bodyId }, inner);
+    const heading = !title ? null : canCollapse
+      ? h("h2", { id: `${id}-h` }, h("button", { class: "disclose", type: "button", "aria-expanded": String(isOpen), "aria-controls": bodyId,
+          onclick: () => setOpen(!isOpen, true) },
+          h("span", { class: "chev", "aria-hidden": "true" }),
+          h("span", { text: title })))
+      : h("h2", { text: title, id: `${id}-h` });
+    const el = h("section", { class: `panel span-${span}${flat ? " flat" : ""}${canCollapse ? " collapsible" : ""}`,
+      "aria-labelledby": title ? `${id}-h` : null },
+      h("div", { class: "panel-head" }, h("div", { class: "grow" }, heading), toggle), region);
+    // chevron: static markup parsed as SVG (h() makes HTML-namespace elements), inherits currentColor in both themes
+    const chev = el.querySelector(".chev");
+    if (chev) chev.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    function setOpen(next, remember = false) {
+      if (!canCollapse) return;
+      isOpen = !!next;
+      el.classList.toggle("collapsed", !isOpen);
+      el.querySelector(".disclose").setAttribute("aria-expanded", String(isOpen));
+      if (remember) { openState[key] = isOpen; saveOpen(); }
+    }
+    el.classList.toggle("collapsed", !isOpen);
     parent.appendChild(el);
-    return { el, body, note: noteEl };
+    return { el, body, note: noteEl, setOpen };
   }
 
   // ---------- table

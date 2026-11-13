@@ -173,4 +173,4 @@ The dashboard follows WCAG 2.2 Level AA: every colour pair is at or above 4.5:1 
 
 ## Licenses
 
-Code: yours. Data: see the table above (credit RansomLook and Ransomware.live when their posts are shown) and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Archivo and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.
+Code: yours. Data: see the table above (credit RansomLook and Ransomware.live when their posts are shown) and each `data/raw/<source>/SOURCE.json`; credit CC BY 4.0 sources (ThreatCluster, RansomLook, BushidoToken's matrices) wherever you publish figures. d3 and topojson: ISC/BSD; world-atlas: ISC; Schibsted Grotesk and IBM Plex Mono: SIL OFL (license files in `frontend/vendor/`). Never visit leak sites or download leaked files; this project only uses aggregator metadata.

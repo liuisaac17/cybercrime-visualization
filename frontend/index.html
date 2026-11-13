@@ -6,8 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="Ransomware leak-site claims, actors, indicators, wallets and vulnerabilities from open sources, resolved into one knowledge graph.">
   <title>Overview · Cybercrime Visualization</title>
-  <link rel="preload" href="vendor/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css">
+  <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
+  <link rel="stylesheet" href="app.css?v=20261113i">
   <script>
     // Apply the saved theme before the first paint so the page never flashes the wrong colours.
     try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
@@ -16,37 +17,35 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="masthead">
-  <div class="masthead-row">
-    <a class="mark" href="#/overview" aria-label="Cybercrime Visualization, home">
-      <span class="mark-name">Cybercrime Visualization</span>
-      <span class="mark-tag">Ransomware · open-source intelligence · v0.4</span>
-    </a>
-    <div class="masthead-tools">
-      <div class="find">
-        <label class="sr-only" for="find">Search actors, victims, CVEs, wallets and indicators</label>
-        <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-results" aria-autocomplete="list"
-               placeholder="Search actors, victims, CVEs, wallets…" autocomplete="off" maxlength="100">
-        <div class="results hidden" id="find-results" role="listbox" aria-label="Search results"></div>
-      </div>
-      <div class="theme" role="group" aria-label="Colour theme" id="theme">
-        <button type="button" data-theme="light" aria-pressed="false">Light</button>
-        <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
-        <button type="button" data-theme="auto" aria-pressed="true" title="Follow the system setting">Auto</button>
-      </div>
-    </div>
+<!-- Layout: a full-height sidebar (title + page menu) on the left; header (search + theme, left-aligned so they sit
+     beside the title) and content on the right. Below 900px the sidebar dissolves into rows: title + header, tab row, content. -->
+<div class="shell">
+<div class="sidebar">
+  <a class="mark" href="#/overview">Cybercrime Visualization <small>open-source ransomware intelligence</small></a>
+  <nav class="pages" aria-label="Pages">
+    <a href="#/overview" data-page="overview">Overview</a>
+    <a href="#/timeline" data-page="timeline">Timeline</a>
+    <a href="#/graph" data-page="graph">Graph</a>
+    <a href="#/actors" data-page="actors">Actors</a>
+    <a href="#/sources" data-page="sources">Sources &amp; pipeline</a>
+  </nav>
+  <p class="fresh" id="fresh"><span class="dot" aria-hidden="true"></span><span id="fresh-text">Connecting to the local server…</span></p>
+</div>
+<div class="main-col">
+<header class="top">
+  <div class="find">
+    <label class="sr-only" for="find">Search actors, victims, CVEs, wallets and indicators</label>
+    <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-results" aria-autocomplete="list"
+           placeholder="Search actors, victims, CVEs, wallets, IoCs" autocomplete="off" maxlength="100">
+    <div class="results hidden" id="find-results" role="listbox" aria-label="Search results"></div>
   </div>
-  <div class="masthead-row nav-row">
-    <nav class="pages" aria-label="Pages">
-      <a href="#/overview" data-page="overview">Overview</a>
-      <a href="#/timeline" data-page="timeline">Timeline</a>
-      <a href="#/graph" data-page="graph">Graph</a>
-      <a href="#/actors" data-page="actors">Actors</a>
-      <a href="#/sources" data-page="sources">Sources &amp; pipeline</a>
-    </nav>
-    <p class="fresh" id="fresh"><span class="dot" aria-hidden="true"></span><span id="fresh-text">Connecting to the local server…</span></p>
+  <div class="theme" role="group" aria-label="Colour theme" id="theme">
+    <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+    <button type="button" data-theme="auto" aria-pressed="true" title="Follow the system setting">Auto</button>
   </div>
 </header>
+<div class="content">
 
 <div class="notice hidden" id="notice" role="status">
   <span id="notice-text"></span>
@@ -85,20 +84,23 @@
     <p>Keep the data fresh with <span class="mono">refresh.bat</span> (see the README).</p>
   </div>
 </footer>
+</div>
+</div>
+</div>
 
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
 <dialog id="dlg" aria-labelledby="dlg-title"><div id="dlg-body"></div><p><button class="btn secondary" type="button" id="dlg-close">Close</button></p></dialog>
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js"></script>
-<script src="js/charts.js"></script>
-<script src="js/timebar.js"></script>
-<script src="js/pages/overview.js"></script>
-<script src="js/pages/timeline.js"></script>
-<script src="js/pages/graph.js"></script>
-<script src="js/pages/actors.js"></script>
-<script src="js/pages/sources.js"></script>
+<script src="js/core.js?v=20261113i"></script>
+<script src="js/charts.js?v=20261113i"></script>
+<script src="js/timebar.js?v=20261113i"></script>
+<script src="js/pages/overview.js?v=20261113i"></script>
+<script src="js/pages/timeline.js?v=20261113i"></script>
+<script src="js/pages/graph.js?v=20261113i"></script>
+<script src="js/pages/actors.js?v=20261113i"></script>
+<script src="js/pages/sources.js?v=20261113i"></script>
 <script>App.start();</script>
 </body>
 </html>
