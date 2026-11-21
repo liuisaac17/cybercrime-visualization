@@ -5,9 +5,9 @@
   python -m app.pipeline update --no-opendata --skip ledger-btc
   python -m app.pipeline graph-sync       # push queued graph changes to Neo4j (NEO4J_URI) and reconcile
 
-Layer 1  sources       loaders.py (archives on GitHub), live.py (APIs)
-Layer 2  standardize   extract.py (text -> entities), stix_layer.py (everything -> STIX 2.1)
-Layer 3  resolve+graph resolve.py (entity resolution), graph.py (knowledge graph, Neo4j sync)
+Layer 1  sources       loaders.py (archives on GitHub), live.py (APIs), news.py (news/blog/social/LinkedIn feeds)
+Layer 2  standardize   extract.py (text -> entities), taxonomy.py (cybercrime categories), stix_layer.py (STIX 2.1)
+Layer 3  resolve+graph resolve.py (entity resolution), stories.py (story clusters), graph.py (knowledge graph)
 Layer 4  serve         api.py + taxii.py -> frontend/
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from . import extract, graph, live, loaders, resolve, stix_layer
+from . import extract, graph, live, loaders, news, resolve, stix_layer, stories
 from .config import settings
 from .models import Base, Document, PipelineRun
 
@@ -79,6 +79,7 @@ def derive(s: Session) -> dict:
     out["resolve-victims"] = _stage(s, "resolve-victims", resolve.resolve_victims, s)
     out["resolve-wallets"] = _stage(s, "resolve-wallets", resolve.resolve_wallets_indicators, s, actors.res.actor_of_key)
     out["extract"] = _stage(s, "extract", extract.run, s)
+    out["stories"] = _stage(s, "stories", stories.rebuild, s)
     out["stix"] = _stage(s, "stix", lambda: stix_layer.save(s, stix_layer.build(s)))
     out["graph"] = _stage(s, "graph", lambda: graph.save(s, graph.build(s)))
     return out
@@ -112,6 +113,12 @@ def update(s: Session, opendata: bool = True, skip: set[str] = frozenset()) -> d
             out[name] = _stage(s, name, fn, s)
         except Exception as e:
             out[name] = {"failed": str(e)[:200]}
+    # web news, blogs, social and LinkedIn posts (news.py); extraction and clustering happen in derive below
+    if "news" not in skip:
+        try:
+            out["news"] = _stage(s, "news", lambda: {k: v for k, v in news.refresh(s, recluster=False).items() if k != "per_feed"})
+        except Exception as e:
+            out["news"] = {"failed": str(e)[:200]}
     # resolve once so new wallets get actors, then read the ledger for them, then derive everything
     if "ledger-btc" not in skip:
         try:
@@ -138,7 +145,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["build", "derive", "update", "graph-sync"])
     ap.add_argument("--no-opendata", action="store_true", help="don't re-download the GitHub datasets")
-    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwhere, ...)")
+    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwhere, news, ...)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "neo4j"):

@@ -342,3 +342,50 @@ class PipelineRun(Base):
     status: Mapped[str] = mapped_column(String(12), default="running")
     stats: Mapped[dict | None] = mapped_column(JSON)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+# ============================================================ news & web: feeds, articles, story clusters
+class FeedState(Base):
+    """One row per configured web feed (data/news_feeds.json): conditional-GET validators and the last result, so a
+    refresh re-downloads only what changed and the Sources page can say which feeds work."""
+    __tablename__ = "feed_state"
+    feed_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    etag: Mapped[str | None] = mapped_column(String(300))
+    last_modified: Mapped[str | None] = mapped_column(String(100))
+    last_fetch: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str | None] = mapped_column(String(16))           # ok | not-modified | failed | skipped
+    error: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[int] = mapped_column(Integer, default=0)            # entries in the last response
+    kept: Mapped[int] = mapped_column(Integer, default=0)             # of those, about cybercrime
+    inserted: Mapped[int] = mapped_column(Integer, default=0)         # of those, new
+    total: Mapped[int] = mapped_column(Integer, default=0)            # documents from this feed, all time
+
+
+class StoryCluster(Base):
+    """One story: every article, blog post, social post and ThreatCluster digest about the same event, grouped by
+    stories.py. Rebuilt from documents each time (deterministic); ids stay stable while the earliest member does."""
+    __tablename__ = "story_clusters"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)              # "story:<12 hex>"
+    title: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str | None] = mapped_column(Text)
+    first_seen: Mapped[str | None] = mapped_column(String(10), index=True)
+    last_seen: Mapped[str | None] = mapped_column(String(10), index=True)
+    docs: Mapped[int] = mapped_column(Integer, default=0)
+    outlets: Mapped[int] = mapped_column(Integer, default=0)
+    score: Mapped[float] = mapped_column(default=0.0)
+    lead_doc_id: Mapped[int | None] = mapped_column(Integer)
+    primary: Mapped[str | None] = mapped_column(String(24), index=True)        # main category (taxonomy.py)
+    kinds: Mapped[dict | None] = mapped_column(JSON)                           # source type -> documents
+    categories: Mapped[list | None] = mapped_column(JSON)
+    actors: Mapped[list | None] = mapped_column(JSON)                          # actor ids, most mentioned first
+    cves: Mapped[list | None] = mapped_column(JSON)
+    countries: Mapped[list | None] = mapped_column(JSON)
+    outlet_names: Mapped[list | None] = mapped_column(JSON)
+
+
+class StoryMember(Base):
+    __tablename__ = "story_members"
+    document_id: Mapped[int] = mapped_column(Integer, primary_key=True)       # a document is in exactly one story
+    story_id: Mapped[str] = mapped_column(String(40), index=True)
+    similarity: Mapped[float] = mapped_column(default=1.0)                     # to the story when it joined (1 = founder)

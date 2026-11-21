@@ -1,4 +1,4 @@
-/* Cybercrime Visualization — ink on cool blue-gray. Colour means one thing: the kind of entity
+/* Cybercrime Visualization — ink on warm paper, light only. Colour means one thing: the kind of entity
    (actor, victim, indicator, wallet, CVE, tool). The time-window yellow marks what you're looking at. */
 /* Schibsted Grotesk (SIL OFL, vendor/fonts/SchibstedGrotesk-OFL.txt): variable weight 400-900, no width axis,
    so the font-stretch values below have no effect. Latin + latin-ext split as published by fontsource. */
@@ -12,42 +12,22 @@
   src: url(vendor/fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); }
 
 :root {
+  /* One theme, light. Warm paper page, white panels, near-black ink; colour is kept for meaning (the kind of entity,
+     the source type of a document, the selected time window). Every pair is checked by scripts/contrast-check.py. */
   color-scheme: light;
-  --page: #e8ecf0; --surface: #fafbfc; --well: #f0f3f6; --ink: #13202c; --ink-2: #475563; --muted: #616c77;
-  --rule: #d3dae1; --grid: #e2e7ec; --axis: #76899c; --focus: #1f4fbf; --select: #f2c230; --select-ink: #5a4700;
-  --k-actor: #2f5bb7; --k-victim: #c4452f; --k-indicator: #008a7a; --k-wallet: #b07f00; --k-cve: #8a4fb3; --k-tool: #4e8a2b;
-  --k-report: #66727f; --k-place: #7a8999;
+  --page: #f6f6f3; --surface: #ffffff; --well: #f0f0ec; --ink: #14181d; --ink-2: #3f464e; --muted: #5a6068;
+  --rule: #dddbd4; --grid: #ebeae5; --axis: #767d86; --focus: #1f4fbf; --select: #f2c230; --select-ink: #5a4700;
+  --k-actor: #2f5bb7; --k-victim: #c4452f; --k-indicator: #00806f; --k-wallet: #9a6d00; --k-cve: #8a4fb3; --k-tool: #457a26;
+  --k-report: #5f6a76; --k-place: #6f7c8a;
   --seq-0: #e3edf9; --seq-1: #b7d3f6; --seq-2: #86b6ef; --seq-3: #5598e7; --seq-4: #2a78d6; --seq-5: #1c5cab; --seq-6: #104281;
   --up: #a33a2a; --down: #1f6b3a;
+  /* source types of news documents, in stack order (validated as a set: CVD-safe adjacent pairs, >= 3:1 on white) */
+  --s-news: #256abf; --s-research: #d4561f; --s-social: #138a60; --s-linkedin: #6250d6; --s-digest: #a87200;
   --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --r: 3px;
-  /* added with the accessibility layer: a border strong enough for 1.4.11, a link colour, and the
-     wash behind the selected time window. */
-  --edge: #6b7886; --link: #1a4fae; --select-wash: #fdf3d4; --shadow: 0 10px 30px rgba(19, 32, 44, .16);
+  --r: 4px;
+  --edge: #737a82; --link: #1a4fae; --select-wash: #fdf3d4; --shadow: 0 10px 30px rgba(20, 24, 29, .12);
   --bar-h: 68px;   /* header height = sidebar title block height, so their bottom rules meet */
-}
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --page: #0e141a; --surface: #161e26; --well: #1b242d; --ink: #e8edf2; --ink-2: #b4bfca; --muted: #8592a0;
-    --rule: #2a3540; --grid: #212b35; --axis: #5c6f82; --focus: #8fb0ff; --select: #e0b52a; --select-ink: #ffe8a3;
-    --k-actor: #5b86e0; --k-victim: #e0664e; --k-indicator: #1fa595; --k-wallet: #b98c12; --k-cve: #a979cf; --k-tool: #6aa846;
-    --k-report: #8a96a3; --k-place: #657484;
-    --seq-0: #1d2a38; --seq-1: #184f95; --seq-2: #1c5cab; --seq-3: #2a78d6; --seq-4: #3987e5; --seq-5: #6da7ec; --seq-6: #b7d3f6;
-    --up: #f08a78; --down: #6fcf8f;
-    --edge: #8795a3; --link: #8fb0ff; --select-wash: #3a2f10; --shadow: 0 12px 34px rgba(0, 0, 0, .5);
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0e141a; --surface: #161e26; --well: #1b242d; --ink: #e8edf2; --ink-2: #b4bfca; --muted: #8592a0;
-  --rule: #2a3540; --grid: #212b35; --axis: #5c6f82; --focus: #8fb0ff; --select: #e0b52a; --select-ink: #ffe8a3;
-  --k-actor: #5b86e0; --k-victim: #e0664e; --k-indicator: #1fa595; --k-wallet: #b98c12; --k-cve: #a979cf; --k-tool: #6aa846;
-  --k-report: #8a96a3; --k-place: #657484;
-  --seq-0: #1d2a38; --seq-1: #184f95; --seq-2: #1c5cab; --seq-3: #2a78d6; --seq-4: #3987e5; --seq-5: #6da7ec; --seq-6: #b7d3f6;
-  --up: #f08a78; --down: #6fcf8f;
-  --edge: #8795a3; --link: #8fb0ff; --select-wash: #3a2f10; --shadow: 0 12px 34px rgba(0, 0, 0, .5);
 }
 
 * { box-sizing: border-box; }
@@ -113,7 +93,7 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 .window { margin: 0 24px; padding: 10px 14px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); }
 .window-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .window-title { font-stretch: 110%; font-weight: 650; font-size: 15px; }
-.window-title span { font-weight: 450; color: var(--ink-2); font-stretch: 100%; }
+.window-title span { font-weight: 450; color: var(--ink-2); font-stretch: 100%; margin-left: 8px; }
 .window .presets { display: flex; gap: 4px; flex-wrap: wrap; }
 .window .presets button { border: 1px solid transparent; background: none; padding: 3px 8px; border-radius: var(--r); cursor: pointer; color: var(--ink-2); }
 .window .presets button:hover { background: var(--well); color: var(--ink); }
@@ -126,6 +106,7 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 .timebar .bar.in { fill: var(--ink-2); }
 .timebar .brushwin { fill: var(--select); fill-opacity: .38; stroke: var(--select-ink); stroke-width: 1; cursor: grab; }
 .timebar .handle { fill: var(--select-ink); cursor: ew-resize; }
+.timebar .grip { fill: transparent; cursor: ew-resize; }   /* invisible 24px targets around the handles */
 .timebar .tick text, .chart .tick text { fill: var(--muted); font-size: 11px; font-stretch: 90%; }
 .timebar .tick line, .chart .domain { stroke: var(--axis); }
 .timebar .ev line { stroke: var(--ink); stroke-width: 1; }
@@ -358,14 +339,6 @@ input[type="date"]:invalid { border-color: var(--k-victim); }
 .fresh .dot.on { background: var(--down); border-color: var(--down); }
 .fresh .dot.off { background: var(--up); border-color: var(--up); }
 
-/* Light / Dark / Auto as three labelled buttons, so "follow the system" stays an explicit choice. */
-.theme { display: inline-flex; border: 1px solid var(--edge); border-radius: var(--r); overflow: hidden; flex: none; }
-.theme button { min-height: 30px; min-width: 44px; padding: 0 10px; border: 0; background: none; cursor: pointer;
-  color: var(--ink-2); font: inherit; font-size: 12.5px; }
-.theme button + button { border-left: 1px solid var(--edge); }
-.theme button:hover { background: var(--well); color: var(--ink); }
-.theme button[aria-pressed="true"] { background: var(--ink); color: var(--page); font-weight: 600; }
-
 /* New data has arrived. The page never re-renders by itself (2.2.2); this offers the change instead. */
 .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; padding: 10px 14px;
   border: 1px solid var(--select); border-radius: var(--r); background: var(--select-wash); color: var(--ink); }
@@ -384,10 +357,81 @@ input[type="date"]:invalid { border-color: var(--k-victim); }
 
 /* 2.4.7 Focus visible: one ring everywhere, including controls that invert on press. */
 :where(a, button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.theme button:focus-visible, .skip:focus-visible { outline-offset: -3px; }
+.skip:focus-visible { outline-offset: -3px; }
 
 @media print {
-  .sidebar, .top, .notice, .window .presets, .graph-zoom, .theme { display: none; }
+  .sidebar, .top, .notice, .window .presets, .graph-zoom { display: none; }
   .shell, .main-col, .content { display: block; }
   a[href^="#"]::after { content: ""; }
 }
+
+/* ---------------------------------------------------------------- news & clusters */
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.legend li { list-style: none; }
+ul.legend { padding: 0; }
+/* source type of a document: a coloured square + its name (never colour alone) */
+.stype { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12.5px; color: var(--ink-2); }
+.stype i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.stype.news i { background: var(--s-news); } .stype.research i { background: var(--s-research); }
+.stype.social i { background: var(--s-social); border-radius: 50%; } .stype.linkedin i { background: var(--s-linkedin); }
+.stype.digest i { background: none; border: 2px solid var(--s-digest); }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.facts dd { margin: 0; }
+.facts dd b a { color: inherit; }
+/* one row of filters above the charts */
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 0 0 22px; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); }
+.filters .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.filters .field.grow { flex: 1 1 220px; }
+.filters label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.filters select, .filters input, .tablebar select { min-height: 34px; border: 1px solid var(--edge); background: var(--surface); border-radius: var(--r); padding: 4px 8px; max-width: 100%; }
+.filters .btn { min-height: 34px; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.grid > .stack > .panel { grid-column: auto; }
+/* ranked stories */
+ol.stories { list-style: none; margin: 4px 0 0; padding: 0; }
+.story { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 4px 12px; padding: 14px 0 16px; border-top: 1px solid var(--grid); }
+.story:first-child { border-top: 0; }
+.story .rank { font: 650 15px/1.5 var(--mono); color: var(--muted); text-align: right; padding-top: 1px; }
+.story h3 { margin: 0 0 4px; font-size: 15.5px; line-height: 1.35; font-weight: 640; }
+.story h3 a { color: var(--ink); text-decoration: none; }
+.story h3 a:hover { text-decoration: underline; text-decoration-color: var(--axis); }
+.story-meta { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.story-sum { margin: 0 0 8px; color: var(--ink-2); font-size: 14px; max-width: 86ch;
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.story-tags { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+a.tag { text-decoration: none; color: var(--ink-2); line-height: 22px; padding: 0 8px; border-color: var(--edge); }
+a.tag:hover { color: var(--ink); background: var(--well); }
+.tag.actor { border-color: var(--k-actor); }
+.tag.mono { font-family: var(--mono); font-size: 11.5px; }
+.crumbs { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.story-lead { max-width: 80ch; font-size: 15.5px; }
+ol.members-list { list-style: none; margin: 0; padding: 0; }
+.members-list li { padding: 12px 0; border-top: 1px solid var(--grid); }
+.members-list li:first-child { border-top: 0; padding-top: 2px; }
+.members-list p { margin: 0 0 4px; }
+.m-head { font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.m-title { font-weight: 600; }
+.m-ex { color: var(--ink-2); font-size: 14px; max-width: 84ch; }
+.side-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 4px 0; font-size: 13.5px; }
+.side-dl dt { color: var(--muted); }
+.side-dl dd { margin: 0; min-width: 0; }
+.outlets { font-size: 13px; color: var(--ink-2); margin: 0; }
+.news-mini li { padding: 8px 0; border-top: 1px solid var(--grid); list-style: none; }
+.news-mini li:first-child { border-top: 0; }
+.news-mini { margin: 0; padding: 0; }
+.news-mini .story-meta { margin: 2px 0 0; }
+.feed-ok::before { content: "✓ "; color: var(--down); font-weight: 700; }
+.feed-failed::before { content: "✕ "; color: var(--up); font-weight: 700; }
+.feed-never::before { content: "– "; color: var(--muted); font-weight: 700; }
+@media (max-width: 1100px) { .span-8.stack, .span-4.stack { grid-column: span 12; } }
+@media (max-width: 640px) {
+  .filters { padding: 12px; }
+  .filters .field { flex: 1 1 140px; }
+  .filters select { width: 100%; }
+  .story { grid-template-columns: 1.6em minmax(0, 1fr); gap: 4px 8px; }
+}
+/* narrow side columns: let bar labels wrap instead of cutting them off */
+.stack .hbar { grid-template-columns: minmax(110px, 46%) 1fr auto; }
+.stack .hbar a, .stack .hbar span.l { white-space: normal; overflow: visible; line-height: 1.25; }

@@ -6,16 +6,16 @@
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "repo": "Jam0k/Threat-Intelligence-Datasets",
   "branch": "main",
-  "retrieved_at": "2026-10-20T10:09:16+00:00",
+  "retrieved_at": "2026-11-21T05:38:29+00:00",
   "files": [
     {
-      "path": "threat-incident-clusters.ransomware.jsonl",
-      "bytes": 2473979,
-      "sha256": "d636c5ff82c1dcadc1f57690a1b06dd4c9ca35fc06dcec1a8fb9ff67a4bc1cf9",
+      "path": "threat-incident-clusters.cybercrime.jsonl",
+      "bytes": 9494127,
+      "sha256": "32cef3421c9c21cc57ac7721af726fec06bf2801a4facf94a89774bf76aa9ab0",
       "upstream_path": "threat-incident-clusters/data.jsonl",
       "upstream_url": "https://github.com/Jam0k/Threat-Intelligence-Datasets/blob/main/threat-incident-clusters/data.jsonl",
       "upstream_sha256": "31dd7fefbcc9d1cb45db35a8d6d12420266f33ecd585742fef143f52021011bf",
-      "filter": "filtered 1650 of 19205 clusters: entities.ransomware_group set, or title/summary mentions ransom/extortion/leak site"
+      "filter": "filtered 6914 of 19205 clusters: about cybercrime by the rules in backend/app/taxonomy.py (a crime category in the title or twice in the summary, or a ransomware group tagged)"
     }
   ]
 }

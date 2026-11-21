@@ -8,6 +8,7 @@ license and SHA-256 of each file.
 from __future__ import annotations
 
 import csv
+from collections import Counter
 import hashlib
 import io
 import json
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from . import cryptoaddr
 from .ingest import ingest
-from .models import (ActorFact, ActorRecord, Document, Group, Indicator, Report, Sighting, Source, Victim,
+from .models import (ActorFact, ActorRecord, Document, Extraction, Group, Indicator, Report, Sighting, Source, Victim,
                      Vulnerability, Wallet)
 from .opendata import RAW_DIR
 from .sources import RansomWatchArchive, SourceInfo, ThreatClusterVictims
@@ -31,7 +32,7 @@ SOURCE_META = {
     "threatcluster": ("ThreatCluster leak-site victims", "leak-site", "https://threatcluster.io/datasets", "CC BY 4.0"),
     "ransomlook": ("RansomLook", "leak-site", "https://www.ransomlook.io", "CC BY 4.0"),
     "ransomwarelive": ("Ransomware.live", "leak-site", "https://www.ransomware.live", "CC BY 4.0 (see ransomware.live terms)"),
-    "threatcluster-incidents": ("ThreatCluster incident summaries", "text", "https://threatcluster.io/datasets", "CC BY 4.0"),
+    "threatcluster-incidents": ("ThreatCluster incident clusters (news digests)", "text", "https://threatcluster.io/datasets", "CC BY 4.0"),
     "talos-iocs": ("Cisco Talos IOCs", "ioc", "https://github.com/Cisco-Talos/IOCs", "CC0 1.0"),
     "unit42-iocs": ("Palo Alto Unit 42 IOCs", "ioc", "https://github.com/pan-unit42/iocs", "MIT"),
     "eset-iocs": ("ESET malware IOCs", "ioc", "https://github.com/eset/malware-ioc", "BSD-2-Clause"),
@@ -114,23 +115,43 @@ def load_leak_actor_records(s: Session) -> int:
 
 
 # ================================================================== unstructured text
+INCIDENT_FILES = ("threat-incident-clusters.cybercrime.jsonl", "threat-incident-clusters.ransomware.jsonl")   # new, then old
+
+
+def incidents_file(raw: Path = RAW_DIR) -> Path | None:
+    return next((raw / "threatcluster-incidents" / n for n in INCIDENT_FILES
+                 if (raw / "threatcluster-incidents" / n).exists()), None)
+
+
 def load_incidents(s: Session, raw: Path = RAW_DIR) -> int:
-    f = raw / "threatcluster-incidents" / "threat-incident-clusters.ransomware.jsonl"
-    if not f.exists():
+    """ThreatCluster's incident clusters: each is one story already deduplicated across outlets, with a summary,
+    the outlets that reported it and the entities they named."""
+    from .taxonomy import classify
+    f = incidents_file(raw)
+    if not f:
         return 0
     src = source(s, "threatcluster-incidents")
+    old = select(Document.id).where(Document.source_id == src.id)
+    s.execute(delete(Extraction).where(Extraction.document_id.in_(old)))      # no orphans pointing at reloaded ids
     s.execute(delete(Document).where(Document.source_id == src.id))
     n = 0
+    keys: Counter = Counter()
     for line in f.open(encoding="utf-8"):
         if not line.strip():
             continue
         r = json.loads(line)
-        s.add(Document(source_id=src.id, source_key=r["cluster_id"], kind="incident-report",
+        ents = r.get("entities") or {}
+        keys[r["cluster_id"]] += 1                       # upstream ids are 8 hex digits and do collide (rarely)
+        key = r["cluster_id"] if keys[r["cluster_id"]] == 1 else f"{r['cluster_id']}-{keys[r['cluster_id']]}"
+        cl = classify(r.get("title") or "", r.get("summary") or "", len(ents.get("ransomware_group") or []))
+        s.add(Document(source_id=src.id, source_key=key, kind="incident-report",
                        title=(r.get("title") or "")[:500], body=r.get("summary"), published=_date(r.get("first_reported")),
                        url=f"https://threatcluster.io/threats/{r['cluster_id']}",
-                       meta={"entities": r.get("entities") or {}, "keywords": r.get("keywords") or [],
+                       meta={"entities": ents, "keywords": r.get("keywords") or [],
                              "article_count": r.get("article_count"), "last_reported": _date(r.get("last_reported")),
-                             "threat_score": r.get("threat_score")}))
+                             "threat_score": r.get("threat_score"), "severity_score": r.get("severity_score"),
+                             "urgency": r.get("urgency_level"), "outlets": r.get("sources") or [],
+                             "outlet": "ThreatCluster", "categories": cl.as_list(), "primary": cl.primary}))
         n += 1
     src.loaded_sha256 = dataset_sha(raw / "threatcluster-incidents")
     s.commit()

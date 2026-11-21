@@ -249,6 +249,8 @@ def test_ransomwhere_and_ledger_adapters(s, monkeypatch):
 def client():
     if not BUNDLED.exists():
         pytest.skip("db/cti.sqlite not built")
+    import os
+    os.environ["NEWS_BOOTSTRAP"] = "0"           # read-only: don't upgrade the bundled database during tests
     from fastapi.testclient import TestClient
     from app.api import app
     with TestClient(app) as c:

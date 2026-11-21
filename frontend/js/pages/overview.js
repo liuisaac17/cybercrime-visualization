@@ -4,9 +4,9 @@ App.pages.overview = {
   async render(main, st) {
     const { h, fmt, api, win, href } = App;
     const w = win();
-    const [ov, ser, top, mat, ctry, sect] = await Promise.all([
+    const [ov, ser, top, mat, ctry, sect, news] = await Promise.all([
       api("/overview", w), api("/series", w), api("/actors/top", { ...w, limit: 15 }), api("/actors/matrix", { ...w, top: 12 }),
-      api("/countries", w), api("/sectors", w)]);
+      api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null)]);
     main.replaceChildren();
 
     // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
@@ -37,6 +37,21 @@ App.pages.overview = {
       rows: ser.buckets.map((b) => ({ t: b.t, claims: b.claims, ...(b.by_source || {}) })), initialSort: { key: "t", dir: 1 } }) });
     Charts.timeBars(p1.body, ser.buckets, { granularity: ser.granularity, events: ser.events, end: ov.end, bySource: true,
       onPick: (s, e) => App.setWindow(s < App.meta.first ? App.meta.first : s, e > App.meta.last ? App.meta.last : e) });
+
+    // in the news: the most covered stories in the window (all cybercrime, not only ransomware)
+    if (news) {
+      const pn = Charts.panel(grid, { title: "In the news", collapsible: false,
+        note: `${fmt.plural(news.total, "cybercrime story", "cybercrime stories")} in the window, grouped from news articles, research blogs, social and LinkedIn posts and ThreatCluster digests. The five most covered:` });
+      const ul = h("ol", { class: "news-mini" });
+      for (const s of news.rows) {
+        ul.appendChild(h("li", {}, h("a", { href: href("news", s.id), text: s.title }),
+          h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), " · ", fmt.plural(s.outlets, "outlet"),
+            ...s.categories.slice(0, 2).map((c) => h("span", { class: "tag", text: c.label })),
+            ...s.actors.slice(0, 2).map((a) => h("a", { class: "tag actor", href: href("actors", a.id) }, App.kindChip("actor", a.name))))));
+      }
+      if (!news.rows.length) ul.appendChild(h("li", { class: "empty", text: "No news stories in this window. The News & clusters page says how far the news data reaches." }));
+      pn.body.append(ul, h("p", {}, h("a", { href: href("news", "", {}), text: "All stories, coverage and categories" })));
+    }
 
     // who
     const p2 = Charts.panel(grid, { title: "Most active groups", span: 5,

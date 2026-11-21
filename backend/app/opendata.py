@@ -75,8 +75,10 @@ def _keep(path: str, data: bytes) -> tuple[str, bytes, str]:
 
 
 def _threatcluster_incidents(path: str, data: bytes):
-    """Keep only clusters about ransomware/extortion: the platform doesn't use the rest."""
-    rx = re.compile(r"ransom|extortion|leak site|data leak site|double extortion", re.I)
+    """Keep the clusters about cybercrime (ransomware, breaches, fraud, phishing, malware, arrests, ...): the
+    taxonomy in taxonomy.py decides, the same rules the live news feeds go through. Patch notes, product launches
+    and geopolitics are dropped."""
+    from .taxonomy import classify
     kept = []
     total = 0
     for line in data.splitlines():
@@ -85,12 +87,12 @@ def _threatcluster_incidents(path: str, data: bytes):
         total += 1
         row = json.loads(line)
         ents = row.get("entities") or {}
-        if ents.get("ransomware_group") or rx.search((row.get("title") or "") + " " + (row.get("summary") or "")):
+        if classify(row.get("title") or "", row.get("summary") or "", len(ents.get("ransomware_group") or [])).relevant:
             kept.append(line)
     out = b"\n".join(kept) + b"\n"
-    return "threat-incident-clusters.ransomware.jsonl", out, (
-        f"filtered {len(kept)} of {total} clusters: entities.ransomware_group set, or title/summary mentions "
-        "ransom/extortion/leak site")
+    return "threat-incident-clusters.cybercrime.jsonl", out, (
+        f"filtered {len(kept)} of {total} clusters: about cybercrime by the rules in backend/app/taxonomy.py "
+        "(a crime category in the title or twice in the summary, or a ransomware group tagged)")
 
 
 def _attack_subset(path: str, data: bytes):

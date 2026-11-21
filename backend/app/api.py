@@ -10,10 +10,14 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
+import threading
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Callable
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
@@ -23,17 +27,48 @@ from sqlalchemy import create_engine, desc, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from . import graph as kg
+from . import news_api
 from . import queries as Q
 from .config import settings
-from .models import (Actor, ActorFact, ActorRecord, Document, ErLink, Extraction, Indicator, KgEdge, KgNode,
-                     PipelineRun, Report, SearchOutbox, Sighting, Source, StixMember, Victim, Vulnerability, Wallet,
-                     WalletTx)
+from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, ErLink, Extraction, Indicator, KgEdge, KgNode,
+                     PipelineRun, Report, SearchOutbox, Sighting, Source, StixMember, StoryCluster, StoryMember, Victim,
+                     Vulnerability, Wallet, WalletTx)
 from .normalize import SECTOR_LABELS
 from .resolve import compact
 from .stix_layer import COLLECTIONS, collection_uuid
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
-app = FastAPI(title="Cybercrime Visualization API", version="0.3.0")
+engine = create_engine(settings.database_url, pool_pre_ping=True,
+                       connect_args={"timeout": 60} if settings.database_url.startswith("sqlite") else {})
+log = logging.getLogger("api")
+BOOTSTRAP = {"state": "idle", "result": None, "error": None}
+
+
+def _bootstrap_news() -> None:
+    """A database built before the news layer gets its tables, the wider ThreatCluster set and its story clusters on
+    the first start (about half a minute, in the background: the rest of the dashboard works meanwhile)."""
+    from . import news
+    BOOTSTRAP["state"] = "running"
+    try:
+        with Session(engine) as s:
+            BOOTSTRAP["result"] = news.bootstrap(s)
+        BOOTSTRAP["state"] = "done"
+    except Exception as e:                       # never take the API down over this; /api/meta reports it
+        BOOTSTRAP.update(state="failed", error=f"{e.__class__.__name__}: {str(e)[:300]}")
+        log.exception("news bootstrap failed")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
+        try:                                     # the news tables, so news endpoints answer (empty) from the start
+            Base.metadata.create_all(engine, tables=[FeedState.__table__, StoryCluster.__table__, StoryMember.__table__])
+        except Exception as e:
+            log.warning("could not create the news tables: %s", e)
+        threading.Thread(target=_bootstrap_news, name="news-bootstrap", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
 
@@ -117,7 +152,8 @@ def meta(s: Session = Depends(db)):
             "data_version": ".".join(str(x) for x in snap.version),
             # SQLite hands back naive datetimes (stored as UTC); say so, or browsers read them as local time
             "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
-            "refresh": refresh_status()}
+            "refresh": refresh_status(),
+            "news": {**news_api.meta(s), "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
 
 
 # ================================================================== overview
@@ -305,13 +341,16 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
         nbr = s.execute(select(KgEdge.src, KgEdge.dst, KgEdge.type).where(or_(KgEdge.src == actor, KgEdge.dst == actor))).all()
         ids = {a if a != actor else b for a, b, _ in nbr}
         cve_ids = {i[4:] for i in ids if i.startswith("cve:")}
-        rep_ids = {i for i in ids if i.startswith(("report:", "news:"))}
+        rep_ids = {i for i in ids if i.startswith("report:")}
         wal = {i.split(":", 2)[2] for i in ids if i.startswith("wallet:")}
+    # news: one mark per story cluster (every article, post and digest about one event), straight from the story
+    # tables, so stories that name no known actor still show. With an actor: the stories that name it.
+    ev["news"] = news_api.timeline_lane(s, s0, e0, actor)
     for n in s.scalars(select(KgNode).where(KgNode.kind == "report", KgNode.first_seen >= s0, KgNode.first_seen <= e0)):
-        if actor and n.id not in rep_ids:
-            continue
         p = n.props or {}
-        ev["news" if p.get("report_kind") == "news" else "ioc_reports"].append(
+        if p.get("report_kind") != "ioc" or (actor and n.id not in rep_ids):
+            continue
+        ev["ioc_reports"].append(
             {"date": n.first_seen, "label": n.label, "id": n.id, "url": p.get("url"), "source": titles.get(p.get("source"), p.get("source"))})
     qv = select(Vulnerability).where(Vulnerability.kev_added >= s0, Vulnerability.kev_added <= e0)
     if actor:
@@ -390,7 +429,8 @@ def sources(s: Session = Depends(db)):
                "threatcluster-incidents": ["incidents-threatcluster"], "talos-iocs": ["iocs-talos"], "unit42-iocs": ["iocs-unit42"],
                "eset-iocs": ["iocs-eset"], "mitre-attack": ["attack-enterprise"], "misp-galaxy": ["misp-ransomware"],
                "ransomware-tool-matrix": ["tool-matrix"], "ransomware-vuln-matrix": ["vuln-matrix"], "cisa-kev": ["cisa-kev"],
-               "ransomwhere": ["wallets"], "ransomlook-crypto": ["wallets"], "ledger-btc": ["wallets"]}
+               "ransomwhere": ["wallets"], "ransomlook-crypto": ["wallets"], "ledger-btc": ["wallets"],
+               "web-news": ["web-text"], "web-research": ["web-text"], "web-social": ["web-text"], "web-linkedin": ["web-text"]}
     raw = Path(__file__).resolve().parents[2] / "data" / "raw"
     for src in s.scalars(select(Source).order_by(Source.layer, Source.name)):
         recs = {k: v[src.name] for k, v in counts.items() if src.name in v}
@@ -468,6 +508,8 @@ def document_by_ref(ref: str = Query(..., max_length=240), s: Session = Depends(
     """A report's text with what the extractor found, by graph id (news:<cluster> or report:<stix id>)."""
     if ref.startswith("news:"):
         d = s.scalar(select(Document).where(Document.kind == "incident-report", Document.source_key == ref[5:]))
+    elif ref.startswith("web:"):
+        d = s.scalar(select(Document).where(Document.kind.in_(news_api.TEXT_KINDS), Document.source_key == ref[4:]))
     elif ref.startswith("report:"):
         r = s.scalar(select(Report).where(Report.stix_id == ref[7:]))
         d = s.get(Document, r.document_id) if r and r.document_id else None
@@ -485,8 +527,10 @@ def document(doc_id: int, s: Session = Depends(db)):
         raise HTTPException(404)
     ex = [{"kind": e.kind, "value": e.value, "norm": e.norm, "start": e.start, "end": e.end, "valid": e.valid, "note": e.note}
           for e in s.scalars(select(Extraction).where(Extraction.document_id == doc_id).order_by(Extraction.start))]
+    m = d.meta or {}
     return {"id": d.id, "title": d.title, "text": (d.title or "") + "\n" + (d.body or ""), "published": d.published, "url": d.url,
-            "kind": d.kind, "extractions": ex, "source_tags": (d.meta or {}).get("entities")}
+            "kind": d.kind, "extractions": ex, "source_tags": m.get("entities"), "outlet": m.get("outlet"),
+            "author": m.get("author"), "categories": m.get("categories"), "date_estimated": m.get("date_estimated")}
 
 
 @api.get("/documents")
@@ -516,13 +560,14 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
     ql = q.lower()
     hits = [r for r in snap.claims if ql in (r[5] or "").lower()]
     hits.sort(key=lambda r: r[0], reverse=True)
-    return {"entities": nodes,
+    return {"entities": nodes, "stories": news_api.search(s, q),
             "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
                         "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
             "claims_total": len(hits)}
 
 
 app.include_router(api)
+app.include_router(news_api.make_router(db, cached))
 
 from .taxii import router as taxii_router  # noqa: E402
 

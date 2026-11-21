@@ -1,10 +1,11 @@
 // Sources & pipeline: where every number comes from, how it was standardized and resolved,
 // and how much to trust it.
 App.pages.sources = {
-  async render(main) {
+  async render(main, st) {
     const { h, fmt, api } = App;
-    const [src, runs, q, er, gs, docs] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
-      api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 })]);
+    const [src, runs, q, er, gs, docs, feeds, nsum] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
+      api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 }),
+      api("/news/feeds"), api("/news/summary", {})]);
     main.replaceChildren();
     App.head(main, "Sources & pipeline", "Where the numbers come from, and how far to trust them",
       "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per real-world thing and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1.");
@@ -16,7 +17,7 @@ App.pages.sources = {
     const ra = run["resolve-actors"]?.stats || {}, rv = run["resolve-victims"]?.stats || {}, gr = run.graph?.stats || {};
     const layers = [
       ["1", "Sources", [`Leak-site feeds: ${fmt.int(sum(by("leak-site"), "posts"))} posts from ${by("leak-site").length} crawlers`,
-        `News text: ${fmt.int(sum(by("text"), "documents"))} incident summaries`,
+        `Text: ${fmt.int(sum(by("text"), "documents"))} documents (ThreatCluster digests, news, research blogs, social and LinkedIn posts from ${fmt.int(feeds.feeds.filter((f) => f.enabled).length)} feeds)`,
         `Malware analysis: ${fmt.int(sum(by("ioc"), "reports"))} reports, ${fmt.int(sum(by("ioc"), "indicators"))} IoCs`,
         `Blockchain: ${fmt.int(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${fmt.int(sum(by("ledger"), "payments"))} payments`,
         `Actor knowledge: ${fmt.int(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV)`]],
@@ -24,6 +25,7 @@ App.pages.sources = {
         "Text: actors, CVEs, wallets (checksummed), IoCs, money, data volume and countries extracted from prose",
         "Talos and Unit 42 STIX 2.0 upgraded to 2.1", "Wallets and payments as new STIX SCO types (extension definitions)"]],
       ["3", "Resolution and knowledge graph", [`${fmt.int(ra.actors)} actors from ${fmt.int(ra.links)} merge decisions`,
+        `Text grouped into ${fmt.int(App.meta.news?.stories)} news stories (threat clusters)`,
         `${fmt.int(rv.victim_rows)} leak-site posts merged into ${fmt.int(rv.claims)} claims (${fmt.int(rv.cross_source_merges)} matched across crawlers)`,
         `Graph: ${fmt.int(gr.nodes)} nodes, ${fmt.int(gr.edges)} edges, served by ${gs.backend !== "sql" ? "Neo4j"
           : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : "SQL tables (set NEO4J_URI to use Neo4j)"}`]],
@@ -106,6 +108,26 @@ App.pages.sources = {
     notes.push("A news summary attributed the Bitcoin documentation example address 3J98t1Wp… to a ransomware story; the extractor rejects known example addresses.");
     pq.body.appendChild(h("ul", { style: { margin: 0, paddingLeft: "18px" } }, notes.map((n) => h("li", { text: n, style: { marginBottom: "4px" } }))));
 
+    // web feeds
+    const pf = Charts.panel(grid, { title: "Web feeds", span: 12,
+      note: `The news, research, social and LinkedIn feeds in backend/app/data/${feeds.file || "news_feeds.json"} (edit it to add or drop one). refresh.bat reads them every 30 minutes with conditional requests; only items about cybercrime are kept, and LinkedIn pages are found through search-engine RSS, never fetched from linkedin.com.` });
+    pf.el.id = "feeds";
+    const fstat = (f) => !f.last_fetch ? ["feed-never", "never read"] : f.status === "failed" ? ["feed-failed", "failed"] : f.status === "not-modified" ? ["feed-ok", "unchanged"] : ["feed-ok", "ok"];
+    if (feeds.error) pf.body.appendChild(h("p", { class: "delta-up", text: `The feed list could not be read: ${feeds.error}` }));
+    pf.body.appendChild(h("p", { class: "note", text: `In the database: ${Object.entries(nsum.totals.by_type).filter(([, v]) => v).map(([k, v]) => `${fmt.int(v)} ${App.pages.news.TYPES.find((t) => t.key === k)?.label.toLowerCase() || k}`).join(", ") || "nothing yet"}; news runs ${fmt.date(nsum.data.first)} to ${fmt.date(nsum.data.last)}.` }));
+    const fbox = h("div", { class: "scroll" });
+    pf.body.appendChild(fbox);
+    Charts.renderTable(fbox, { rows: feeds.feeds, initialSort: { key: "kind", dir: 1 }, caption: "Configured web feeds and their last result", columns: [
+      { key: "title", label: "Feed", render: (f) => h("span", {}, f.homepage ? h("a", { href: f.homepage, target: "_blank", rel: "noopener", text: f.title }) : f.title,
+        f.queries?.length ? h("span", { class: "muted", text: ` (${f.queries.length} searches)` }) : null, f.enabled ? null : h("span", { class: "muted", text: " (disabled)" })) },
+      { key: "kind", label: "Type", render: (f) => App.pages.news.typeChip(f.kind) },
+      { key: "status", label: "Last read", render: (f) => { const [c, t] = fstat(f); return h("span", { class: c, text: f.last_fetch ? `${t}, ${fmt.ago(f.last_fetch)}` : t }); } },
+      { key: "kept", label: "Kept / items", align: "r", render: (f) => f.last_fetch ? `${fmt.int(f.kept)} / ${fmt.int(f.items)}` : "—" },
+      { key: "total", label: "Stored", align: "r", fmt: fmt.int },
+      { key: "error", label: "Problem", render: (f) => f.error ? h("span", { class: "evidence", text: f.error.slice(0, 180) }) : "" }] });
+
+    if (st?.params?.show === "feeds") pf.el.scrollIntoView({ block: "start" });
+
     // pipeline runs
     const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "update.bat runs everything once; refresh.bat keeps it running (new posts every few minutes, the full pipeline on a schedule)." });
     Charts.renderTable(pp.body, { sortable: false, rows: runs, columns: [
@@ -130,7 +152,7 @@ async function showDocId(id) {
   const d = await fetch(`/api/documents/${id}`).then((r) => r.json());
   const { h, fmt } = App;
   const body = App.$("#dlg-body");
-  body.replaceChildren(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${fmt.date(d.published)}. Underlined: what the extractor found. Dotted: found but rejected.` }));
+  body.replaceChildren(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${[fmt.date(d.published), d.outlet, d.author].filter(Boolean).join(" · ")}. Underlined: what the extractor found. Dotted: found but rejected.` }));
   const p = h("div", { class: "doc-text" });
   let at = 0;
   for (const e of d.extractions) {

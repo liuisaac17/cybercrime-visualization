@@ -76,7 +76,7 @@ const Charts = (() => {
     const el = h("section", { class: `panel span-${span}${flat ? " flat" : ""}${canCollapse ? " collapsible" : ""}`,
       "aria-labelledby": title ? `${id}-h` : null },
       h("div", { class: "panel-head" }, h("div", { class: "grow" }, heading), toggle), region);
-    // chevron: static markup parsed as SVG (h() makes HTML-namespace elements), inherits currentColor in both themes
+    // chevron: static markup parsed as SVG (h() makes HTML-namespace elements), inherits currentColor
     const chev = el.querySelector(".chev");
     if (chev) chev.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -187,6 +187,67 @@ const Charts = (() => {
       .on("keydown", (evt, b) => { if (onPick && (evt.key === "Enter" || evt.key === " ")) { evt.preventDefault(); onPick(b.t, bucketEnd(b.t)); } });
   }
 
+  // ---------- stacked bars over time: one colour per series (fixed order, never by rank), a legend with totals above,
+  // a 2px surface gap between segments, and a hover/focus target per column that lists every series.
+  function stackBars(el, buckets, { series, granularity, end, height = 220, label = "documents", onPick } = {}) {
+    el.replaceChildren();
+    const total = (b) => series.reduce((a, s) => a + (b.by_type[s.key] || 0), 0);
+    const sums = Object.fromEntries(series.map((s) => [s.key, buckets.reduce((a, b) => a + (b.by_type[s.key] || 0), 0)]));
+    el.appendChild(h("ul", { class: "legend", "aria-label": "Series" }, series.filter((s) => sums[s.key]).map((s) =>
+      h("li", {}, h("span", { class: "swatch", "aria-hidden": "true", style: { background: s.color } }), `${s.label} (${fmt.int(sums[s.key])})`))));
+    if (!buckets.length || !buckets.some(total)) { el.appendChild(h("p", { class: "empty", text: `No ${label} in this window.` })); return; }
+    const W = el.clientWidth || 600;
+    const M = { t: 12, r: 8, b: 26, l: 44 };
+    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "img")
+      .attr("aria-label", `${label} per ${granularity}, by source type. The Table button lists every value.`);
+    const x = d3.scaleBand(buckets.map((b) => b.t), [M.l, W - M.r]).paddingInner(buckets.length > 80 ? 0.1 : 0.2);
+    const y = d3.scaleLinear([0, d3.max(buckets, total) || 1], [height - M.b, M.t]).nice(4);
+    const g = svg.append("g").attr("class", "grid");
+    for (const t of y.ticks(4).filter(Number.isInteger)) {
+      g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(t)).attr("y2", y(t));
+      svg.append("text").attr("x", M.l - 6).attr("y", y(t) + 4).attr("text-anchor", "end").attr("fill", "var(--muted)")
+        .attr("font-size", 11).attr("font-family", "var(--mono)").text(fmt.int(t));
+    }
+    const bw = x.bandwidth();
+    const segs = [];
+    for (const b of buckets) {
+      let acc = 0;
+      for (const s of series) {
+        const v = b.by_type[s.key] || 0;
+        if (v) segs.push({ b, s, y0: acc, y1: acc + v });
+        acc += v;
+      }
+    }
+    svg.append("g").selectAll("rect").data(segs).join("rect")
+      .attr("x", (d) => x(d.b.t)).attr("width", bw).attr("y", (d) => y(d.y1)).attr("height", (d) => Math.max(0, y(d.y0) - y(d.y1)))
+      .attr("fill", (d) => d.s.color).attr("stroke", "var(--surface)").attr("stroke-width", bw > 6 ? 1 : 0.5);
+    svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
+    const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
+    const lab = (t) => granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
+    svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
+      .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
+      .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
+    const span = (b) => granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
+    const bucketEnd = (t) => {
+      const d = new Date(t + (t.length === 7 ? "-01" : "") + "T00:00:00Z");
+      if (granularity === "month") d.setUTCMonth(d.getUTCMonth() + 1); else d.setUTCDate(d.getUTCDate() + (granularity === "week" ? 7 : 1));
+      return new Date(d - 864e5).toISOString().slice(0, 10);
+    };
+    svg.append("g").selectAll("rect").data(buckets).join("rect").attr("class", "hit")
+      .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
+      .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null).attr("role", onPick ? "button" : null)
+      .attr("aria-label", (b) => `${span(b)}: ${fmt.int(total(b))} ${label}; ${series.filter((s) => b.by_type[s.key]).map((s) => `${fmt.int(b.by_type[s.key])} ${s.label}`).join(", ")}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
+      .style("cursor", onPick ? "pointer" : null)
+      .on("pointerenter focus", (evt, b) => {
+        tip.show(evt, span(b), `${fmt.int(total(b))} ${label}`, [...series].reverse().filter((s) => b.by_type[s.key])
+          .map((s) => ({ color: s.color, text: `${fmt.int(b.by_type[s.key])} ${s.label}` })));
+        d3.select(evt.currentTarget).attr("fill", "var(--ink)").attr("fill-opacity", 0.06);
+      })
+      .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
+      .on("click", (evt, b) => onPick && onPick(b.t, bucketEnd(b.t)))
+      .on("keydown", (evt, b) => { if (onPick && (evt.key === "Enter" || evt.key === " ")) { evt.preventDefault(); onPick(b.t, bucketEnd(b.t)); } });
+  }
+
   // ---------- horizontal bars (HTML: wraps and reads well at any width)
   function hbars(el, rows, { kind, href, sub, max } = {}) {
     el.replaceChildren();
@@ -282,5 +343,5 @@ const Charts = (() => {
       h("span", {}, h("span", { class: "swatch", "aria-hidden": "true", style: { background: "repeating-linear-gradient(45deg, var(--well) 0 2px, var(--rule) 2px 3px)" } }), "none recorded")));
   }
 
-  return { panel, renderTable, timeBars, hbars, heat, worldMap, css, textOn, contrast };
+  return { panel, renderTable, timeBars, stackBars, hbars, heat, worldMap, css, textOn, contrast };
 })();
