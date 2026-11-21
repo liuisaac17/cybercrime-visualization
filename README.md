@@ -47,6 +47,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 |---|---|
 | `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port) |
 | `update.bat` / `update.ps1` / `update.sh` | One-off refresh of all sources and rebuild of layers 2 and 3 (`python -m app.pipeline update`) |
+| `check-feeds.bat` / `check-feeds.ps1` / `check-feeds.sh` | Checks every news feed URL and says which work (`python -m app.news check`) |
 | `refresh.bat` / `refresh.ps1` / `refresh.sh` | Keeps the database updating in the background while the dashboard runs (`python -m app.scheduler`) |
 | `scripts/install-refresh-task.ps1` | Registers `refresh.ps1` as a Windows Task Scheduler job that starts at logon (`-Remove` to undo) |
 | `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; one light theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
@@ -96,7 +97,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | [Ransomwhere](https://ransomwhe.re) | wallets, payments | crowd-sourced ransom addresses with transactions | see site |
 | Bitcoin ledger ([mempool.space](https://mempool.space) API) | payments | incoming payments into known wallets, valued in USD | public blockchain |
 | [ThreatFox](https://threatfox.abuse.ch) | IoCs | only with a free `ABUSECH_AUTH_KEY` | CC0 |
-| **News feeds** (27 in `news_feeds.json`) | unstructured text | BleepingComputer, The Record, The Hacker News, Krebs, Dark Reading, SecurityWeek, Help Net Security, CyberScoop, The Register, Infosecurity, DataBreaches.net, Google News searches; Talos, Unit 42, ESET, Sophos, Microsoft, Check Point, Securelist, DFIR Report, Malwarebytes, SANS ISC, CISA advisories; infosec.exchange hashtags, r/cybersecurity; LinkedIn articles and posts found by Bing and Google News | each publisher's; headlines and short excerpts only, linked to the original |
+| **News feeds** (26 enabled in `news_feeds.json`) | unstructured text | BleepingComputer, The Record, The Hacker News, Krebs, Dark Reading, SecurityWeek, Help Net Security, CyberScoop, The Register, Infosecurity, DataBreaches.net, Google News searches; Talos, Unit 42, ESET, Sophos, Microsoft, Check Point, Securelist, DFIR Report, Malwarebytes, SANS ISC, CISA advisories; infosec.exchange hashtags, r/cybersecurity; LinkedIn articles and posts found by Bing search | each publisher's; headlines and short excerpts only, linked to the original |
 
 The bundled database has no Ransomwhere, RansomLook or ledger data (they can only be fetched live), so the payments lane is empty until you run update.bat. Sophos IoCs are not included because that repository has no license.
 
@@ -118,13 +119,23 @@ from five outlets. Stories are what the page ranks and counts.
 python -m app.news refresh                     read every enabled feed now (also part of refresh.bat and update.bat)
 python -m app.news refresh --only therecord    one feed
 python -m app.news feeds                       which feeds answered, how many items were kept, errors
+python -m app.news check                       fetch every feed URL now and say which work (check-feeds.bat does the same)
 python -m app.news cluster                     rebuild the story clusters from what is stored
 ```
 
 **LinkedIn**: LinkedIn has no public feed and its `robots.txt` forbids crawling, so the dashboard never requests a
 linkedin.com page. Public LinkedIn articles and posts are found through Bing's and Google News's RSS search results
 (`site:linkedin.com/pulse ransomware` and similar); only the public title, snippet and link are kept, and the date is
-when the result was first seen (marked ≈). Edit the queries in `news_feeds.json`.
+when the result was first seen (marked ≈). Edit the queries in `news_feeds.json`. A Google News search for
+LinkedIn is in the file but disabled: Google News does not index LinkedIn, so it returns nothing.
+
+**Checking the feed URLs**: double-click **`check-feeds.bat`** (or run `./check-feeds.sh`). It fetches every URL in
+`news_feeds.json` and prints one line per URL: `OK` with the item count and newest date, `EMPTY`, `NOT-A-FEED`
+(an HTML or block page), `HTTP-ERROR` or `UNREACHABLE`, plus where a moved feed now redirects. Each feed's `checked`
+field records the last manual check. On 21 Nov 2026, 26 URLs (19 feeds and all 8 Google News searches) were
+confirmed working. The Sophos URL was updated after the old one returned a permanent redirect. Six hosts could not
+be reached from the test machine and are unverified: SANS ISC, CISA, infosec.exchange, Reddit, Bing (the LinkedIn
+search) and the new Sophos and The Register locations. Run the check once on your machine to settle them.
 
 **If no news shows up**: the *Sources & pipeline* page has a **Web feeds** table with each feed's last result. "Never
 read" means the refresh hasn't run yet; "failed" shows the reason (no internet, a proxy, a feed that moved). The

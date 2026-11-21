@@ -271,3 +271,32 @@ def test_shipped_feed_list_is_valid():
     for f in fs:
         for url, q in f.urls():
             assert url.startswith("https://") and "{q}" not in url
+
+
+def test_check_reports_each_url():
+    def handler(req):
+        u = str(req.url)
+        if u == "https://ok.example/feed":
+            return httpx.Response(200, content=RSS)
+        if u == "https://moved.example/feed":
+            return httpx.Response(301, headers={"location": "https://ok.example/feed"})
+        if u == "https://html.example/feed":
+            return httpx.Response(200, content=b"<html><body>Please enable cookies</body></html>")
+        if u == "https://empty.example/feed":
+            return httpx.Response(200, content=b"<rss version='2.0'><channel><title>t</title></channel></rss>")
+        if u.startswith("https://down.example"):
+            raise httpx.ConnectError("no route", request=req)
+        return httpx.Response(404)
+    fs = [news.Feed("ok", "Ok", "news", "https://ok.example/feed"), news.Feed("moved", "Moved", "news", "https://moved.example/feed"),
+          news.Feed("html", "Html", "news", "https://html.example/feed"), news.Feed("empty", "Empty", "news", "https://empty.example/feed"),
+          news.Feed("gone", "Gone", "news", "https://gone.example/feed"), news.Feed("down", "Down", "social", "https://down.example/{q}.rss", queries=["a", "b"]),
+          news.Feed("off", "Off", "news", "https://gone.example/off", enabled=False)]
+    http = news.Http(client=httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True), delay=0)
+    rows = {(r["feed"], r["query"]): r for r in news.check(fs, http)}
+    assert rows[("ok", None)]["verdict"] == "ok" and rows[("ok", None)]["items"] == 3 and rows[("ok", None)]["newest"] == "2026-11-19"
+    assert rows[("moved", None)]["verdict"] == "ok" and rows[("moved", None)]["final_url"] == "https://ok.example/feed"
+    assert rows[("html", None)]["verdict"] == "not-a-feed"
+    assert rows[("empty", None)]["verdict"] == "empty"
+    assert rows[("gone", None)]["verdict"] == "http-error" and rows[("gone", None)]["status"] == 404
+    assert rows[("down", "a")]["verdict"] == rows[("down", "b")]["verdict"] == "unreachable"
+    assert ("off", None) not in rows and ("off", None) in {(r["feed"], r["query"]) for r in news.check(fs, http, include_disabled=True)}

@@ -4,6 +4,7 @@ articles, read from the RSS/Atom feeds the sites publish (configured in data/new
   python -m app.news refresh                  # every enabled feed; new items -> documents, then re-cluster stories
   python -m app.news refresh --only therecord --only talos --no-enrich
   python -m app.news feeds                    # the configured feeds and how their last fetch went
+  python -m app.news check                    # fetch every feed URL now and say which work (no database needed)
   python -m app.news cluster                  # rebuild the story clusters from what is stored
   python -m app.news bootstrap                # first start: create the news tables, load ThreatCluster, cluster
 
@@ -247,6 +248,8 @@ def parse_feed(data: bytes) -> list[Item]:
     except ET.ParseError as e:
         raise FeedError(f"not well-formed XML: {e}") from None
     kind = _local(root.tag)
+    if kind not in ("rss", "rdf", "feed"):            # a well-formed HTML block page is XML too, but not a feed
+        raise FeedError(f"not a feed: the document is <{kind}>, not <rss>, <rdf:RDF> or Atom <feed>")
     items: list[Item] = []
     if kind == "feed":                                                   # Atom
         for e in _children(root, "entry"):
@@ -645,9 +648,48 @@ def feed_status(s: Session, feeds: list[Feed] | None = None) -> list[dict]:
     return out
 
 
+def check(feeds: list[Feed] | None = None, http: Http | None = None, only: set[str] | None = None,
+          include_disabled: bool = False) -> list[dict]:
+    """Fetch every feed URL once and say whether it is a working feed, without touching the database.
+
+    verdict: ok | empty (a valid feed with no items, or none left after tidy-up) | not-a-feed (HTML, a block page...)
+             | http-error | unreachable (DNS, proxy, timeout). A redirect is followed and reported, so a feed that
+             moved shows where it went (update the URL to it)."""
+    feeds = feeds if feeds is not None else load_feeds()
+    http = http or Http(delay=0.5)
+    rows = []
+    for f in feeds:
+        if (only and f.id not in only) or (not f.enabled and not include_disabled):
+            continue
+        for url, q in f.urls():
+            row = {"feed": f.id, "kind": f.kind, "query": q, "url": url, "enabled": f.enabled, "final_url": None,
+                   "status": None, "items": 0, "cybercrime": 0, "newest": None, "verdict": None, "detail": None}
+            try:
+                r = http.get(url, {"Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.1"})
+                row["status"] = r.status_code
+                row["final_url"] = str(r.url) if str(r.url) != url else None
+                if r.status_code >= 400:
+                    row.update(verdict="http-error", detail=f"HTTP {r.status_code}")
+                else:
+                    items = [i for i in (tidy(i, f) for i in parse_feed(r.content)) if i]
+                    dates = sorted(i.published for i in items if i.published)
+                    row.update(items=len(items), newest=dates[-1] if dates else None,
+                               cybercrime=sum(classify(i.title, i.summary).relevant for i in items),
+                               verdict="ok" if items else "empty",
+                               detail=None if items else "a valid feed, but nothing in it (or nothing left after filtering)")
+            except FeedError as e:
+                row.update(verdict="not-a-feed", detail=str(e)[:200])
+            except httpx.HTTPError as e:
+                row.update(verdict="unreachable", detail=f"{e.__class__.__name__}: {str(e)[:160]}")
+            rows.append(row)
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Cybercrime news, blogs, social and LinkedIn posts from public feeds.")
-    ap.add_argument("cmd", choices=["refresh", "feeds", "cluster", "bootstrap"])
+    ap.add_argument("cmd", choices=["refresh", "feeds", "check", "cluster", "bootstrap"])
+    ap.add_argument("--all", action="store_true", help="check: also check disabled feeds")
+    ap.add_argument("--json", action="store_true", help="check: print JSON instead of a table")
     ap.add_argument("--only", action="append", help="feed id (repeatable)")
     ap.add_argument("--no-enrich", action="store_true", help="don't read article pages")
     ap.add_argument("--max-enrich", type=int, default=40, help="article pages to read per run (default 40)")
@@ -655,6 +697,18 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    if a.cmd == "check":                         # network only: no database needed
+        rows = check(only=set(a.only) if a.only else None, include_disabled=a.all)
+        if a.json:
+            print(json.dumps(rows, indent=1))
+        else:
+            for r in rows:
+                what = f"{r['items']:3} items, {r['cybercrime']:3} about cybercrime, newest {r['newest'] or '-'}" if r["verdict"] in ("ok", "empty") else (r["detail"] or "")
+                print(f"{r['verdict'].upper():12} {r['feed']:22} {(r['query'] or '')[:28]:28} {what}"
+                      + (f"\n{'':12} redirected to {r['final_url']}" if r["final_url"] else ""))
+            bad = [r for r in rows if r["verdict"] != "ok"]
+            print(f"\n{len(rows) - len(bad)} of {len(rows)} feed URLs work." + (" Fix or disable the others in " + str(FEEDS_FILE) if bad else ""))
+        return 0 if all(r["verdict"] == "ok" for r in rows) else 1
     engine = create_engine(settings.database_url)
     Base.metadata.create_all(engine)
     with Session(engine) as s:
