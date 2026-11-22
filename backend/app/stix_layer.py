@@ -44,6 +44,7 @@ COLLECTIONS = {
     "leak-ransomlook": "Leak-site claims pulled from RansomLook",
     "leak-ransomwarelive": "Leak-site claims pulled from Ransomware.live",
     "incidents-threatcluster": "News incident summaries, with entities extracted from the text",
+    "web-text": "Cybercrime news articles, research blogs, social and LinkedIn posts from public feeds, with entities extracted",
     "iocs-talos": "Cisco Talos IoC reports (STIX 2.0 upgraded to 2.1)",
     "iocs-unit42": "Palo Alto Unit 42 IoC reports (STIX 2.0 upgraded to 2.1)",
     "iocs-eset": "ESET IoC reports (converted from AsciiDoc tables)",
@@ -311,9 +312,12 @@ def build(s: Session) -> Bundle:
                 r["x_delisted"] = True
             b.add(coll, r)
 
-    # ---- news incidents: report + what the text names
-    inc = src_by_name.get("threatcluster-incidents")
-    if inc:
+    # ---- news incidents and web text: a report per document + what the text names
+    text_sources = [(src_by_name.get("threatcluster-incidents"), "incidents-threatcluster", "incidents")] + \
+        [(src_by_name.get(n), "web-text", "web") for n in ("web-news", "web-research", "web-social", "web-linkedin")]
+    for inc, coll, prefix in text_sources:
+        if not inc:
+            continue
         ext = defaultdict(list)
         for e in s.scalars(select(Extraction).join(Document, Document.id == Extraction.document_id)
                            .where(Document.source_id == inc.id, Extraction.valid.is_(True))):
@@ -322,11 +326,11 @@ def build(s: Session) -> Bundle:
             refs = []
             for e in ext.get(d.id, []):
                 if e.kind == "actor":
-                    refs.append(b.add("incidents-threatcluster", sdo("intrusion-set", f"incidents|mention|{e.value.lower()}",
-                                                                    EPOCH, name=e.value, x_source="threatcluster-incidents",
-                                                                    description="Name used for an actor in incident reports.")))
+                    refs.append(b.add(coll, sdo("intrusion-set", f"incidents|mention|{e.value.lower()}",
+                                                EPOCH, name=e.value, x_source="threatcluster-incidents",
+                                                description="Name used for an actor in incident reports.")))
                 elif e.kind == "cve":
-                    refs.append(vulnerability(b, "incidents-threatcluster", e.norm, kev.get(e.norm)))
+                    refs.append(vulnerability(b, coll, e.norm, kev.get(e.norm)))
                 elif e.kind == "country":
                     refs.append(location(b, e.norm, country_names))
                 elif e.kind == "btc":
@@ -334,11 +338,15 @@ def build(s: Session) -> Bundle:
             refs = sorted(set(refs))
             if not refs:
                 continue
-            b.add("incidents-threatcluster", sdo(
-                "report", f"incidents|{d.source_key}", d.published, name=d.title, description=d.body,
+            m = d.meta or {}
+            web = prefix == "web"
+            b.add(coll, sdo(
+                "report", f"{prefix}|{d.source_key}", d.published, name=d.title,
+                description=(d.body or "")[:600] if web else d.body,
                 published=ts(d.published), report_types=["threat-report"], object_refs=refs,
-                external_references=[{"source_name": "ThreatCluster", "url": d.url}] if d.url else None,
-                x_source="threatcluster-incidents"))
+                labels=(m.get("categories") or None) if web else None,
+                external_references=[{"source_name": (m.get("outlet") if web else "ThreatCluster") or inc.name, "url": d.url}] if d.url else None,
+                x_source=inc.name))
 
     # ---- IoC reports
     for src_name, coll in (("talos-iocs", "iocs-talos"), ("unit42-iocs", "iocs-unit42")):

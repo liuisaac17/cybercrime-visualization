@@ -1,11 +1,13 @@
-# Cybercrime Visualization Platform v0.4 (ransomware)
+# Cybercrime Visualization Platform v0.5 (cybercrime news + ransomware)
 
-A ransomware intelligence dashboard built only on open-source data, structured in four layers so it can grow into a full-stack cybercrime platform:
+A cybercrime intelligence dashboard built only on open-source data: cybercrime news, research blogs, social and LinkedIn posts grouped into story clusters, and ransomware leak-site claims, actors, indicators, wallets and vulnerabilities, structured in four layers:
 
 ```
  1  SOURCES                     2  STANDARDIZE                3  RESOLVE + GRAPH                     4  SERVE
  leak-site feeds (2 crawlers) ┐                               entity resolution                      dashboard (this folder)
  news text (unstructured)     ├─► extraction ─► STIX 2.1 ───► actors, claims, orgs, wallets ─► KG ─► REST API  /api
+ news/blog/social/LinkedIn RSS│   + cybercrime  objects +    story clusters (threat clusters)
+                              │   categories
  malware-analysis IoCs        │   (actors, CVEs,  objects +   (every merge recorded with a     SQL + TAXII 2.1 /taxii2/
  blockchain wallets + ledger  │    wallets, IoCs) TAXII 2.1   rule, confidence and evidence)  Neo4j  (OpenCTI, MISP, ...)
  ATT&CK, MISP, KEV, matrices  ┘                   collections
@@ -22,7 +24,7 @@ Everything runs on your computer: code, raw data, database and dashboard. No acc
 
 Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh`.
 
-To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
+To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes, news/blog/social/LinkedIn feeds every 30 minutes, and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
@@ -32,8 +34,9 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 
 | Page | What it answers |
 |---|---|
+| **News & clusters** | What is being reported about cybercrime: every article, research post, Mastodon/Reddit post, LinkedIn article and ThreatCluster digest about one event grouped into a **story**, ranked by how many outlets covered it. Coverage over time by source type, categories (ransomware, breaches, fraud, phishing, malware, arrests, crypto theft, DDoS...), the groups named most, outlets, and the latest items. Filter by source type, category, group or words. Open a story to see every document in it, why each joined, and what was extracted. |
 | **Overview** | How many claims, by whom, where, which sectors, compared with the previous period of the same length. Click a bar to zoom the window, a country or sector to list its claims, a group for its profile. |
-| **Timeline** | Everything dated on one axis: claims, news that names a group, malware IoC reports, CVEs added to CISA KEV (ransomware use), and payments into attributed wallets. Pick a group to see only what touches it. |
+| **Timeline** | Everything dated on one axis: claims, news stories (each story once, on the day it was first reported), malware IoC reports, CVEs added to CISA KEV (ransomware use), and payments into attributed wallets. Pick a group to see only what touches it. |
 | **Graph** | The knowledge graph around any entity (group, victim, CVE, tool, wallet, IoC, report), with "+N more" nodes that expand, details with STIX ids, and *Find connection* (shortest path between two entities, e.g. two groups that claimed the same victim). |
 | **Actors** | Directory of resolved actors, and a profile per actor: claims over time, victim countries and sectors, ATT&CK techniques by tactic, tools, exploited CVEs with KEV status, IoCs, reports (open one to see what the extractor found in it), wallets and payments, related actors, and how the actor was resolved from its source records. |
 | **Sources & pipeline** | The four layers with live counts, crawler completeness (capture–recapture), extraction quality, the entity-resolution review queue, data problems found, the last pipeline run, and every source with license, retrieval date and its TAXII collection. |
@@ -44,9 +47,11 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 |---|---|
 | `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port) |
 | `update.bat` / `update.ps1` / `update.sh` | One-off refresh of all sources and rebuild of layers 2 and 3 (`python -m app.pipeline update`) |
+| `check-feeds.bat` / `check-feeds.ps1` / `check-feeds.sh` | Checks every news feed URL and says which work (`python -m app.news check`) |
 | `refresh.bat` / `refresh.ps1` / `refresh.sh` | Keeps the database updating in the background while the dashboard runs (`python -m app.scheduler`) |
 | `scripts/install-refresh-task.ps1` | Registers `refresh.ps1` as a Windows Task Scheduler job that starts at logon (`-Remove` to undo) |
-| `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; light, dark or system theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
+| `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; one light theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
+| `backend/app/data/news_feeds.json` | The web feeds the news layer reads (edit to add or drop one) |
 | `backend/app/` | Python, one module per layer (below) |
 | `backend/tests/` | `pip install -r requirements-full.txt`, then `pytest -q` |
 | `db/cti.sqlite` | **The built database** (all layers, about 135 MB). What start.bat uses |
@@ -59,15 +64,18 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | 1 Sources | `opendata.py` | Downloads the GitHub datasets (or reads local clones) into `data/raw/` with checksums |
 | | `loaders.py` | Loads each dataset into tables, recording what was loaded from which version |
 | | `sources.py`, `live.py` | Live adapters: RansomLook and Ransomware.live posts, RansomLook wallets, Ransomwhere, Bitcoin ledger (mempool.space Esplora API), ThreatFox |
+| | `news.py` | News, research blogs, advisories, Mastodon/Reddit and LinkedIn (via search-engine RSS): fetch with conditional GETs, parse RSS/Atom safely, keep what is about cybercrime, dedupe, read article pages where robots.txt allows |
 | | `cryptoaddr.py` | Bitcoin Base58Check and Bech32/Bech32m, Ethereum EIP-55 (own Keccak-256); rejects documentation example addresses |
-| 2 Standardize | `extract.py` | Finds actors, CVEs, wallets, IPs, domains, URLs (defanged or not), emails, ransom amounts, data volumes and countries in prose |
+| 2 Standardize | `taxonomy.py` | Cybercrime categories for any text (ransomware, data breach, extortion, phishing, fraud, malware, crypto theft, arrests, DDoS, underground markets, intrusions); decides what counts as cybercrime |
+| | `extract.py` | Finds actors, CVEs, wallets, IPs, domains, URLs (defanged or not), emails, ransom amounts, data volumes and countries in prose |
 | | `stix_layer.py` | Builds STIX 2.1 with deterministic ids (UUIDv5), upgrades Talos/Unit 42 STIX 2.0, versions objects by content hash |
 | | `taxii.py` | Read-only TAXII 2.1 server: discovery, collections, objects (paging, `added_after`, `match[type]`, `match[id]`), manifest, versions |
 | 3 Resolve + graph | `resolve.py` | Actors (union-find over names and aliases, with guards), claims across crawlers, organisations, wallets |
+| | `stories.py` | Groups every text document into stories (threat clusters): rare shared title words, CVEs, a 4-day window; deterministic |
 | | `graph.py` | Builds the knowledge graph; serves it from SQL or Neo4j; outbox sync and reconciliation with Neo4j |
 | | `pipeline.py` | Runs and records every stage (`build`, `derive`, `update`, `graph-sync`) |
 | | `scheduler.py` | Live refresh: new posts every few minutes into the running database, the full pipeline on a schedule on a copy that is swapped in atomically |
-| 4 Serve | `api.py`, `queries.py` | REST API (every endpoint takes `start`/`end`) and static dashboard |
+| 4 Serve | `api.py`, `queries.py`, `news_api.py` | REST API (every endpoint takes `start`/`end`; news under `/api/news/`) and static dashboard |
 | Storage | `models.py`, `dbcopy.py` | 25 tables; copy between SQLite and PostgreSQL with row-count verification |
 
 ## Data
@@ -76,7 +84,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 |---|---|---|---|
 | [RansomWatch archive](https://github.com/joshhighet/ransomwatch) | leak-site posts | 16,012 posts, Sep 2021 to Jun 2025 | Unlicense |
 | [ThreatCluster victims](https://threatcluster.io/datasets) | leak-site posts | 20,624 posts, Jan 2024 to Sep 2026, with country and sector | CC BY 4.0 |
-| [ThreatCluster incidents](https://threatcluster.io/datasets) | unstructured text | 1,650 ransomware news summaries, Oct 2025 to Sep 2026 | CC BY 4.0 |
+| [ThreatCluster incidents](https://threatcluster.io/datasets) | unstructured text | 6,914 cybercrime story digests (of 19,205; the rest are patch notes, product news and geopolitics), Oct 2025 to Sep 2026, each with the outlets that reported it | CC BY 4.0 |
 | [Cisco Talos IOCs](https://github.com/Cisco-Talos/IOCs), [Unit 42](https://github.com/pan-unit42/iocs), [ESET](https://github.com/eset/malware-ioc) | malware analysis | 27 ransomware reports, 413 IoCs | CC0, MIT, BSD-2 |
 | [MITRE ATT&CK](https://attack.mitre.org) | actor knowledge | ransomware software and the groups that use it, with techniques | ATT&CK Terms of Use |
 | [MISP galaxy](https://github.com/MISP/misp-galaxy) | actor knowledge, wallets | ransomware families and aliases; 17 validated wallets | CC0 / BSD-2 |
@@ -89,15 +97,60 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | [Ransomwhere](https://ransomwhe.re) | wallets, payments | crowd-sourced ransom addresses with transactions | see site |
 | Bitcoin ledger ([mempool.space](https://mempool.space) API) | payments | incoming payments into known wallets, valued in USD | public blockchain |
 | [ThreatFox](https://threatfox.abuse.ch) | IoCs | only with a free `ABUSECH_AUTH_KEY` | CC0 |
+| **News feeds** (26 enabled in `news_feeds.json`) | unstructured text | BleepingComputer, The Record, The Hacker News, Krebs, Dark Reading, SecurityWeek, Help Net Security, CyberScoop, The Register, Infosecurity, DataBreaches.net, Google News searches; Talos, Unit 42, ESET, Sophos, Microsoft, Check Point, Securelist, DFIR Report, Malwarebytes, SANS ISC, CISA advisories; infosec.exchange hashtags, r/cybersecurity; LinkedIn articles and posts found by Bing search | each publisher's; headlines and short excerpts only, linked to the original |
 
 The bundled database has no Ransomwhere, RansomLook or ledger data (they can only be fetched live), so the payments lane is empty until you run update.bat. Sophos IoCs are not included because that repository has no license.
+
+## News, blogs, social and LinkedIn posts
+
+The **News & clusters** page needs text that is current. Two sources feed it:
+
+1. **ThreatCluster's incident clusters** (bundled, offline). Each is one story already deduplicated across outlets,
+   with a summary and the outlets that reported it. The archive ends in September 2026.
+2. **Web feeds** (live, `refresh.bat` or `python -m app.news refresh`). The publishers' own RSS/Atom feeds, read every
+   30 minutes. Only items about cybercrime are kept (`taxonomy.py`), article pages are read for a short excerpt where
+   `robots.txt` allows it, and every new item goes through the same entity extraction as the rest of the text.
+
+Then `stories.py` regroups everything into stories: the BleepingComputer article, the Register piece, a Mastodon
+thread, a LinkedIn post and the ThreatCluster digest about the same breach become one story with five documents
+from five outlets. Stories are what the page ranks and counts.
+
+```
+python -m app.news refresh                     read every enabled feed now (also part of refresh.bat and update.bat)
+python -m app.news refresh --only therecord    one feed
+python -m app.news feeds                       which feeds answered, how many items were kept, errors
+python -m app.news check                       fetch every feed URL now and say which work (check-feeds.bat does the same)
+python -m app.news cluster                     rebuild the story clusters from what is stored
+```
+
+**LinkedIn**: LinkedIn has no public feed and its `robots.txt` forbids crawling, so the dashboard never requests a
+linkedin.com page. Public LinkedIn articles and posts are found through Bing's and Google News's RSS search results
+(`site:linkedin.com/pulse ransomware` and similar); only the public title, snippet and link are kept, and the date is
+when the result was first seen (marked ≈). Edit the queries in `news_feeds.json`. A Google News search for
+LinkedIn is in the file but disabled: Google News does not index LinkedIn, so it returns nothing.
+
+**Checking the feed URLs**: double-click **`check-feeds.bat`** (or run `./check-feeds.sh`). It fetches every URL in
+`news_feeds.json` and prints one line per URL: `OK` with the item count and newest date, `EMPTY`, `NOT-A-FEED`
+(an HTML or block page), `HTTP-ERROR` or `UNREACHABLE`, plus where a moved feed now redirects. Each feed's `checked`
+field records the last manual check. On 21 Nov 2026, 26 URLs (19 feeds and all 8 Google News searches) were
+confirmed working. The Sophos URL was updated after the old one returned a permanent redirect. Six hosts could not
+be reached from the test machine and are unverified: SANS ISC, CISA, infosec.exchange, Reddit, Bing (the LinkedIn
+search) and the new Sophos and The Register locations. Run the check once on your machine to settle them.
+
+**If no news shows up**: the *Sources & pipeline* page has a **Web feeds** table with each feed's last result. "Never
+read" means the refresh hasn't run yet; "failed" shows the reason (no internet, a proxy, a feed that moved). The
+News page also says how far the stored news reaches and offers to jump the window to it. On the first start after
+upgrading, the dashboard loads the wider ThreatCluster set and builds the clusters in the background (about half a
+minute); the sidebar says "preparing news clusters" meanwhile.
 
 ## Keeping the data fresh
 
 `refresh.bat` keeps the database updating while the dashboard is running; the header shows "updated N min ago" and a notice appears on the page when new data has arrived (nothing re-renders behind your back).
 
 ```
-refresh.bat                                  new leak-site posts every 10 min, full pipeline every 24 h
+refresh.bat                                  posts every 10 min, news feeds every 30 min, full pipeline every 24 h
+refresh.bat --news-every 15m                 read the news feeds more often (--no-enrich: feeds only, no article pages)
+refresh.bat --once news                      one pass over the news feeds, then exit
 refresh.bat --posts-every 2m --full-every 6h
 refresh.bat --posts-every 30s                as often as you like (RansomLook asks for about one request a minute)
 refresh.bat --full-every 0                   posts only, never the full rebuild
@@ -105,11 +158,12 @@ refresh.bat --once posts                     one incremental pull, then exit (fo
 refresh.bat --once full --no-opendata        one full refresh without stopping the dashboard
 ```
 
-Two tiers, because the full rebuild takes minutes and new posts arrive all day:
+Three tiers, because the full rebuild takes minutes and new posts and articles arrive all day:
 
 | Tier | What | How often | How it stays safe |
 |---|---|---|---|
 | posts | New posts from RansomLook (and Ransomware.live with a key), straight into the live database, each given its actor from the last resolution | every minute if you like; one or two HTTP requests | Append-only. The SQLite file is switched to write-ahead logging, so readers are never blocked |
+| news | Every feed in `news_feeds.json`, conditional GETs (an unchanged feed costs a 304), only items about cybercrime, then re-clustering | every 30 min by default | Documents are append-only; the two story tables are replaced in one transaction |
 | full | `update.bat`'s whole pipeline: datasets, wallets, ledger, ThreatFox, extraction, resolution, STIX, graph | hourly to daily | Runs on a copy of the database; the copy replaces the live file in one SQLite online-backup transaction only if every stage succeeded. A failed run changes nothing |
 
 Status goes to `db/refresh-status.json` and `/api/meta`. To run it without a console window on Windows:
@@ -125,7 +179,7 @@ With Docker, the `updater` service in `docker-compose.yml` does the same against
 ```
 update.bat                       everything (several minutes)
 update.bat --no-opendata         skip re-downloading the GitHub datasets
-update.bat --skip ledger-btc     skip a live step: ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc
+update.bat --skip ledger-btc     skip a live step: ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc, news
 ```
 
 Each step is recorded on the *Sources & pipeline* page; a failing source doesn't stop the others. Rebuilding is deterministic: running it twice changes nothing, and SQLite and PostgreSQL produce byte-identical STIX objects and graph rows.
@@ -165,11 +219,12 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 - Dates are when a crawler first saw a post. RansomWatch's 2021-09-09 backfill inflates that month; start trends in Oct 2021.
 - RansomWatch stopped in June 2025; ThreatCluster starts in 2024. Between them, capture–recapture estimates the two crawlers together saw about 83% of claims in their overlap (Jan 2024 to Jun 2025). Country and sector exist only in ThreatCluster.
 - Crypto: only Bitcoin payments can be traced from public data. Monero is opaque, attribution of a wallet to a group comes from crowd-sourced or vendor reports, and a payment into a wallet isn't proof that a victim paid.
+- News categories and story clusters are rule-based (`taxonomy.py`, `stories.py`): a story can be split in two when outlets word it very differently, and categories follow the words used. ThreatCluster's summaries are model-generated. Coverage (outlets, documents) measures attention, not severity.
 - Text extraction is pattern-based. Compared with ThreatCluster's own tags it agrees on most actor names it finds, but misses many tags taken from full articles it doesn't see (the extraction panel shows the numbers).
 
 ## Accessibility and design
 
-The dashboard follows WCAG 2.2 Level AA: every colour pair is at or above 4.5:1 for text and 3:1 for interface parts in both themes, every chart has a table twin, every pointer action has a keyboard and non-drag equivalent (the time window answers to the arrow keys, the graph has zoom buttons), the theme switch is three labelled buttons (light, dark, system), and status changes are announced to screen readers. The full checklist, with the contrast table, is in [`docs/accessibility.md`](docs/accessibility.md).
+The dashboard has one light theme and follows WCAG 2.2 Level AA: every colour pair is at or above 4.5:1 for text and 3:1 for interface parts and chart marks (including the five source-type colours of the news charts, which were also checked as a colour-blind-safe set), every chart has a table twin, every pointer action has a keyboard and non-drag equivalent (the time window answers to the arrow keys, the graph has zoom buttons), and status changes are announced to screen readers. The full checklist, with the contrast table, is in [`docs/accessibility.md`](docs/accessibility.md).
 
 ## Licenses
 

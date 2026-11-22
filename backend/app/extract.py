@@ -253,6 +253,27 @@ def run(s: Session) -> dict:
             "agreement_with_source_tags": quality}
 
 
+def run_for(s: Session, doc_ids: list[int], gaz: "Gazetteer | None" = None) -> int:
+    """Extract from just these documents (the live news tier, and the first start after an upgrade), replacing
+    whatever was extracted from them before. The full pipeline's run() redoes everything instead."""
+    if not doc_ids:
+        return 0
+    gaz = gaz or Gazetteer.from_db(s)
+    n = 0
+    for i in range(0, len(doc_ids), 500):
+        chunk = doc_ids[i:i + 500]
+        s.execute(delete(Extraction).where(Extraction.document_id.in_(chunk)))
+        rows = []
+        for d in s.scalars(select(Document).where(Document.id.in_(chunk))):
+            for h in extract((d.title or "") + "\n" + (d.body or ""), gaz):
+                rows.append({"document_id": d.id, "kind": h.kind, "value": h.value[:300], "norm": h.norm[:300],
+                             "start": h.start, "end": h.end, "valid": h.valid, "note": h.note})
+        s.bulk_insert_mappings(Extraction, rows)
+        n += len(rows)
+    s.commit()
+    return n
+
+
 def _score(c: Counter, mine: set, theirs: set) -> None:
     c["tp"] += len(mine & theirs)
     c["fp"] += len(mine - theirs)

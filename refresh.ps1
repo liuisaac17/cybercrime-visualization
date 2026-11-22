@@ -1,5 +1,6 @@
 # Keep the database fresh while the dashboard is running (no need to close it).
-#   refresh.bat                                 new leak-site posts every 10 min, full rebuild every 24 h
+#   refresh.bat                                 posts every 10 min, news feeds every 30 min, full rebuild every 24 h
+#   refresh.bat --news-every 15m                read the news, blog, social and LinkedIn feeds more often
 #   refresh.bat --posts-every 2m --full-every 6h
 #   refresh.bat --once posts                    one incremental pull, then exit
 #   refresh.bat --once full                     one full refresh (like update.bat) without stopping the dashboard

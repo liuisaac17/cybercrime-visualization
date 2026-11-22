@@ -187,17 +187,22 @@ def build(s: Session) -> Builder:
                 if len(tool_key) >= 5 and tool_key in compact(ind.context):
                     g.edge(nid, "INDICATES", tool_nid, ind.first_seen, ind.first_seen, confidence=60)
                     break
-    # news incidents: entities the text names
-    inc = s.scalar(select(Source.id).where(Source.name == "threatcluster-incidents"))
-    if inc:
-        docs = {d.id: d for d in s.scalars(select(Document).where(Document.source_id == inc))}
+    # news incidents and web text (articles, blogs, social and LinkedIn posts): entities the text names
+    text_src = dict(s.execute(select(Source.id, Source.name).where(
+        or_(Source.name == "threatcluster-incidents", Source.name.like("web-%")))).all())
+    if text_src:
+        docs = {d.id: d for d in s.scalars(select(Document).where(Document.source_id.in_(list(text_src)),
+                                                                  Document.kind != "ioc-report"))}
+        rkind = {"incident-report": "news", "news-article": "news", "blog-post": "blog", "social-post": "social",
+                 "linkedin-post": "linkedin"}
         for e in s.scalars(select(Extraction).where(Extraction.document_id.in_(list(docs)), Extraction.valid.is_(True),
                                                      Extraction.kind.in_(("actor", "cve", "btc"))).order_by(Extraction.id)):
             d = docs[e.document_id]
-            rid = f"news:{d.source_key}"
+            web = d.kind != "incident-report"
+            rid = f"news:{d.source_key}" if not web else f"web:{d.source_key}"
             g.node(rid, "report", d.title, d.published, (d.meta or {}).get("last_reported") or d.published,
-                   stix=sid("report", f"incidents|{d.source_key}"), url=d.url, source="threatcluster-incidents",
-                   report_kind="news")
+                   stix=sid("report", f"incidents|{d.source_key}" if not web else f"web|{d.source_key}"), url=d.url,
+                   source=text_src[d.source_id], report_kind=rkind.get(d.kind, "news"), outlet=(d.meta or {}).get("outlet"))
             if e.kind == "actor" and e.norm in g.nodes:
                 g.edge(rid, "MENTIONS", e.norm, d.published, d.published, confidence=70)
             elif e.kind == "cve":

@@ -1,10 +1,10 @@
 // Core: routing (#/page/rest?start=&end=&...), the shared time window, API access, formatting, tooltip,
-// theme, search, and the freshness line that watches /api/meta for new data.
+// search, and the freshness line that watches /api/meta for new data. One colour theme: light.
 // Every page renders against the same window; changing it re-renders the page.
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
-  const PAGE_TITLE = { overview: "Overview", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
+  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
@@ -180,7 +180,7 @@ const App = (() => {
     navInd.classList.remove("no-anim");
   }
 
-  // ---------- page entrance: fade the new page in when the page itself changes (not on resize/theme/window)
+  // ---------- page entrance: fade the new page in when the page itself changes (not on resize/window)
   let lastView = "";
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function playEnter(main) {
@@ -260,6 +260,11 @@ const App = (() => {
         box.replaceChildren();
         let n = 0;
         const opt = (link, ...kids) => h("a", { href: link, role: "option", id: `find-opt-${n++}`, "aria-selected": "false", onclick: close }, ...kids);
+        if (res.stories?.length) box.appendChild(h("div", { class: "grp", text: "News stories" }));
+        for (const st of (res.stories || []).slice(0, 6)) {
+          box.appendChild(opt(href("news", st.id), kindChip("report", ""), h("span", { text: st.title }),
+            h("span", { class: "muted", text: `${fmt.date(st.first_seen)}, ${fmt.plural(st.outlets, "outlet")}` })));
+        }
         if (res.entities.length) box.appendChild(h("div", { class: "grp", text: "In the graph" }));
         for (const e of res.entities.slice(0, 14)) {
           const link = ["actor", "group"].includes(e.kind) ? href("actors", e.id) : href("graph", "", { node: e.id });
@@ -289,29 +294,20 @@ const App = (() => {
     document.addEventListener("click", (e) => { if (!e.target.closest(".find")) close(); });
   }
 
-  // ---------- theme: light, dark, or follow the system; remembered per browser
-  function wireTheme() {
-    const root = document.documentElement;
-    const buttons = [...document.querySelectorAll("#theme button")];
-    const current = () => root.dataset.theme || "auto";
-    const paint = () => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.theme === current())));
-    const apply = (mode) => {
-      if (mode === "auto") delete root.dataset.theme; else root.dataset.theme = mode;
-      try { if (mode === "auto") localStorage.removeItem("theme"); else localStorage.setItem("theme", mode); } catch (e) { /* storage blocked */ }
-      paint();
-      lastKey = ""; render();
-      Timebar.redraw();
-      announce(`${mode === "auto" ? "System" : mode[0].toUpperCase() + mode.slice(1)} theme.`);
-    };
-    buttons.forEach((b) => b.addEventListener("click", () => apply(b.dataset.theme)));
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (current() === "auto") { lastKey = ""; render(); Timebar.redraw(); } });
-    paint();
+  // The window can reach the newest data of any kind: news read today extends past the last leak-site claim.
+  function widen(m) {
+    const nl = m.news?.last;
+    if (nl && m.last && nl > m.last && nl <= (m.today || nl)) m.last = nl;
+    if (!m.first && m.news?.first) m.first = m.news.first;
+    return m;
   }
 
   // ---------- freshness: the header line, and a notice when the database changed underneath us
   let pending = null;          // meta of the newer data, until the user asks to see it
   function describeFresh(m) {
     const parts = [`Data to ${fmt.date(m.last)}`, `${fmt.int(m.claims)} claims`];
+    if (m.news?.stories) parts.push(`${fmt.int(m.news.stories)} news stories to ${fmt.date(m.news.last)}`);
+    if (m.news?.bootstrap === "running") parts.push("preparing news clusters…");
     const ago = fmt.ago(m.updated_at);
     if (ago) parts.push(`updated ${ago}`);
     const r = m.refresh;
@@ -339,6 +335,7 @@ const App = (() => {
   async function pollMeta() {
     let m;
     try { m = await fetch("/api/meta", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch (e) { m = null; }
+    if (m) m = widen(m);
     if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering."; $("#fresh .dot").className = "dot off"; } return; }
     if (m.data_version !== meta.data_version) {
       pending = m;
@@ -362,7 +359,6 @@ const App = (() => {
   }
 
   async function start() {
-    wireTheme();
     wireSearch();
     wireNotice();
     $("#dlg-close")?.addEventListener("click", () => $("#dlg").close());
@@ -375,7 +371,7 @@ const App = (() => {
       if (s && e && !bad) setWindow(s, e);
     }));
     try {
-      meta = await fetch("/api/meta").then((r) => r.json());
+      meta = widen(await fetch("/api/meta").then((r) => r.json()));
     } catch (e) {
       $("#main").replaceChildren(h("h1", { class: "lede", text: "The local server isn't answering." }),
         h("p", { class: "sub", text: "Start it with start.bat (Windows) or start.sh, then reload this page." }));

@@ -3,27 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Ransomware leak-site claims, actors, indicators, wallets and vulnerabilities from open sources, resolved into one knowledge graph.">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Cybercrime news clusters, ransomware leak-site claims, actors, indicators, wallets and vulnerabilities from open sources, resolved into one knowledge graph.">
   <title>Overview · Cybercrime Visualization</title>
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261113i">
-  <script>
-    // Apply the saved theme before the first paint so the page never flashes the wrong colours.
-    try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
-  </script>
+  <link rel="stylesheet" href="app.css?v=20261121a">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<!-- Layout: a full-height sidebar (title + page menu) on the left; header (search + theme, left-aligned so they sit
+<!-- Layout: a full-height sidebar (title + page menu) on the left; header (search, left-aligned so it sits
      beside the title) and content on the right. Below 900px the sidebar dissolves into rows: title + header, tab row, content. -->
 <div class="shell">
 <div class="sidebar">
-  <a class="mark" href="#/overview">Cybercrime Visualization <small>open-source ransomware intelligence</small></a>
+  <a class="mark" href="#/overview">Cybercrime Visualization <small>open-source cybercrime intelligence</small></a>
   <nav class="pages" aria-label="Pages">
     <a href="#/overview" data-page="overview">Overview</a>
+    <a href="#/news" data-page="news">News &amp; clusters</a>
     <a href="#/timeline" data-page="timeline">Timeline</a>
     <a href="#/graph" data-page="graph">Graph</a>
     <a href="#/actors" data-page="actors">Actors</a>
@@ -34,15 +31,10 @@
 <div class="main-col">
 <header class="top">
   <div class="find">
-    <label class="sr-only" for="find">Search actors, victims, CVEs, wallets and indicators</label>
+    <label class="sr-only" for="find">Search news stories, actors, victims, CVEs, wallets and indicators</label>
     <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-results" aria-autocomplete="list"
-           placeholder="Search actors, victims, CVEs, wallets, IoCs" autocomplete="off" maxlength="100">
+           placeholder="Search stories, actors, victims, CVEs, IoCs" autocomplete="off" maxlength="100">
     <div class="results hidden" id="find-results" role="listbox" aria-label="Search results"></div>
-  </div>
-  <div class="theme" role="group" aria-label="Colour theme" id="theme">
-    <button type="button" data-theme="light" aria-pressed="false">Light</button>
-    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
-    <button type="button" data-theme="auto" aria-pressed="true" title="Follow the system setting">Auto</button>
   </div>
 </header>
 <div class="content">
@@ -75,7 +67,8 @@
     <p class="ft-h">About the data</p>
     <p>RansomWatch (public domain), ThreatCluster (CC BY 4.0), RansomLook and Ransomware.live (CC BY 4.0, when updated), MITRE ATT&amp;CK, MISP galaxy,
     the Ransomware Tool and Vulnerability Matrices (BushidoToken, CC BY 4.0), CISA KEV, Cisco Talos, Palo Alto Unit 42 and ESET IoCs,
-    Ransomwhere and the public Bitcoin ledger (when updated).</p>
+    Ransomwhere and the public Bitcoin ledger (when updated). News, research blogs, advisories, social and LinkedIn posts are read from
+    the publishers' public RSS feeds (when updated); headlines and short excerpts only, each linked to the original.</p>
     <p>Leak sites list organisations that did not pay; every count is a floor, and every listing is a claim by a criminal group, not a confirmed breach.</p>
   </div>
   <div>
@@ -93,14 +86,15 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261113i"></script>
-<script src="js/charts.js?v=20261113i"></script>
-<script src="js/timebar.js?v=20261113i"></script>
-<script src="js/pages/overview.js?v=20261113i"></script>
-<script src="js/pages/timeline.js?v=20261113i"></script>
-<script src="js/pages/graph.js?v=20261113i"></script>
-<script src="js/pages/actors.js?v=20261113i"></script>
-<script src="js/pages/sources.js?v=20261113i"></script>
+<script src="js/core.js?v=20261121a"></script>
+<script src="js/charts.js?v=20261121a"></script>
+<script src="js/timebar.js?v=20261121a"></script>
+<script src="js/pages/overview.js?v=20261121a"></script>
+<script src="js/pages/news.js?v=20261121a"></script>
+<script src="js/pages/timeline.js?v=20261121a"></script>
+<script src="js/pages/graph.js?v=20261121a"></script>
+<script src="js/pages/actors.js?v=20261121a"></script>
+<script src="js/pages/sources.js?v=20261121a"></script>
 <script>App.start();</script>
 </body>
 </html>

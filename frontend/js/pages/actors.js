@@ -126,7 +126,7 @@ App.pages.actors = {
       { key: "type", label: "Type" }, { key: "value", label: "Value", render: (r) => h("span", { class: "mono", text: r.value }) },
       { key: "context", label: "Report says" }, { key: "first_seen", label: "Seen", fmt: fmt.date }] });
 
-    const pr = Charts.panel(grid, { title: "Reports that name it", span: 7, note: "News incident summaries and malware IoC reports in the window. Open one to see what was extracted from its text." });
+    const pr = Charts.panel(grid, { title: "Reports that name it", span: 7, note: "News documents and malware IoC reports in the window that name it. Open one to see what was extracted from its text." });
     if (a.reports.length) {
       const ul = h("ul", { style: { margin: 0, paddingLeft: "18px" } });
       for (const r of a.reports) ul.appendChild(h("li", { style: { marginBottom: "4px" } }, h("span", { class: "muted", text: `${fmt.date(r.date)}  ` }),
@@ -134,6 +134,15 @@ App.pages.actors = {
         h("button", { class: "toggle", type: "button", text: "Extraction", "aria-label": `Show what was extracted from: ${r.title}`, onclick: () => showDoc(r.id) })));
       pr.body.appendChild(h("div", { class: "scroll" }, ul));
     } else pr.body.appendChild(h("p", { class: "empty", text: "None in this window." }));
+
+    const pn = Charts.panel(grid, { title: "In the news", span: 5,
+      note: "Story clusters that name this actor in the window: every article, post and digest about one event counts once." });
+    const nres = await App.api("/news/stories", { ...App.win(), actor: a.id, limit: 8 }).catch(() => null);
+    if (nres && nres.rows.length) {
+      pn.body.appendChild(h("ol", { class: "news-mini" }, nres.rows.map((s) => h("li", {}, h("a", { href: href("news", s.id), text: s.title }),
+        h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), " · ", fmt.plural(s.outlets, "outlet"), " · ", fmt.plural(s.docs, "document"))))));
+      if (nres.total > nres.rows.length) pn.body.appendChild(h("p", {}, h("a", { href: href("news", "", { actor: a.id }), text: `All ${fmt.int(nres.total)} stories` })));
+    } else pn.body.appendChild(h("p", { class: "empty", text: "No news stories name it in this window." }));
 
     const pw = Charts.panel(grid, { title: "Wallets and payments", span: 5 });
     if (a.wallets.length) Charts.renderTable(pw.body, { rows: a.wallets, columns: [

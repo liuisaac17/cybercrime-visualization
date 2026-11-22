@@ -1,14 +1,16 @@
 """Keeps the database fresh while the dashboard is running (no need to close it).
 
-  python -m app.scheduler                              # new posts every 10 min, full refresh every 24 h
+  python -m app.scheduler                              # posts every 10 min, news every 30 min, full refresh every 24 h
+  python -m app.scheduler --news-every 15m             # cybercrime news, blogs, social and LinkedIn posts more often
   python -m app.scheduler --posts-every 2m --full-every 6h
   python -m app.scheduler --posts-every 30s            # as often as you like (RansomLook asks for ~1 request/min)
   python -m app.scheduler --full-every 0               # posts only, never the full rebuild
   python -m app.scheduler --once posts                 # one incremental pull, then exit (for cron / Task Scheduler)
+  python -m app.scheduler --once news                  # one pass over the news feeds, then exit
   python -m app.scheduler --once full --no-opendata    # one full refresh without stopping the dashboard
   Options meant for the full refresh are passed on: --no-opendata, --skip ledger-btc, --skip threatfox ...
 
-Two tiers, because a full rebuild takes minutes and new posts arrive all day:
+Three tiers, because a full rebuild takes minutes and new posts and articles arrive all day:
 
   posts   Incremental. Pulls leak-site posts newer than the newest stored one from RansomLook (and from
           Ransomware.live when RANSOMWARELIVE_API_KEY is set) straight into the live database. Append-only and
@@ -16,6 +18,11 @@ Two tiers, because a full rebuild takes minutes and new posts arrive all day:
           last resolution (or a provisional actor for a group never seen before) and shows up on the next page
           load as its own claim. The next full refresh merges it across crawlers, extracts entities from it,
           packs it as STIX and links it into the graph.
+
+  news    Incremental. Reads every feed in data/news_feeds.json (news outlets, research blogs, advisories, Mastodon
+          and Reddit, LinkedIn articles found by search-engine RSS) with conditional GETs, keeps the items about
+          cybercrime, extracts entities from them and regroups all text into story clusters (news.py, stories.py).
+          Append-only for documents; the story tables are replaced in one transaction.
 
   full    The whole update pipeline: `python -m app.pipeline update` (datasets from GitHub, wallets, the Bitcoin
           ledger, ThreatFox, then extraction, resolution, STIX 2.1 and the knowledge graph). It rewrites whole
@@ -45,7 +52,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from . import live, pipeline
+from . import live, news, pipeline
 from .config import settings
 from .models import Actor, ActorRecord, Base, Group, PipelineRun, Victim
 
@@ -120,7 +127,7 @@ class Status:
 
     def __init__(self, path: Path):
         self.path = path
-        self.data = {"pid": os.getpid(), "started": now_iso(), "posts": {}, "full": {}, "updated_at": None}
+        self.data = {"pid": os.getpid(), "started": now_iso(), "posts": {}, "news": {}, "full": {}, "updated_at": None}
 
     def write(self) -> None:
         self.data["written"] = now_iso()
@@ -221,6 +228,7 @@ def run(args) -> int:
     status = Status(Path(args.status))
     status.data.update({"database": str(db) if db else make_url(live_url).render_as_string(hide_password=True),
                         "posts": {"every_s": args.posts_every, "sources": [n for n, _ in POST_SOURCES if n not in args.skip]},
+                        "news": {"every_s": args.news_every},
                         "full": {"every_s": args.full_every, "opendata": not args.no_opendata, "skip": sorted(args.skip)}})
     engine = create_engine(live_url, connect_args={"timeout": 60} if db else {})
 
@@ -242,6 +250,25 @@ def run(args) -> int:
             log.error("posts tier failed: %s", e)
             log.debug(traceback.format_exc())
 
+    def tick_news() -> None:
+        status.data["news"].update({"phase": "running", "started": now_iso()}); status.write()
+        t = time.time()
+        try:
+            with Session(engine) as s:
+                out = news.run_live(s, enrich=not args.no_enrich)
+            brief = {k: v for k, v in out.items() if k != "per_feed"}
+            failed = {k: (v.get("errors") or [""])[0][:160] for k, v in out["per_feed"].items() if v["status"] == "failed"}
+            status.data["news"].update({"phase": "idle", "status": "ok", "last": now_iso(), "seconds": round(time.time() - t, 1),
+                                        "result": brief, "failed_feeds": failed, "error": None,
+                                        "inserted_total": status.data["news"].get("inserted_total", 0) + out["inserted"]})
+            if out["inserted"]:
+                status.data["updated_at"] = now_iso()
+            log.info("news: %s new from %s feeds (%s failed)", out["inserted"], out["feeds"], out["feeds_failed"])
+        except Exception as e:
+            status.data["news"].update({"phase": "idle", "status": "failed", "last": now_iso(), "error": f"{e.__class__.__name__}: {str(e)[:300]}"})
+            log.error("news tier failed: %s", e)
+            log.debug(traceback.format_exc())
+
     def tick_full() -> None:
         status.data["full"].update({"phase": "running", "started": now_iso()}); status.write()
         t = time.time()
@@ -260,7 +287,7 @@ def run(args) -> int:
             log.debug(traceback.format_exc())
 
     if args.once:
-        (tick_posts if args.once == "posts" else tick_full)()
+        {"posts": tick_posts, "news": tick_news, "full": tick_full}[args.once]()
         status.data["running"] = False; status.write()
         tier = status.data[args.once]
         return 0 if tier.get("status") == "ok" else 1
@@ -275,12 +302,14 @@ def run(args) -> int:
 
     status.data["running"] = True
     next_posts = time.time() if args.posts_every else None
+    next_news = time.time() + 5 if args.news_every else None
     # the first full refresh waits one interval (the bundled database is complete; posts come first)
     next_full = time.time() + args.full_every if args.full_every else None
     if args.full_first and next_full is not None:
         next_full = time.time()
-    log.info("live refresh: posts every %s, full refresh every %s. Ctrl+C stops.",
-             f"{args.posts_every}s" if args.posts_every else "never", f"{args.full_every}s" if args.full_every else "never")
+    log.info("live refresh: posts every %s, news every %s, full refresh every %s. Ctrl+C stops.",
+             f"{args.posts_every}s" if args.posts_every else "never", f"{args.news_every}s" if args.news_every else "never",
+             f"{args.full_every}s" if args.full_every else "never")
     while not stop["now"]:
         now = time.time()
         if next_full is not None and now >= next_full:
@@ -292,10 +321,16 @@ def run(args) -> int:
             tick_posts()
             next_posts = time.time() + args.posts_every
             continue
+        if next_news is not None and now >= next_news:
+            tick_news()
+            next_news = time.time() + args.news_every
+            continue
         status.data["posts"]["next"] = datetime.fromtimestamp(next_posts, tz=timezone.utc).isoformat(timespec="seconds") if next_posts else None
         status.data["full"]["next"] = datetime.fromtimestamp(next_full, tz=timezone.utc).isoformat(timespec="seconds") if next_full else None
+        status.data["news"]["next"] = datetime.fromtimestamp(next_news, tz=timezone.utc).isoformat(timespec="seconds") if next_news else None
         status.write()                                                     # heartbeat: the dashboard knows we're alive
-        wake = min(x for x in (next_posts, next_full) if x is not None) if (next_posts or next_full) else now + 60
+        pending_t = [x for x in (next_posts, next_news, next_full) if x is not None]
+        wake = min(pending_t) if pending_t else now + 60
         time.sleep(max(0.5, min(60, wake - time.time())))
     status.data["running"] = False; status.write()
     engine.dispose()
@@ -306,10 +341,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Keep the dashboard's database updating in the background.")
     ap.add_argument("--posts-every", type=parse_every, default="10m", help="pull new leak-site posts this often (30s, 5m, 1h; 0 = never). Default 10m")
     ap.add_argument("--full-every", type=parse_every, default="24h", help="run the whole update pipeline this often (6h, 1d; 0 = never). Default 24h")
+    ap.add_argument("--news-every", type=parse_every, default="30m", help="read the news, blog, social and LinkedIn feeds this often (15m, 1h; 0 = never). Default 30m")
+    ap.add_argument("--no-enrich", action="store_true", help="news tier: don't read article pages, only the feeds")
     ap.add_argument("--full-first", action="store_true", help="run the full refresh immediately instead of after one interval")
-    ap.add_argument("--once", choices=["posts", "full"], help="run one tier once and exit (for cron / Task Scheduler)")
+    ap.add_argument("--once", choices=["posts", "news", "full"], help="run one tier once and exit (for cron / Task Scheduler)")
     ap.add_argument("--no-opendata", action="store_true", help="full refresh: don't re-download the GitHub datasets")
-    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc)")
+    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc, news)")
     ap.add_argument("--status", default=settings.refresh_status_path, help="status file read by /api/meta")
     ap.add_argument("--log", help="also append log lines to this file")
     ap.add_argument("-v", "--verbose", action="store_true")

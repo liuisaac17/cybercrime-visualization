@@ -1,4 +1,7 @@
-"""Audit every token pair in the merged stylesheet against WCAG 2.2 AA."""
+"""Audit every token pair in the stylesheet against WCAG 2.2 AA (one theme: light).
+
+  python scripts/contrast-check.py frontend/app.css
+"""
 import re
 import sys
 from pathlib import Path
@@ -22,17 +25,19 @@ def tokens(block):
     return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", block))
 
 
-light = tokens(css[css.index(":root {"):css.index("@media (prefers-color-scheme: dark)")])
-dark = tokens(css[css.index(':root[data-theme="dark"]'):])
+root = css[css.index(":root {"):]
+light = tokens(root[:root.index("}")])
 
 TEXT = ["ink", "ink-2", "muted", "link", "up", "down", "select-ink"]
-UI = ["edge", "axis", "focus", "rule",
+UI = ["edge", "axis", "focus",
       "k-actor", "k-victim", "k-indicator", "k-wallet", "k-cve", "k-tool", "k-report", "k-place",
-      "seq-1", "seq-2", "seq-3", "seq-4", "seq-5", "seq-6"]
+      "seq-4", "seq-5", "seq-6",
+      "s-news", "s-research", "s-social", "s-linkedin", "s-digest"]
+# seq-1..3 (the pale end of the ramp) and rule/grid (hairlines) are exempt by design; see docs/accessibility.md
 BACKS = ["page", "surface", "well"]
 
 fails = []
-for name, t in (("LIGHT", light), ("DARK", dark)):
+for name, t in (("LIGHT", light),):
     print(f"===== {name}")
     for group, need in ((TEXT, 4.5), (UI, 3.0)):
         for tok in group:

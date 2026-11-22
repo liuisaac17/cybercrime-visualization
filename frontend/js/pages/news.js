@@ -1,0 +1,276 @@
+// News & clusters: what is being reported about cybercrime in the window. Every article, research post, social post,
+// LinkedIn article and ThreatCluster digest about one event is grouped into a story (backend/app/stories.py), so
+// "how big was it" reads as outlets and documents rather than as a pile of near-duplicate headlines.
+//   #/news                      the window: coverage over time, top stories, categories, groups, outlets, latest items
+//   #/news/story:<id>           one story: every member document, its outlets, entities and how it was grouped
+// Filters (type, category, actor, q, sort) live in the URL like the window, so a link reproduces the view.
+App.pages.news = (() => {
+  const TYPES = [   // stack order = validated palette order (see app.css --s-*)
+    { key: "news", label: "News articles", short: "News", color: "var(--s-news)" },
+    { key: "research", label: "Research blogs & advisories", short: "Research", color: "var(--s-research)" },
+    { key: "social", label: "Social posts", short: "Social", color: "var(--s-social)" },
+    { key: "linkedin", label: "LinkedIn", short: "LinkedIn", color: "var(--s-linkedin)" },
+    { key: "digest", label: "ThreatCluster digests", short: "Digest", color: "var(--s-digest)" },
+  ];
+  const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
+  const typeChip = (t, text) => App.h("span", { class: `stype ${t}` }, App.h("i", { "aria-hidden": "true" }), text ?? TYPE[t]?.short ?? t);
+
+  async function render(main, st) {
+    if (st.rest && st.rest.startsWith("story:")) return renderStory(main, st);
+    const { h, fmt, api, win, href } = App;
+    const p = st.params;
+    const filt = { type: p.type, category: p.category, actor: p.actor, q: p.q };
+    const sort = p.sort || "score";
+    const [sm, feeds] = await Promise.all([api("/news/summary", { ...win(), ...filt }), api("/news/feeds")]);
+    main.replaceChildren();
+    const t = sm.totals;
+    const ch = fmt.change(t.stories, t.prior_stories);
+    App.head(main, `News & clusters · ${fmt.date(sm.start)} to ${fmt.date(sm.end)}`, "Cybercrime in the news",
+      t.stories
+        ? `${fmt.plural(t.stories, "story", "stories")} from ${fmt.plural(t.outlets, "outlet")} in the window, grouped from ${fmt.plural(t.documents, "article, post and digest", "articles, posts and digests")}.`
+          + (ch ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.` : "")
+        : "No stories in this window.");
+
+    // where the data ends and whether the web feeds have run: the reason a window can be empty
+    const ran = feeds.feeds.filter((f) => f.last_fetch);
+    const ok = feeds.feeds.filter((f) => f.status === "ok" || f.status === "not-modified");
+    const enabled = feeds.feeds.filter((f) => f.enabled);
+    const lastFetch = ran.map((f) => f.last_fetch).sort().pop();
+    const callout = h("div", { class: "callout", role: "note" });
+    const latest = sm.data.last;
+    if (!ran.length) {
+      callout.append(h("span", {}, h("b", { text: "Web feeds have not been read yet. " }),
+        `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. Run `, h("span", { class: "mono", text: "refresh.bat" }),
+        ` (or `, h("span", { class: "mono", text: "python -m app.news refresh" }), `) to read ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds; it repeats every 30 minutes.`));
+    } else {
+      callout.append(h("span", {}, `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
+        h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
+    }
+    if (latest && sm.end > latest && !t.documents) {
+      const s0 = new Date(Date.parse(latest) - 89 * 864e5).toISOString().slice(0, 10);
+      callout.append(h("button", { class: "btn small", type: "button", text: "Show the latest 90 days of news",
+        onclick: () => App.setWindow(s0 < App.meta.first ? App.meta.first : s0, latest) }));
+    }
+    main.appendChild(callout);
+
+    // filters: one row above everything they change
+    main.appendChild(filterBar(sm, filt));
+
+    const facts = h("dl", { class: "facts" },
+      fact(fmt.int(t.stories), "stories", ch ? h("span", { class: ch.cls, text: ` (${ch.text} on the previous period)`, "aria-label": `${ch.text} on the previous period of the same length` }) : null),
+      fact(fmt.int(t.multi_source), "reported by two or more outlets"),
+      fact(fmt.int(t.documents), "documents"),
+      fact(fmt.int(t.outlets), "outlets"),
+      sm.actors[0] ? fact(h("a", { href: href("actors", sm.actors[0].id), text: sm.actors[0].name }), `most covered group (${fmt.plural(sm.actors[0].stories, "story", "stories")})`) : null);
+    main.appendChild(facts);
+
+    const grid = h("div", { class: "grid" });
+    main.appendChild(grid);
+    const series = TYPES.filter((x) => !filt.type || x.key === filt.type);
+
+    const p1 = Charts.panel(grid, { title: "Coverage over time",
+      note: `${sm.series.granularity === "month" ? "Monthly" : sm.series.granularity === "week" ? "Weekly" : "Daily"} documents by source type, on the day each was published. A ThreatCluster digest is one document standing for every outlet it groups. Click a bar to narrow the window to it.`,
+      table: () => ({ columns: [{ key: "t", label: "Period" }, ...series.map((x) => ({ key: x.key, label: x.label, align: "r", fmt: fmt.int })),
+        { key: "total", label: "Total", align: "r", fmt: fmt.int }],
+        rows: sm.series.buckets.map((b) => ({ t: b.t, total: b.total, ...b.by_type })), initialSort: { key: "t", dir: 1 } }) });
+    Charts.stackBars(p1.body, sm.series.buckets, { series, granularity: sm.series.granularity, end: sm.end,
+      onPick: (s, e) => App.setWindow(s < App.meta.first ? App.meta.first : s, e > App.meta.last ? App.meta.last : e) });
+
+    // top stories (left) + what they are about (right)
+    const left = h("div", { class: "span-8 stack" }), right = h("div", { class: "span-4 stack" });
+    grid.append(left, right);
+    const ps = Charts.panel(left, { title: "Top stories", collapsible: false,
+      note: "Ranked by how widely each story was covered: distinct outlets first, then documents and source types, with ransomware, extortion and breaches ahead of lighter categories on ties." });
+    await storyList(ps.body, { ...win(), ...filt }, sort);
+
+    const pc = Charts.panel(right, { title: "What the stories are about",
+      note: "Stories per category (a story can be in several). The figure on the right is the change on the previous period of the same length. Click one to filter.",
+      table: () => ({ columns: [{ key: "label", label: "Category" }, { key: "stories", label: "Stories", align: "r", fmt: fmt.int },
+        { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }], rows: sm.categories }) });
+    Charts.hbars(pc.body, sm.categories.map((c) => ({ ...c, name: c.label, value: c.stories })), {
+      href: (r) => href("news", "", { ...filt, category: r.id === filt.category ? null : r.id, sort: p.sort }),
+      sub: (r) => { const c = fmt.change(r.stories, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : h("small", { class: "muted", text: "new" }); } });
+
+    const pa = Charts.panel(right, { title: "Groups in the news",
+      note: "Ransomware and threat groups named in the most stories. Opens the group's profile.",
+      table: () => ({ columns: [{ key: "name", label: "Group" }, { key: "stories", label: "Stories", align: "r", fmt: fmt.int },
+        { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }], rows: sm.actors }) });
+    Charts.hbars(pa.body, sm.actors.slice(0, 12).map((a) => ({ ...a, value: a.stories })), { kind: "actor", href: (r) => href("actors", r.id) });
+
+    const po = Charts.panel(right, { title: "Outlets", open: false,
+      note: "Who published the documents in the window. For digests, every outlet ThreatCluster grouped into them." });
+    Charts.renderTable(po.body, { rows: sm.outlets.slice(0, 20).map((o) => ({ ...o, types: Object.keys(o.by_type) })), initialSort: { key: "documents", dir: -1 },
+      columns: [{ key: "name", label: "Outlet" }, { key: "documents", label: "Documents", align: "r", fmt: fmt.int },
+        { key: "types", label: "As", render: (o) => h("span", { class: "chips" }, o.types.map((x) => typeChip(x))) }] });
+
+    // the documents themselves
+    const pl = Charts.panel(grid, { title: "Latest articles and posts", open: false,
+      note: "Every document in the window, newest first, with the story it was grouped into. Dates marked ≈ are when the item was first seen (the source gave none)." });
+    await articleList(pl.body, { ...win(), ...filt });
+  }
+
+  function fact(value, label, extra) {
+    const { h } = App;
+    return h("div", {}, h("dt", { class: "sr-only", text: label }), h("dd", {}, h("b", {}, value), h("span", { text: ` ${label}` }), extra || null));
+  }
+
+  function filterBar(sm, filt) {
+    const { h, fmt } = App;
+    const bar = h("form", { class: "filters", role: "search", "aria-label": "Filter stories", onsubmit: (e) => { e.preventDefault(); apply(); } });
+    const typeSel = h("select", { id: "nf-type" }, h("option", { value: "", text: "All sources" }),
+      ...TYPES.map((x) => h("option", { value: x.key, text: `${x.label} (${fmt.int(sm.totals.by_type[x.key] || 0)})`, selected: filt.type === x.key })));
+    const cats = [...sm.categories];
+    if (filt.category && !cats.some((c) => c.id === filt.category)) cats.push({ id: filt.category, label: filt.category, stories: 0 });
+    const catSel = h("select", { id: "nf-cat" }, h("option", { value: "", text: "All categories" }),
+      ...cats.map((c) => h("option", { value: c.id, text: `${c.label} (${fmt.int(c.stories)})`, selected: filt.category === c.id })));
+    const acts = [...sm.actors];
+    if (filt.actor && !acts.some((a) => a.id === filt.actor)) acts.unshift({ id: filt.actor, name: filt.actor.replace(/^actor:/, ""), stories: 0 });
+    const actSel = h("select", { id: "nf-actor" }, h("option", { value: "", text: "All groups" }),
+      ...acts.map((a) => h("option", { value: a.id, text: `${a.name} (${fmt.int(a.stories)})`, selected: filt.actor === a.id })));
+    const q = h("input", { id: "nf-q", type: "search", value: filt.q || "", placeholder: "Words in the headline or summary", maxlength: 100 });
+    const apply = () => App.go("news", "", { ...App.state.params, type: typeSel.value || null, category: catSel.value || null,
+      actor: actSel.value || null, q: q.value.trim() || null });
+    [typeSel, catSel, actSel].forEach((el) => el.addEventListener("change", apply));
+    bar.append(
+      h("div", { class: "field" }, h("label", { for: "nf-type", text: "Source" }), typeSel),
+      h("div", { class: "field" }, h("label", { for: "nf-cat", text: "Category" }), catSel),
+      h("div", { class: "field" }, h("label", { for: "nf-actor", text: "Group" }), actSel),
+      h("div", { class: "field grow" }, h("label", { for: "nf-q", text: "Search" }), q),
+      h("button", { class: "btn", type: "submit", text: "Apply" }));
+    if (filt.type || filt.category || filt.actor || filt.q) {
+      bar.appendChild(h("button", { class: "btn secondary", type: "button", text: "Clear filters",
+        onclick: () => App.go("news", "", { sort: App.state.params.sort }) }));
+    }
+    return bar;
+  }
+
+  async function storyList(box, params, sort) {
+    const { h, fmt, api, href } = App;
+    const top = h("div", { class: "tablebar" });
+    const sortSel = h("select", { id: "nf-sort", "aria-label": "Order stories by" },
+      [["score", "Most covered"], ["recent", "Most recent"], ["coverage", "Most outlets"]].map(([v, l]) => h("option", { value: v, text: l, selected: sort === v })));
+    sortSel.addEventListener("change", () => App.go("news", "", { ...App.state.params, sort: sortSel.value === "score" ? null : sortSel.value }));
+    const count = h("span", { class: "muted", role: "status" });
+    top.append(h("label", { for: "nf-sort", text: "Order" }), sortSel, count);
+    const list = h("ol", { class: "stories" });
+    const pager = h("div", { class: "pager" });
+    box.append(top, list, pager);
+    let offset = 0;
+    const N = 12;
+    const load = async () => {
+      const res = await api("/news/stories", { ...params, sort, limit: N, offset });
+      count.textContent = `${fmt.plural(res.total, "story", "stories")}`;
+      list.replaceChildren(...res.rows.map((s, i) => storyCard(s, offset + i + 1)));
+      list.setAttribute("start", String(offset + 1));
+      if (!res.rows.length) list.appendChild(h("li", { class: "empty", text: "No stories match. Widen the window or clear a filter." }));
+      pager.replaceChildren(
+        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Previous" }),
+        h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + N, res.total))} of ${fmt.int(res.total)}` }),
+        h("button", { type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Next" }));
+    };
+    await load();
+  }
+
+  function storyCard(s, rank) {
+    const { h, fmt, href } = App;
+    const dates = s.first_seen === s.last_seen ? fmt.date(s.first_seen) : `${fmt.date(s.first_seen)} to ${fmt.date(s.last_seen)}`;
+    const types = TYPES.filter((x) => s.kinds[x.key]);
+    return h("li", { class: "story" },
+      h("div", { class: "rank", "aria-hidden": "true", text: String(rank) }),
+      h("div", { class: "story-body" },
+        h("h3", {}, h("a", { href: href("news", s.id), text: s.title })),
+        h("p", { class: "story-meta" },
+          h("time", { datetime: s.first_seen, text: dates }), " · ",
+          h("span", { text: fmt.plural(s.outlets, "outlet") }), " · ",
+          h("span", { text: fmt.plural(s.docs, "document") }), " ",
+          h("span", { class: "chips" }, types.map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`)))),
+        s.summary ? h("p", { class: "story-sum", text: s.summary }) : null,
+        h("p", { class: "story-tags" },
+          ...s.categories.slice(0, 4).map((c) => h("a", { class: "tag", href: href("news", "", { ...App.state.params, category: c.id }), text: c.label })),
+          ...s.actors.slice(0, 4).map((a) => h("a", { class: "tag actor", href: href("actors", a.id) }, App.kindChip("actor", a.name))),
+          ...s.cves.slice(0, 3).map((c) => h("a", { class: "tag mono", href: href("graph", "", { node: `cve:${c}` }), text: c })))));
+  }
+
+  async function articleList(box, params) {
+    const { h, fmt, api, href } = App;
+    const tbl = h("div", { class: "scroll" });
+    const pager = h("div", { class: "pager" });
+    box.append(tbl, pager);
+    let offset = 0;
+    const N = 50;
+    const load = async () => {
+      const res = await api("/news/articles", { ...params, limit: N, offset });
+      tbl.replaceChildren();
+      Charts.renderTable(tbl, { sortable: false, rows: res.rows, caption: "Documents in the window, newest first", columns: [
+        { key: "date", label: "Date", cls: "nowrap", render: (d) => (d.estimated ? "≈ " : "") + fmt.date(d.date) },
+        { key: "title", label: "Headline", render: (d) => d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener", text: d.title, "aria-label": `${d.title} (opens the original in a new tab)` }) : d.title },
+        { key: "outlet", label: "Outlet", render: (d) => [d.outlet, d.author && d.type !== "digest" ? h("span", { class: "muted", text: ` · ${d.author}` }) : null].filter(Boolean) },
+        { key: "type", label: "Source", render: (d) => typeChip(d.type) },
+        { key: "story", label: "Story", render: (d) => d.story ? h("a", { href: href("news", d.story), text: d.story_title === d.title ? "Open story" : d.story_title }) : "" }] });
+      pager.replaceChildren(
+        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load(); }, text: "Newer" }),
+        h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + N, res.total))} of ${fmt.int(res.total)}` }),
+        h("button", { type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load(); }, text: "Older" }));
+    };
+    await load();
+  }
+
+  // ---------------------------------------------------------------- one story
+  async function renderStory(main, st) {
+    const { h, fmt, api, href } = App;
+    const s = await api(`/news/stories/${encodeURIComponent(st.rest)}`);
+    main.replaceChildren();
+    main.appendChild(h("p", { class: "crumbs" }, h("a", { href: href("news", "", {}), text: "News & clusters" }), h("span", { "aria-hidden": "true", text: " / " }), "Story"));
+    App.head(main, `Story · ${fmt.date(s.first_seen)}${s.last_seen !== s.first_seen ? ` to ${fmt.date(s.last_seen)}` : ""}`, s.title, null);
+    if (s.summary) main.appendChild(h("p", { class: "sub story-lead", text: s.summary }));
+    const outside = s.last_seen < App.state.start || s.first_seen > App.state.end;
+    const facts = h("dl", { class: "facts" },
+      fact(fmt.int(s.outlets), s.outlets === 1 ? "outlet" : "outlets"),
+      fact(fmt.int(s.docs), s.docs === 1 ? "document" : "documents"),
+      fact(fmt.int(fmt.days(s.first_seen, s.last_seen)), fmt.days(s.first_seen, s.last_seen) === 1 ? "day of coverage" : "days of coverage"),
+      fact(h("span", { class: "chips" }, TYPES.filter((x) => s.kinds[x.key]).map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`))), ""));
+    main.appendChild(facts);
+    if (outside) main.appendChild(h("div", { class: "callout", role: "note" }, h("span", { text: "This story is outside the current time window." }),
+      h("button", { class: "btn small", type: "button", text: "Move the window to it", onclick: () => App.setWindow(
+        new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10) < App.meta.first ? App.meta.first : new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10),
+        new Date(Date.parse(s.last_seen) + 14 * 864e5).toISOString().slice(0, 10) > App.meta.last ? App.meta.last : new Date(Date.parse(s.last_seen) + 14 * 864e5).toISOString().slice(0, 10)) })));
+
+    const grid = h("div", { class: "grid" });
+    main.appendChild(grid);
+    const pm = Charts.panel(grid, { title: `Who reported it (${fmt.int(s.members.length)})`, span: 8, collapsible: false,
+      note: "Every document grouped into this story, in the order they appeared. 'Joined at' is the title similarity that put it here (the first document founded the story). Open one to see what was extracted from its text." });
+    const ul = h("ol", { class: "members-list" });
+    for (const m of s.members) {
+      ul.appendChild(h("li", {},
+        h("p", { class: "m-head" }, typeChip(m.type), " ",
+          h("time", { datetime: m.date, text: (m.estimated ? "≈ " : "") + fmt.date(m.date) }), " · ",
+          h("span", { text: m.type === "digest" ? `ThreatCluster, grouping ${fmt.plural(m.outlets.length, "outlet")}` : (m.outlet || "") }),
+          m.author && m.type !== "digest" ? h("span", { class: "muted", text: ` · ${m.author}` }) : null,
+          h("span", { class: "muted", text: m.similarity >= 1 ? " · founded the story" : ` · joined at ${(m.similarity || 0).toFixed(2)}` })),
+        h("p", { class: "m-title" }, m.url ? h("a", { href: m.url, target: "_blank", rel: "noopener", text: m.title, "aria-label": `${m.title} (opens the original in a new tab)` }) : m.title),
+        m.excerpt && m.excerpt !== m.title ? h("p", { class: "m-ex", text: m.excerpt }) : null,
+        h("p", {}, h("button", { class: "toggle", type: "button", text: "What was extracted", "aria-label": `Show what was extracted from: ${m.title}`, onclick: () => showDocId(m.id) }))));
+    }
+    pm.body.appendChild(ul);
+
+    const side = h("div", { class: "span-4 stack" });
+    grid.appendChild(side);
+    const pe = Charts.panel(side, { title: "What it names", collapsible: false });
+    const dl = h("dl", { class: "side-dl" });
+    const row = (k, v) => { if (v && (!Array.isArray(v) || v.length)) dl.append(h("dt", { text: k }), h("dd", {}, v)); };
+    row("Categories", h("span", { class: "chips" }, s.categories.map((c) => h("a", { class: "tag", href: href("news", "", { category: c.id }), text: c.label }))));
+    row("Groups", s.actors.length ? h("span", { class: "chips" }, s.actors.map((a) => h("a", { class: "tag actor", href: href("actors", a.id) }, App.kindChip("actor", a.name)))) : null);
+    row("CVEs", s.cves.length ? h("span", { class: "chips" }, s.cves.map((c) => h("a", { class: "tag mono", href: href("graph", "", { node: `cve:${c}` }), text: c }))) : null);
+    row("Countries", s.countries.length ? s.countries.join(", ") : null);
+    pe.body.appendChild(dl.children.length ? dl : h("p", { class: "empty", text: "Nothing the extractor recognises." }));
+    if (s.by_day.length > 1) {
+      const pd = Charts.panel(side, { title: "Documents per day",
+        table: () => ({ columns: [{ key: "date", label: "Day", fmt: fmt.date }, { key: "documents", label: "Documents", align: "r", fmt: fmt.int }], rows: s.by_day, initialSort: { key: "date", dir: 1 } }) });
+      Charts.hbars(pd.body, s.by_day.map((d) => ({ name: fmt.date(d.date), value: d.documents })));
+    }
+    const po = Charts.panel(side, { title: `Outlets (${fmt.int(s.outlet_names.length)})`, open: s.outlet_names.length <= 20 });
+    po.body.appendChild(h("p", { class: "outlets", text: s.outlet_names.join(", ") || "—" }));
+  }
+
+  return { render, TYPES, typeChip, storyCard };
+})();
