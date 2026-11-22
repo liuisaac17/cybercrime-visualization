@@ -107,7 +107,9 @@ App.pages.overview = {
         h("button", { type: "button", disabled: offset + 100 >= res.total, onclick: () => { offset += 100; load(); }, text: "Older" }));
     };
     if (st.params.country || st.params.sector) {
-      filterNote.replaceChildren(`Only ${st.params.country ? (ctry.rows.find((r) => r.a2 === st.params.country)?.name || st.params.country) : (sectorName[st.params.sector] || st.params.sector)}. `,
+      // the country's name even when the window has no claims from it (the rows only list countries with claims)
+      const region = (code) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code); } catch (e) { return code; } };
+      filterNote.replaceChildren(`Only ${st.params.country ? (ctry.rows.find((r) => r.a2 === st.params.country)?.name || region(st.params.country)) : (sectorName[st.params.sector] || st.params.sector)}. `,
         h("a", { href: href("overview", "", {}), text: "Show all" }));
     }
     let tq = null;

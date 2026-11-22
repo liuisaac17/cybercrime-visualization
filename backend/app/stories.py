@@ -48,7 +48,7 @@ SOURCE_TYPE = {"incident-report": "digest", "news-article": "news", "blog-post":
                "linkedin-post": "linkedin", "social-post": "social"}
 TYPE_ORDER = ["digest", "news", "research", "linkedin", "social"]
 WINDOW_DAYS = 4
-THRESHOLD = 0.40
+THRESHOLD = 0.36          # tuned on 579 real articles (Nov 2026): 0.33 starts merging different stories
 CVE_BONUS = 0.3
 ACTOR_BONUS = 0.05
 ANCHOR_DF = 0.004          # an anchor word appears in at most this share of documents (and never more than ...)
@@ -60,6 +60,12 @@ extortion infostealer stealer botnet trojan backdoor spyware ddos crypto cryptoc
 charged sentenced indicted takedown seized hospital school university bank government city county council retailer
 healthcare customer customers patient patients employee employees record records account accounts email emails
 password passwords credential credentials network networks system systems server servers service services website
+lawsuit lawsuits class-action settlement attorney attorneys investigate investigates investigating investigation
+investigations claim claims alleged allegedly confirm confirms confirmed report reports reported intelligence weekly
+roundup round-up recap digest week weeks month months quarter today yesterday tonight
+january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday
+face facing probe reveal disclose notify admit warns slam hits after amid over latest update updates
 """.split())
 
 STOP = set("""
@@ -116,6 +122,7 @@ class _Doc:
     actors: Counter
     cves: set
     countries: Counter
+    outlet: str = ""         # outlet_key of a web document's outlet ("" for digests)
 
 
 @dataclass
@@ -160,7 +167,8 @@ def load_docs(s: Session) -> list[_Doc]:
     for d in s.scalars(select(Document).where(Document.kind.in_(TEXT_KINDS), Document.published.is_not(None))):
         a, c, k = ents.get(d.id, (Counter(), set(), Counter()))
         docs.append(_Doc(d.id, d.kind, d.published, d.title or "", d.body or "", f"{d.source_id}:{d.source_key}", d.meta or {},
-                         title_tokens(d.title), a, c, k))
+                         title_tokens(d.title), a, c, k,
+                         outlet_key((d.meta or {}).get("outlet") or "") if d.kind != "incident-report" else ""))
     # date order; on the same day digests first (they seed stories), then by id for determinism
     docs.sort(key=lambda d: (d.date, TYPE_ORDER.index(SOURCE_TYPE[d.kind]), d.id))
     return docs
@@ -189,7 +197,12 @@ def cluster(docs: list[_Doc], actor_words: set[str] = frozenset()) -> list[_Stor
             st = stories[i]
             if st.last < floor or (is_digest and st.has_digest):
                 continue
-            sim = max(_similar(d.toks, m.toks, idf, anchors) for m, _ in st.members[-12:])
+            # one outlet doesn't corroborate itself: its own headline template ("X Data Breach? Attorneys
+            # Investigate...") would otherwise chain unrelated stories together
+            others = [m for m, _ in st.members[-12:] if not (d.outlet and m.outlet == d.outlet)]
+            if not others:
+                continue
+            sim = max(_similar(d.toks, m.toks, idf, anchors) for m in others)
             mcves = set().union(*(m.cves for m, _ in st.members[-12:]))
             if d.cves & mcves:
                 sim = max(sim, _wjaccard(d.toks, st.members[0][0].toks, idf)) + CVE_BONUS

@@ -300,3 +300,36 @@ def test_check_reports_each_url():
     assert rows[("gone", None)]["verdict"] == "http-error" and rows[("gone", None)]["status"] == 404
     assert rows[("down", "a")]["verdict"] == rows[("down", "b")]["verdict"] == "unreachable"
     assert ("off", None) not in rows and ("off", None) in {(r["feed"], r["query"]) for r in news.check(fs, http, include_disabled=True)}
+
+
+def test_clustering_avoids_false_merges_seen_in_real_news():
+    """Patterns from a live run (Nov 2026): one outlet's headline template, month names in round-ups, and legal
+    boilerplate must not glue different stories together; a real multi-outlet story still groups."""
+    def doc(i, title, outlet, day):
+        return stories._Doc(i, "news-article", f"2026-11-{day:02d}", title, "", f"k{i}", {"outlet": outlet},
+                            stories.title_tokens(title), stories.Counter(), set(), stories.Counter(), stories.outlet_key(outlet))
+    filler = [doc(1000 + i, f"Filler headline about topic{i} and subject{i}", f"Outlet{i}", 1 + i % 20) for i in range(200)]
+    docs = filler + [
+        doc(1, "AARP Data Breach? Attorneys Investigate Hackers' Claims", "ClassAction.org", 18),
+        doc(2, "CobbleStone Software Data Breach? Attorneys Investigate Reports", "ClassAction.org", 19),
+        doc(3, "Ochsner Health Data Breach? Attorneys Investigate Hackers' Claims", "ClassAction.org", 19),
+        doc(4, "Ochsner Health confirms data breach in Microsoft system", "KLFY", 20),
+        doc(5, "16th November – Threat Intelligence Report", "Check Point Research", 16),
+        doc(6, "A week in security (November 9 – November 15)", "Malwarebytes Labs", 16),
+        doc(7, "Hackers Give NVIDIA Until November 28 As Ransomware Gang Threatens Data Leak", "HotHardware", 17),
+        doc(8, "Vanderbilt University faces class-action lawsuit after BYOD ransomware attack", "Beinsure", 18),
+        doc(9, "Paychex faces class-action lawsuit over alleged data breach", "NY Daily Record", 19),
+        doc(10, "Visa, Mastercard and JPMorgan Customer Data Leaked by Hackers", "WSJ", 18),
+        doc(11, "Hackers Leak Personal Data Of Thousands Of Visa, Mastercard, And JPMorgan Chase Customers", "Wccftech", 18),
+        doc(12, "Vendor data breach exposes Chase, Visa, Mastercard customer info", "BleepingComputer", 19),
+    ]
+    docs.sort(key=lambda d: (d.date, d.id))
+    story_of = {}
+    for i, st in enumerate(stories.cluster(docs)):
+        for d, _ in st.members:
+            story_of[d.id] = i
+    assert len({story_of[1], story_of[2], story_of[3]}) == 3          # one outlet's template is not corroboration
+    assert story_of[3] == story_of[4]                                   # ... but another outlet on Ochsner is
+    assert story_of[7] not in (story_of[5], story_of[6]) and story_of[5] != story_of[6]   # "November" is no anchor
+    assert story_of[8] != story_of[9]                                   # "class-action lawsuit" is no anchor
+    assert story_of[10] == story_of[11] == story_of[12]                 # a real multi-outlet story groups
