@@ -288,7 +288,11 @@ const App = (() => {
       else if (e.key === "ArrowUp") { e.preventDefault(); mark((active - 1 + opts.length) % opts.length); }
       else if (e.key === "Home") { e.preventDefault(); mark(0); }
       else if (e.key === "End") { e.preventDefault(); mark(opts.length - 1); }
-      else if (e.key === "Enter" && active >= 0) { e.preventDefault(); opts[active].click(); location.hash = opts[active].getAttribute("href"); }
+      else if (e.key === "Enter" && active >= 0) {
+        e.preventDefault();
+        const el = opts[active];                 // read it first: the click closes the list and resets `active`
+        el.click(); location.hash = el.getAttribute("href");
+      }
     });
     input.addEventListener("focus", () => { if (box.children.length && input.value.trim().length >= 2) open(); });
     document.addEventListener("click", (e) => { if (!e.target.closest(".find")) close(); });
