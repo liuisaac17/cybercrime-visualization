@@ -332,11 +332,18 @@ const App = (() => {
     $("#fresh-text").textContent = text;
     $("#fresh .dot").className = `dot ${dot}`;
   }
+  // /api/meta, told apart: null = no answer at all (server stopped), "busy" = it answered with an error (usually a
+  // long write in progress), else the metadata.
+  async function fetchMeta() {
+    try {
+      const r = await fetch("/api/meta", { cache: "no-store" });
+      return r.ok ? widen(await r.json()) : "busy";
+    } catch (e) { return null; }
+  }
   async function pollMeta() {
-    let m;
-    try { m = await fetch("/api/meta", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch (e) { m = null; }
-    if (m) m = widen(m);
-    if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering."; $("#fresh .dot").className = "dot off"; } return; }
+    const m = await fetchMeta();
+    if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying…"; return; }
+    if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; } return; }
     if (m.data_version !== meta.data_version) {
       pending = m;
       const more = m.claims - meta.claims;
@@ -370,11 +377,20 @@ const App = (() => {
       $("#d-err").textContent = bad ? "The end date is before the start date. Choose an end date on or after the start date." : "";
       if (s && e && !bad) setWindow(s, e);
     }));
-    try {
-      meta = widen(await fetch("/api/meta").then((r) => r.json()));
-    } catch (e) {
+    // The server can be slow to answer for a minute after an upgrade (it prepares the news clusters), so keep trying
+    // for about two minutes before saying it is down.
+    for (let i = 0; i < 40; i++) {
+      const m = await fetchMeta();
+      if (m && m !== "busy") { meta = m; break; }
+      const busy = m === "busy";
+      if ($("#fresh-text")) $("#fresh-text").textContent = busy ? "The local server is preparing data…" : "Waiting for the local server…";
+      if (i === 0) $("#main").replaceChildren(h("h1", { class: "lede", text: busy ? "Preparing the data…" : "Connecting to the local server…" }),
+        h("p", { class: "sub", text: busy ? "The first start after an update takes up to a minute while the news clusters are built." : "If this doesn't change, start it with start.bat (Windows) or start.sh." }));
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    if (!meta) {
       $("#main").replaceChildren(h("h1", { class: "lede", text: "The local server isn't answering." }),
-        h("p", { class: "sub", text: "Start it with start.bat (Windows) or start.sh, then reload this page." }));
+        h("p", { class: "sub", text: "Start it with start.bat (Windows) or start.sh, then reload this page. If its window shows an error, the last lines of backend\\setup.log or of that window say what went wrong." }));
       if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is not answering.";
       return;
     }

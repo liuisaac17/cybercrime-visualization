@@ -610,10 +610,22 @@ def run_live(s: Session, **kw) -> dict:
 
 
 # ------------------------------------------------------------------ first start
+def needs_bootstrap(s: Session) -> bool:
+    """Whether bootstrap() has anything to do: no story tables yet, no stories, or a newer ThreatCluster file."""
+    from sqlalchemy import inspect
+    from . import loaders
+    if not inspect(s.get_bind()).has_table("story_clusters") or not s.scalar(select(func.count()).select_from(StoryCluster)):
+        return True
+    f = loaders.incidents_file()
+    src = s.scalar(select(Source).where(Source.name == "threatcluster-incidents"))
+    return bool(f and (src is None or src.loaded_sha256 != loaders.dataset_sha(f.parent)))
+
+
 def bootstrap(s: Session) -> dict:
     """Bring a database built before the news layer up to date, without the network: create the news tables, load
     the (wider) ThreatCluster file if it changed, extract entities from those documents, and build the stories.
-    Cheap when there is nothing to do, so the API runs it on every start."""
+    The API starts it as a separate process when needs_bootstrap() says so: it is CPU-heavy for half a minute, and
+    in a thread it would starve the server of the interpreter lock (requests took 14 s instead of 0.2 s)."""
     from . import extract, loaders, stories
     Base.metadata.create_all(s.get_bind(), tables=[FeedState.__table__, StoryCluster.__table__, StoryMember.__table__])
     out = {}

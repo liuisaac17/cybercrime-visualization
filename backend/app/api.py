@@ -13,6 +13,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import sys
 import threading
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
@@ -28,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from . import graph as kg
 from . import news_api
+from .scheduler import enable_wal, sqlite_path
 from . import queries as Q
 from .config import settings
 from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, ErLink, Extraction, Indicator, KgEdge, KgNode,
@@ -45,13 +48,33 @@ BOOTSTRAP = {"state": "idle", "result": None, "error": None}
 
 def _bootstrap_news() -> None:
     """A database built before the news layer gets its tables, the wider ThreatCluster set and its story clusters on
-    the first start (about half a minute, in the background: the rest of the dashboard works meanwhile)."""
+    the first start after an upgrade (about half a minute). It runs as a separate process (`python -m app.news
+    bootstrap`), not a thread: the work is CPU-bound Python, and a thread would hold the interpreter lock and stall
+    the dashboard's requests for many seconds. WAL mode (set before this) keeps readers unblocked by its writes.
+    Output goes to backend/news-bootstrap.log."""
     from . import news
-    BOOTSTRAP["state"] = "running"
     try:
         with Session(engine) as s:
-            BOOTSTRAP["result"] = news.bootstrap(s)
-        BOOTSTRAP["state"] = "done"
+            if not news.needs_bootstrap(s):
+                BOOTSTRAP["state"] = "done"
+                return
+    except Exception as e:
+        log.warning("could not check whether the news layer needs preparing: %s", e)
+    BOOTSTRAP["state"] = "running"
+    backend = Path(__file__).resolve().parents[1]
+    logf = backend / "news-bootstrap.log"
+    try:
+        with open(logf, "w", encoding="utf-8") as out:
+            p = subprocess.Popen([sys.executable, "-m", "app.news", "bootstrap"], cwd=backend, stdout=out, stderr=subprocess.STDOUT,
+                                 env={**os.environ, "DATABASE_URL": settings.database_url},
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            code = p.wait()
+        if code == 0:
+            BOOTSTRAP["state"] = "done"
+        else:
+            tail = logf.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:] or ["no output"]
+            BOOTSTRAP.update(state="failed", error=f"exit code {code}: {tail[0][:300]} (see {logf})")
+            log.error("news bootstrap failed: %s", BOOTSTRAP["error"])
     except Exception as e:                       # never take the API down over this; /api/meta reports it
         BOOTSTRAP.update(state="failed", error=f"{e.__class__.__name__}: {str(e)[:300]}")
         log.exception("news bootstrap failed")
@@ -60,6 +83,14 @@ def _bootstrap_news() -> None:
 @asynccontextmanager
 async def lifespan(_app):
     if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
+        # Write-ahead logging: the dashboard keeps reading while the news upgrade below (or refresh.bat) writes.
+        # Without it a long write locks readers out, and requests fail with "database is locked".
+        db_path = sqlite_path(settings.database_url)
+        if db_path is not None and db_path.exists():
+            try:
+                log.info("SQLite journal mode: %s", enable_wal(db_path))
+            except Exception as e:
+                log.warning("could not switch SQLite to write-ahead logging: %s", e)
         try:                                     # the news tables, so news endpoints answer (empty) from the start
             Base.metadata.create_all(engine, tables=[FeedState.__table__, StoryCluster.__table__, StoryMember.__table__])
         except Exception as e:
