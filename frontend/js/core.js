@@ -341,11 +341,17 @@ const App = (() => {
   async function fetchMeta() {
     try {
       const r = await fetch("/api/meta", { cache: "no-store" });
-      return r.ok ? widen(await r.json()) : "busy";
+      if (r.ok) return widen(await r.json());
+      if (r.status === 503) {                    // a setup problem the server can describe (e.g. no database)
+        const j = await r.json().catch(() => null);
+        if (j && j.problem) return { problem: j.detail };
+      }
+      return "busy";
     } catch (e) { return null; }
   }
   async function pollMeta() {
     const m = await fetchMeta();
+    if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; $("#fresh .dot").className = "dot off"; } return; }
     if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying…"; return; }
     if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; } return; }
     if (m.data_version !== meta.data_version) {
@@ -385,6 +391,11 @@ const App = (() => {
     // for about two minutes before saying it is down.
     for (let i = 0; i < 40; i++) {
       const m = await fetchMeta();
+      if (m && m.problem) {
+        $("#main").replaceChildren(h("h1", { class: "lede", text: "The database isn't available." }), h("p", { class: "sub", text: m.problem }));
+        if ($("#fresh-text")) { $("#fresh-text").textContent = "No database."; $("#fresh .dot").className = "dot off"; }
+        return;
+      }
       if (m && m !== "busy") { meta = m; break; }
       const busy = m === "busy";
       if ($("#fresh-text")) $("#fresh-text").textContent = busy ? "The local server is preparing data…" : "Waiting for the local server…";

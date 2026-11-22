@@ -26,6 +26,8 @@ Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh`.
 
 To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes, news/blog/social/LinkedIn feeds every 30 minutes, and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
+**Downloaded as a ZIP from GitHub?** The database `db/cti.sqlite` is stored with Git LFS, and GitHub's *Download ZIP* (like a clone without Git LFS) contains only a 134-byte pointer file with that name. start.bat notices and builds the database from the datasets in `data/raw/` instead: a one-time wait of a few minutes (90 seconds on a fast machine), then it starts as usual. The built database has everything except the leak-site posts that were pulled live from RansomLook, which refresh.bat fetches again. To get the bundled file instead: install [Git LFS](https://git-lfs.com) and clone (`git lfs install`, then `git clone ...`), or, as the repository owner, turn on *Settings > General > Archives > Include Git LFS objects in archives* so the ZIP contains it. (Symptom without this: the dashboard says the server is not answering, and the server window shows `sqlite3.DatabaseError: file is not a database`.)
+
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
 ## Using the dashboard

@@ -26,8 +26,10 @@ from typing import Callable
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, desc, func, or_, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
@@ -94,6 +96,11 @@ def _warm_snapshots() -> None:
 
 @asynccontextmanager
 async def lifespan(_app):
+    from .dbsetup import problem
+    if problem():                                # nothing below can work; every request explains why (503)
+        log.error("%s", problem())
+        yield
+        return
     if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
         # Write-ahead logging: the dashboard keeps reading while the news upgrade below (or refresh.bat) writes.
         # Without it a long write locks readers out, and requests fail with "database is locked".
@@ -114,6 +121,17 @@ async def lifespan(_app):
 
 app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # JSON shrinks 5-10x; cheap at this level
+
+
+@app.exception_handler(DBAPIError)
+async def database_unavailable(request, exc):
+    """A missing or unreadable database (e.g. a Git LFS pointer instead of db/cti.sqlite) is a setup problem, not a
+    crash: answer 503 with what to do, which the dashboard shows instead of "not answering"."""
+    from .dbsetup import problem
+    detail = problem()
+    if detail is None:
+        raise exc
+    return JSONResponse({"detail": detail, "problem": "database"}, status_code=503)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
 
