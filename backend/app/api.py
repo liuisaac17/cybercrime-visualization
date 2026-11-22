@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import threading
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, desc, func, or_, select, text
 from sqlalchemy.orm import Session
@@ -80,6 +82,16 @@ def _bootstrap_news() -> None:
         log.exception("news bootstrap failed")
 
 
+def _warm_snapshots() -> None:
+    """Build the in-memory snapshots right away, so the first page a browser asks for doesn't wait for them."""
+    try:
+        with Session(engine) as s:
+            Q.DATA.warm(s)
+            news_api.NEWS.warm(s)
+    except Exception as e:
+        log.warning("could not pre-build the snapshots: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(_app):
     if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
@@ -96,10 +108,12 @@ async def lifespan(_app):
         except Exception as e:
             log.warning("could not create the news tables: %s", e)
         threading.Thread(target=_bootstrap_news, name="news-bootstrap", daemon=True).start()
+    threading.Thread(target=_warm_snapshots, name="warm-snapshots", daemon=True).start()
     yield
 
 
 app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # JSON shrinks 5-10x; cheap at this level
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
 
@@ -170,6 +184,7 @@ def refresh_status() -> dict | None:
 @api.get("/meta")
 def meta(s: Session = Depends(db)):
     snap = Q.DATA.get(s)
+    news_meta = news_api.meta(s)
     runs = {}
     updated = None
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
@@ -180,11 +195,14 @@ def meta(s: Session = Depends(db)):
             "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat(),
             "claims": len(snap.claims),
             # the dashboard polls these to notice new data without reloading everything
-            "data_version": ".".join(str(x) for x in snap.version),
+            # claims and news: either changing tells the dashboard new data arrived
+            # read from the database, not the snapshots: a snapshot being rebuilt in the background still carries
+            # the old version, and the notice would come a whole poll late
+            "data_version": ".".join(str(x) for x in Q.Data.version(s)) + "|" + ".".join(str(x) for x in news_api.NewsData.version(s)),
             # SQLite hands back naive datetimes (stored as UTC); say so, or browsers read them as local time
             "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
             "refresh": refresh_status(),
-            "news": {**news_api.meta(s), "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
+            "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
 
 
 # ================================================================== overview
@@ -359,6 +377,7 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
 
 
 # ================================================================== timeline
+NEWS_MARKS = 300            # above this many stories in the window, the news lane shows counts per period
 @api.get("/timeline")
 def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
     """Everything dated, on one time axis: claims (counts), news, IoC reports, KEV additions, payments."""
@@ -376,7 +395,22 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
         wal = {i.split(":", 2)[2] for i in ids if i.startswith("wallet:")}
     # news: one mark per story cluster (every article, post and digest about one event), straight from the story
     # tables, so stories that name no known actor still show. With an actor: the stories that name it.
-    ev["news"] = news_api.timeline_lane(s, s0, e0, actor)
+    # Many stories (a year holds thousands) are summarised as stories per period, drawn like the claims lane,
+    # with the most covered ones as marks and in the list: thousands of marks made the page slow and unreadable.
+    news_all = news_api.timeline_lane(s, s0, e0, actor)
+    news_buckets = None
+    if len(news_all) > NEWS_MARKS:
+        starts = [b["t"] for b in lanes["claims"]["buckets"]]
+        counts = Counter()
+        for e in news_all:
+            i = bisect_right(starts, e["date"]) - 1
+            if i >= 0:
+                counts[starts[i]] += 1
+        news_buckets = [{"t": t, "stories": counts.get(t, 0)} for t in starts]
+        top = sorted(news_all, key=lambda e: (-e["outlets"], -e["docs"], e["date"]))[:NEWS_MARKS]
+        ev["news"] = sorted(top, key=lambda e: e["date"])
+    else:
+        ev["news"] = list(news_all)              # a copy: the list is cached and the loop below sorts in place
     for n in s.scalars(select(KgNode).where(KgNode.kind == "report", KgNode.first_seen >= s0, KgNode.first_seen <= e0)):
         p = n.props or {}
         if p.get("report_kind") != "ioc" or (actor and n.id not in rep_ids):
@@ -404,6 +438,7 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
         ev[k].sort(key=lambda x: x["date"])
     lanes.update({k: ev.get(k, []) for k in ("news", "ioc_reports", "kev", "payments")})   # always every lane
     return {"start": s0, "end": e0, "actor": actor, "lanes": lanes,
+            "news_total": len(news_all), "news_buckets": news_buckets, "news_marks": NEWS_MARKS,
             "events": [e for e in Q.EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)]}
 
 

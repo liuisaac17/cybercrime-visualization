@@ -333,3 +333,32 @@ def test_clustering_avoids_false_merges_seen_in_real_news():
     assert story_of[7] not in (story_of[5], story_of[6]) and story_of[5] != story_of[6]   # "November" is no anchor
     assert story_of[8] != story_of[9]                                   # "class-action lawsuit" is no anchor
     assert story_of[10] == story_of[11] == story_of[12]                 # a real multi-outlet story groups
+
+
+def test_snapshots_rebuild_in_background_without_blocking(tmp_path, monkeypatch):
+    import threading
+    import time as _t
+    from types import SimpleNamespace
+    from app.snapcache import Snapshots
+    monkeypatch.delenv("SNAPSHOT_SYNC", raising=False)
+    eng = create_engine(f"sqlite:///{tmp_path / 'x.sqlite'}")
+    state = {"v": 1}
+    release = threading.Event()
+
+    def load(s, v):
+        if v[0] > 1:
+            release.wait(5)                 # a slow rebuild
+        return SimpleNamespace(version=v, value=v[0])
+    snaps = Snapshots("t", lambda s: (state["v"],), load)
+    with Session(eng) as ses:
+        assert snaps.get(ses).value == 1                     # first build is synchronous
+        state["v"] = 2
+        t0 = _t.time()
+        assert snaps.get(ses).value == 1                     # data changed: the old snapshot answers at once
+        assert _t.time() - t0 < 0.5
+        release.set()
+        for _ in range(50):
+            if snaps.get(ses).value == 2:
+                break
+            _t.sleep(0.05)
+        assert snaps.get(ses).value == 2                     # and the rebuilt one takes over

@@ -44,7 +44,7 @@ App.pages.timeline = {
     const panel = h("section", { class: "panel" });
     main.appendChild(panel);
     panel.appendChild(h("ul", { class: "legend", "aria-label": "Lanes" }, h("li", {}, App.kindChip("victim", "Claims per period")),
-      ...lanes.map((l) => h("li", {}, App.kindChip(l.kind, `${l.label} (${fmt.int((tl.lanes[l.key] || []).length)})`)))));
+      ...lanes.map((l) => h("li", {}, App.kindChip(l.kind, `${l.label} (${fmt.int(l.key === "news" && tl.news_total != null ? tl.news_total : (tl.lanes[l.key] || []).length)})`)))));
     const box = h("div", { class: "chart lanes" });
     panel.appendChild(box);
     const W = box.clientWidth || 900, narrow = W < 640, L = narrow ? 4 : Math.min(150, W * 0.2);
@@ -77,8 +77,21 @@ App.pages.timeline = {
       const y0 = top + claimH + i * laneH;
       svg.append("line").attr("x1", L).attr("x2", W - 8).attr("y1", y0 + laneH - 8).attr("y2", y0 + laneH - 8).attr("stroke", "var(--grid)");
       svg.append("text").attr("class", "lane-label").attr("x", narrow ? L : 0).attr("y", y0 + (narrow ? 14 : 20)).text(l.label);
-      if (!narrow) svg.append("text").attr("x", 0).attr("y", y0 + 35).attr("font-size", 11).attr("fill", "var(--muted)").text(l.note);
+      if (!narrow && !(l.key === "news" && tl.news_buckets)) svg.append("text").attr("x", 0).attr("y", y0 + 35).attr("font-size", 11).attr("fill", "var(--muted)").text(l.note);
       const evs = tl.lanes[l.key] || [];
+      if (l.key === "news" && tl.news_buckets) {
+        // many stories: how many per period (like the claims lane above), not thousands of overlapping marks
+        const nb = tl.news_buckets, nmax = d3.max(nb, (b) => b.stories) || 1;
+        const ny = d3.scaleLinear([0, nmax], [y0 + laneH - 9, y0 + 6]);
+        svg.append("g").selectAll("rect").data(nb.filter((b) => b.stories)).join("rect")
+          .attr("x", (b) => x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) + 0.5)
+          .attr("width", (b) => Math.max(1, x(nextT(b.t)) - x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) - 1.5))
+          .attr("y", (b) => ny(b.stories)).attr("height", (b) => ny(0) - ny(b.stories)).attr("fill", "var(--k-report)").attr("rx", 1)
+          .on("pointerenter", (evt, b) => tip.show(evt, g === "month" ? fmt.month(b.t) : g === "week" ? `Week of ${fmt.date(b.t)}` : fmt.date(b.t), `${fmt.int(b.stories)} news stories`))
+          .on("pointerleave", tip.hide);
+        if (!narrow) svg.append("text").attr("x", 0).attr("y", y0 + 35).attr("font-size", 11).attr("fill", "var(--muted)").text(`stories per ${g}, max ${fmt.int(nmax)}`);
+        return;
+      }
       const stack = new Map();
       const pts = evs.map((e) => {
         const px = Math.round(x(new Date(e.date + "T00:00:00Z")) / 5) * 5;
@@ -115,9 +128,10 @@ App.pages.timeline = {
     // event list
     const all = lanes.flatMap((l) => (tl.lanes[l.key] || []).map((e) => ({ ...e, lane: l })))
       .sort((a, b) => b.date.localeCompare(a.date));
+    const listed = tl.news_buckets ? ` News: the ${fmt.int(tl.lanes.news.length)} most covered of ${fmt.int(tl.news_total)} stories; the News & clusters page has them all.` : "";
     const list = h("section", { class: "panel", style: { marginTop: "16px" } },
       h("h2", { text: `Events in the window (${fmt.int(all.length)})` }),
-      h("p", { class: "note", text: "Newest first. News stories open their cluster on the News & clusters page; other links go to the original report." }));
+      h("p", { class: "note", text: "Newest first. News stories open their cluster on the News & clusters page; other links go to the original report." + listed }));
     const ul = h("ul");
     for (const e of all.slice(0, 400)) {
       ul.appendChild(h("li", {}, h("time", { datetime: e.date, text: fmt.date(e.date) }), App.kindChip(e.lane.kind, ""), " ",

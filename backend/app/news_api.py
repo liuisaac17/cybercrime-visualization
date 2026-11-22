@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import threading
 from bisect import bisect_left, bisect_right
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session
 
 from .models import Actor, Document, Extraction, PipelineRun, StoryCluster, StoryMember
 from .stories import SOURCE_TYPE, TEXT_KINDS, TYPE_ORDER, outlet_key
+from .queries import NEWS_STAGES
+from .snapcache import Snapshots
 from .taxonomy import LABELS
 
 TYPE_LABEL = {"digest": "ThreatCluster digests", "news": "News articles", "research": "Research blogs & advisories",
@@ -51,23 +53,26 @@ class NewsSnap:
 
 
 class NewsData:
+    """The news snapshot; rebuilt in the background when documents, stories or actor names change (snapcache.py).
+    Leak-post refreshes don't touch it."""
+
     def __init__(self):
-        self._snap: NewsSnap | None = None
-        self._lock = threading.Lock()
+        self._cache = Snapshots("news", self.version, load)
 
     @staticmethod
     def version(s: Session) -> tuple:
-        return (s.scalar(select(func.max(PipelineRun.id))) or 0, s.scalar(select(func.count(Document.id))) or 0,
-                _has_tables(s) and (s.scalar(select(func.count()).select_from(StoryCluster)) or 0))
+        if not _has_tables(s):
+            return (0, 0, 0, 0, 0)
+        return (s.scalar(select(func.count(Document.id))) or 0, s.scalar(select(func.max(Document.id))) or 0,
+                s.scalar(select(func.count()).select_from(StoryCluster)) or 0,
+                s.scalar(select(func.max(PipelineRun.id)).where(PipelineRun.stage.in_(NEWS_STAGES + ("extract", "resolve-actors")))) or 0,
+                s.scalar(select(func.count(Actor.id))) or 0)
 
     def get(self, s: Session) -> NewsSnap:
-        v = self.version(s)
-        if self._snap and self._snap.version == v:
-            return self._snap
-        with self._lock:
-            if not (self._snap and self._snap.version == v):
-                self._snap = load(s, v)
-        return self._snap
+        return self._cache.get(s)
+
+    def warm(self, s: Session) -> None:
+        self._cache.warm(s)
 
 
 def _has_tables(s: Session) -> bool:
@@ -120,6 +125,25 @@ def load(s: Session, version: tuple) -> NewsSnap:
 
 
 NEWS = NewsData()
+
+# Results per snapshot version and parameters: the dashboard asks the same questions over and over (every page
+# load, every window change back and forth), and the answer can only change with the snapshot.
+_MEMO: "OrderedDict[tuple, object]" = OrderedDict()
+_MEMO_LOCK = threading.Lock()
+
+
+def memo(snap: NewsSnap, key: tuple, fn):
+    k = (snap.version, key)
+    with _MEMO_LOCK:
+        if k in _MEMO:
+            _MEMO.move_to_end(k)
+            return _MEMO[k]
+    val = fn()
+    with _MEMO_LOCK:
+        _MEMO[k] = val
+        while len(_MEMO) > 400:
+            _MEMO.popitem(last=False)
+    return val
 
 
 def _dedup_outlets(names: list[str]) -> list[str]:
@@ -259,6 +283,9 @@ def make_router(db, cached) -> APIRouter:
     @r.get("/summary")
     def summary(f: F = Depends(filters), s: Session = Depends(db)):
         snap = NEWS.get(s)
+        return memo(snap, ("summary", f.start, f.end, f.type, f.category, f.actor, f.q), lambda: _summary(snap, f))
+
+    def _summary(snap: NewsSnap, f: F) -> dict:
         start = f.start or snap.first or date.today().isoformat()
         end = f.end or snap.last or date.today().isoformat()
         sts = stories_in(snap, f)
@@ -308,6 +335,10 @@ def make_router(db, cached) -> APIRouter:
     def stories(f: F = Depends(filters), sort: str = Query("score", pattern="^(score|recent|coverage)$"),
                 limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0), s: Session = Depends(db)):
         snap = NEWS.get(s)
+        return memo(snap, ("stories", f.start, f.end, f.type, f.category, f.actor, f.q, sort, limit, offset),
+                    lambda: _stories(snap, f, sort, limit, offset))
+
+    def _stories(snap: NewsSnap, f: F, sort: str, limit: int, offset: int) -> dict:
         sts = stories_in(snap, f)
         key = {"score": lambda x: (-x["score"], x["id"]), "recent": lambda x: (x["last_seen"], x["score"]),
                "coverage": lambda x: (-x["outlets"], -x["docs"], x["id"])}[sort]
@@ -353,7 +384,7 @@ def make_router(db, cached) -> APIRouter:
 
 def meta(s: Session) -> dict:
     snap = NEWS.get(s)
-    return {"first": snap.first, "last": snap.last, "stories": len(snap.stories), "documents": len(snap.docs),
+    return {"version": ".".join(str(x) for x in snap.version), "first": snap.first, "last": snap.last, "stories": len(snap.stories), "documents": len(snap.docs),
             "last_by_type": snap.last_by_type, "ready": snap.ready}
 
 
@@ -369,6 +400,10 @@ def search(s: Session, q: str, limit: int = 8) -> list[dict]:
 def timeline_lane(s: Session, start: str, end: str, actor: str | None) -> list[dict]:
     """The Timeline page's news lane: one mark per story, on the day it was first reported."""
     snap = NEWS.get(s)
+    return memo(snap, ("timeline", start, end, actor), lambda: _timeline_lane(snap, start, end, actor))
+
+
+def _timeline_lane(snap: NewsSnap, start: str, end: str, actor: str | None) -> list[dict]:
     out = []
     for st in stories_in(snap, F(start, end, actor=actor)):
         if st["first_seen"] < start:
