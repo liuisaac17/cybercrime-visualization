@@ -263,7 +263,22 @@ def meta(s: Session = Depends(db)):
             # SQLite hands back naive datetimes (stored as UTC); say so, or browsers read them as local time
             "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
             "refresh": refresh_status(),
+            "health": source_health(s, snap),
             "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
+
+
+def source_health(s: Session, snap) -> dict:
+    """What the header and the Sources page warn about: a live crawler gone quiet, news feeds that fail."""
+    live = {n for (n,) in s.execute(select(Source.name).where(Source.layer == "leak-site", Source.kind == "api"))}
+    failed = []
+    try:
+        from . import news
+        failed = [{"id": f["id"], "title": f["title"], "error": (f["error"] or "")[:200], "last_ok": f["last_ok"]}
+                  for f in news.feed_status(s) if f["enabled"] and f["status"] == "failed"]
+    except Exception as e:                      # news tables missing (old database): no feed health, not an error
+        log.debug("feed health: %s", e)
+    return {"crawlers": Q.crawler_health(snap, live, date.today().isoformat()), "quiet_days": Q.QUIET_DAYS,
+            "feeds_failed": failed}
 
 
 # ================================================================== overview

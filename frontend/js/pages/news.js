@@ -154,7 +154,7 @@ App.pages.news = (() => {
   }
 
   async function storyList(box, params, sort) {
-    const { h, fmt, api, href } = App;
+    const { h, fmt, api } = App;
     const top = h("div", { class: "tablebar" });
     const sortSel = h("select", { id: "nf-sort", "aria-label": "Order stories by" },
       [["score", "Most covered"], ["recent", "Most recent"], ["coverage", "Most outlets"]].map(([v, l]) => h("option", { value: v, text: l, selected: sort === v })));

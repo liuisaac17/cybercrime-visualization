@@ -1,0 +1,12 @@
+# Add-on: Redis as a shared response cache. Useful when the API runs several workers; one worker caches in memory.
+#   docker compose -f docker-compose.yml -f docker-compose.cache.yml up -d --build
+services:
+  redis:
+    image: redis:7
+    ports: ["127.0.0.1:6379:6379"]
+
+  api:
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis: { condition: service_started }

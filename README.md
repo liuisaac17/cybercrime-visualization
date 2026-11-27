@@ -29,9 +29,9 @@ Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh` (`NO_REFRES
 
 **Always on:** double-click **`autostart.bat`** once, and the dashboard and its refresh start hidden every time you sign in to Windows; the dashboard is then always at http://localhost:8000. `autostart.bat off` turns it off.
 
-**Updating:** keep one folder, the git clone, and update it with `git pull` (then `git lfs pull` for the database). A new folder for every version reinstalls the packages each time, which is the slow part of a first start. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
+**Updating:** keep one folder, the git clone, and update it with `git pull`. Your database stays (the refresh keeps it current); to replace it with the newest published one, stop the dashboard and run `python -m app.dbsetup --update` in `backend`. A new folder for every version reinstalls the packages each time, which is the slow part of a first start. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
-**Downloaded as a ZIP from GitHub?** The database `db/cti.sqlite` is stored with Git LFS, and GitHub's *Download ZIP* (like a clone without Git LFS) contains only a 134-byte pointer file with that name. start.bat notices and builds the database from the datasets in `data/raw/` instead: a one-time wait of a few minutes (90 seconds on a fast machine), then it starts as usual. The built database has everything except the leak-site posts that were pulled live from RansomLook, which refresh.bat fetches again. To get the bundled file instead: install [Git LFS](https://git-lfs.com) and clone (`git lfs install`, then `git clone ...`), or, as the repository owner, turn on *Settings > General > Archives > Include Git LFS objects in archives* so the ZIP contains it. (Symptom without this: the dashboard says the server is not answering, and the server window shows `sqlite3.DatabaseError: file is not a database`.)
+**Where the database comes from.** The database (about 260 MB, 112 MB packed) is not in git: it is published as a file on the repository's GitHub *Releases* page, and `db/DATABASE.json` says which one, with its SHA-256. On the first start, start.bat downloads it, checks both hashes and only then uses it (one-off, about a minute). The repository is private, so the download needs a GitHub sign-in: run `gh auth login` once (or set `GH_TOKEN`). Without one, or without internet, start.bat builds the database from the datasets in `data/raw/` instead (a few minutes, once); a built database lacks the leak-site posts pulled from RansomLook, which the refresh fetches again. To publish a new database: `python scripts/publish_db.py --upload`, then commit `db/DATABASE.json`.
 
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
@@ -64,10 +64,12 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | `backend/app/data/news_feeds.json` | The web feeds the news layer reads (edit to add or drop one) |
 | `backend/app/` | Python, one module per layer (below) |
 | `backend/tests/` | `pip install -r requirements-full.txt`, then `pytest -q` |
-| `db/cti.sqlite` | **The built database** (all layers, about 135 MB). What start.bat uses |
+| `db/cti.sqlite` | **The database** (all layers, about 260 MB; not in git). Downloaded by start.bat from the release `db/DATABASE.json` names, or built from `data/raw/` |
+| `db/DATABASE.json`, `scripts/publish_db.py` | Which published database to download, and its SHA-256; the script that packs and publishes a new one |
+| `.github/workflows/`, `eslint.config.js`, `backend/requirements-dev.txt` | Checks run on every pull request (see [Development](#development)) |
 | `data/raw/<source>/` | Every dataset exactly as downloaded, with `SOURCE.json` (upstream URL, commit or date, SHA-256 of each file, license) |
 | `docs/stix-extensions/` | JSON Schemas for this platform's STIX extensions (also served at `/stix-extensions/`) |
-| `docker-compose.yml`, `backend/Dockerfile` | Full stack: PostgreSQL, Neo4j, Elasticsearch, Kibana, Redis, API |
+| `docker-compose.yml`, `backend/Dockerfile` | Server stack: PostgreSQL, the API and the live refresh; `docker-compose.graph.yml`, `.search.yml`, `.cache.yml` add Neo4j, Elasticsearch + Kibana, Redis |
 
 | Layer | Module | Does |
 |---|---|---|
@@ -194,18 +196,29 @@ update.bat --skip ledger-btc     skip a live step: ransomlook, ransomwarelive, r
 
 Each step is recorded on the *Sources & pipeline* page; a failing source doesn't stop the others. Rebuilding is deterministic: running it twice changes nothing, and SQLite and PostgreSQL produce byte-identical STIX objects and graph rows.
 
-## Full stack with Docker (PostgreSQL + Neo4j)
+## Server stack with Docker
 
 ```bash
 docker compose up -d --build
 ```
 
-On first start the api container copies `db/cti.sqlite` into PostgreSQL (`app.dbcopy ensure`, about 30 seconds, row counts verified), then pushes the knowledge graph into Neo4j and reconciles the two (`app.pipeline graph-sync`). Then:
+The core is three containers: PostgreSQL, the dashboard/API, and the `updater` (the live refresh). On first start the api container copies `db/cti.sqlite` into PostgreSQL (`app.dbcopy ensure`, about 30 seconds, row counts verified). Then:
 
-- Dashboard: http://localhost:8000 (the *Sources & pipeline* page says whether the graph is served from Neo4j)
-- Neo4j Browser: http://localhost:7474, user `neo4j`, password `cybercrime-dashboard`. Try `MATCH p=(a:Actor {label:'Akira'})-[:CLAIMED]->(:Victim)<-[:CLAIMED]-(b:Actor) RETURN p LIMIT 50`
+- Dashboard: http://localhost:8000
 - Update inside Docker: `docker compose exec api python -m app.pipeline update` (the `updater` service also does this on a schedule)
 - Start again from scratch: `docker compose down -v`
+
+Add-ons, each in its own file and never needed by the core (ports are bound to this machine only):
+
+| File | Adds | Why you might want it |
+|---|---|---|
+| `docker-compose.graph.yml` | Neo4j | Cypher queries over the knowledge graph; the api pushes the graph into Neo4j and reconciles the two (`app.pipeline graph-sync`). Neo4j Browser at http://localhost:7474, user `neo4j`, password `cybercrime-dashboard`. Try `MATCH p=(a:Actor {label:'Akira'})-[:CLAIMED]->(:Victim)<-[:CLAIMED]-(b:Actor) RETURN p LIMIT 50` |
+| `docker-compose.search.yml` | Elasticsearch + Kibana | Ad-hoc analysis of the claims in Kibana (http://localhost:5601); fill the index with `docker compose exec api python -m app.search_sync sync` |
+| `docker-compose.cache.yml` | Redis | A shared response cache when the API runs several workers |
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.graph.yml up -d --build      # core + Neo4j
+```
 
 Neo4j without Docker: set `NEO4J_URI=bolt://localhost:7687` (and `NEO4J_USER`, `NEO4J_PASSWORD`), run `python -m app.pipeline graph-sync`, then start the dashboard. If Neo4j becomes unreachable the dashboard falls back to the SQL copy of the graph and says so.
 
@@ -231,6 +244,29 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 - Crypto: only Bitcoin payments can be traced from public data. Monero is opaque, attribution of a wallet to a group comes from crowd-sourced or vendor reports, and a payment into a wallet isn't proof that a victim paid.
 - News categories and story clusters are rule-based (`taxonomy.py`, `stories.py`): a story can be split in two when outlets word it very differently, and categories follow the words used. ThreatCluster's summaries are model-generated. Coverage (outlets, documents) measures attention, not severity.
 - Text extraction is pattern-based. Compared with ThreatCluster's own tags it agrees on most actor names it finds, but misses many tags taken from full articles it doesn't see (the extraction panel shows the numbers).
+
+## Development
+
+Changes go to `main` through a pull request, and GitHub runs three checks on each one (`.github/workflows/ci.yml`); a pull request can be merged only when all pass:
+
+| Check | What it runs |
+|---|---|
+| tests | every Python test (`backend/tests`), on Python 3.11 and 3.13 |
+| browser | every page in headless Chromium at desktop and phone width: no script errors, no failed views, nothing wider than the screen; then the axe-core WCAG 2.2 A/AA audit of every page |
+| frontend | ESLint on `frontend/js` (undefined names, duplicate keys, unreachable code), and the colour-contrast check of the stylesheet |
+
+Run them on your own computer:
+
+```
+cd backend
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m playwright install chromium
+.venv\Scripts\python -m pytest -q
+```
+
+A weekly job (`links.yml`) checks a sample of the links the dashboard shows and keeps the report as a download; `check-links.bat` checks them all.
+
+**Source health.** The header warns when a live leak-site crawler has brought nothing new for more than two days (the crawler broke, blocks us, or the refresh isn't running), and when news feeds fail; the Sources page lists every crawler with its first and latest post, live or archive. The refresh writes the same warning to `backend\refresh.log`.
 
 ## Accessibility and design
 

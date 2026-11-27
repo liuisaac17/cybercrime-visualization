@@ -1,0 +1,11 @@
+{
+ "tag": "db-2026-11-27",
+ "url": "https://github.com/liuisaac17/cybercrime-visualization/releases/download/db-2026-11-27/cti.sqlite.gz",
+ "sha256": "0af3d198e3da9712124cc99d5ee93f13f4ba9e6ce18444950b2151ce55e18336",
+ "size": 259551232,
+ "gz_sha256": "1fcef1c46a039a58a8d5e8612307c881e1d9f0591ca9d0f085501282af7a839e",
+ "gz_size": 112439850,
+ "built": "2026-11-27",
+ "claims": 45657,
+ "data_to": "2026-11-27"
+}

@@ -1,0 +1,28 @@
+# Add-on: Elasticsearch + Kibana, a full-text index of the claims for ad-hoc analysis in Kibana. The dashboard's own
+# search works without it.
+#   docker compose -f docker-compose.yml -f docker-compose.search.yml up -d --build
+#   http://localhost:5601   Kibana
+# Fill and check the index with `docker compose exec api python -m app.search_sync sync` (then `... reconcile`).
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false      # for a machine of your own; turn security on before exposing anywhere
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports: ["127.0.0.1:9200:9200"]
+    volumes: [esdata:/usr/share/elasticsearch/data]
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    environment: [ELASTICSEARCH_HOSTS=http://elasticsearch:9200]
+    ports: ["127.0.0.1:5601:5601"]
+    depends_on: [elasticsearch]
+
+  api:
+    environment:
+      ELASTIC_URL: http://elasticsearch:9200
+    depends_on:
+      elasticsearch: { condition: service_started }
+
+volumes: { esdata: {} }

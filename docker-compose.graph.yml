@@ -1,0 +1,34 @@
+# Add-on: Neo4j as the knowledge-graph store (the core keeps the graph in PostgreSQL tables and needs none of this).
+#   docker compose -f docker-compose.yml -f docker-compose.graph.yml up -d --build
+#   http://localhost:7474   Neo4j Browser (user neo4j, password cybercrime-dashboard)
+# On start the api pushes the knowledge graph into Neo4j and checks the two agree (app.pipeline graph-sync).
+services:
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: neo4j/cybercrime-dashboard          # for a machine of your own; change before exposing anywhere
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    volumes: [neo4jdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p cybercrime-dashboard 'RETURN 1' || exit 1"]
+      interval: 10s
+      retries: 30
+      start_period: 20s
+
+  api:
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: cybercrime-dashboard
+    depends_on:
+      neo4j: { condition: service_healthy }
+
+  updater:
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: cybercrime-dashboard
+
+volumes: { neo4jdata: {} }

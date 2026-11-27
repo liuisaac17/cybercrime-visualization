@@ -131,7 +131,7 @@ App.pages.actors = {
       const ul = h("ul", { style: { margin: 0, paddingLeft: "18px" } });
       for (const r of a.reports) ul.appendChild(h("li", { style: { marginBottom: "4px" } }, h("span", { class: "muted", text: `${fmt.date(r.date)}  ` }),
         r.url ? App.extLink(r.url, r.title) : r.title, " ",
-        h("button", { class: "toggle", type: "button", text: "Extraction", "aria-label": `Show what was extracted from: ${r.title}`, onclick: () => showDoc(r.id) })));
+        h("button", { class: "toggle", type: "button", text: "Extraction", "aria-label": `Extraction: what was found in ${r.title}`, onclick: () => showDoc(r.id) })));
       pr.body.appendChild(h("div", { class: "scroll" }, ul));
     } else pr.body.appendChild(h("p", { class: "empty", text: "None in this window." }));
 
