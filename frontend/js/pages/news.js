@@ -268,7 +268,10 @@ App.pages.news = (() => {
         table: () => ({ columns: [{ key: "date", label: "Day", fmt: fmt.date }, { key: "documents", label: "Documents", align: "r", fmt: fmt.int }], rows: s.by_day, initialSort: { key: "date", dir: 1 } }) });
       Charts.hbars(pd.body, s.by_day.map((d) => ({ name: fmt.date(d.date), value: d.documents })));
     }
-    const po = Charts.panel(side, { title: `Outlets (${fmt.int(s.outlet_names.length)})`, open: s.outlet_names.length <= 20 });
+    // the stored list stops at 300 names; the count above it is the full one
+    const nOut = Math.max(s.outlets || 0, s.outlet_names.length);
+    const po = Charts.panel(side, { title: `Outlets (${fmt.int(nOut)})`, open: s.outlet_names.length <= 20,
+      note: nOut > s.outlet_names.length ? `The first ${fmt.int(s.outlet_names.length)} are listed.` : undefined });
     po.body.appendChild(h("p", { class: "outlets", text: s.outlet_names.join(", ") || "—" }));
   }
 

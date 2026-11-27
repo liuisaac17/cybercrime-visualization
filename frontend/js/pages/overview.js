@@ -51,7 +51,7 @@ App.pages.overview = {
     // in the news: the most covered stories in the window (all cybercrime, not only ransomware)
     if (news) {
       const pn = Charts.panel(grid, { title: "In the news", collapsible: false,
-        note: `${fmt.plural(news.total, "cybercrime story", "cybercrime stories")} in the window, grouped from news articles, research blogs, social and LinkedIn posts and ThreatCluster digests. The five most covered:` });
+        note: `${fmt.plural(news.total, "cybercrime story", "cybercrime stories")} in the window, grouped from ${App.textSources()}. The five most covered:` });
       const ul = h("ol", { class: "news-mini" });
       for (const s of news.rows) {
         ul.appendChild(h("li", {}, h("a", { href: href("news", s.id), text: s.title }),

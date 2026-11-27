@@ -116,6 +116,13 @@ async def lifespan(_app):
                                                      WatchTerm.__table__])
         except Exception as e:
             log.warning("could not create the news tables: %s", e)
+        try:                                     # claims pointing at an actor that doesn't exist (a 404 group page)
+            from .resolve import ensure_actors
+            with Session(engine) as s:
+                if n := ensure_actors(s):
+                    log.info("created %d provisional actors for leak sites no source describes", n)
+        except Exception as e:
+            log.warning("could not check for claims without an actor: %s", e)
         threading.Thread(target=_bootstrap_news, name="news-bootstrap", daemon=True).start()
     threading.Thread(target=_warm_snapshots, name="warm-snapshots", daemon=True).start()
     yield

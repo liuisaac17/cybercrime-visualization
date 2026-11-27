@@ -66,6 +66,15 @@ const App = (() => {
     },
     plural: (n, one, many) => `${nf.format(n)} ${n === 1 ? one : (many || one + "s")}`,
   };
+  // the kinds of text the stories are actually built from: only types with documents in the database, so the page
+  // never claims social or LinkedIn posts while those feeds have returned none
+  const TEXT_TYPES = [["news", "news articles"], ["research", "research blogs"], ["social", "social posts"],
+    ["linkedin", "LinkedIn posts"], ["digest", "ThreatCluster digests"]];
+  const textSources = () => {
+    const have = (meta && meta.news && meta.news.last_by_type) || {};
+    const l = TEXT_TYPES.filter(([k]) => have[k]).map(([, label]) => label);
+    return l.length ? (l.length === 1 ? l[0] : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`) : "no text documents yet";
+  };
   const KIND_LABEL = { actor: "Ransomware actor", group: "Threat group", malware: "Malware", victim: "Victim", country: "Country",
     sector: "Sector", technique: "ATT&CK technique", tool: "Tool", cve: "Vulnerability", indicator: "Indicator", report: "Report", wallet: "Wallet" };
   const kindChip = (kind, label) => h("span", { class: `kind ${kind}` }, h("i", { "aria-hidden": "true" }), label ?? KIND_LABEL[kind] ?? kind);
@@ -468,6 +477,6 @@ const App = (() => {
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send,
+  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

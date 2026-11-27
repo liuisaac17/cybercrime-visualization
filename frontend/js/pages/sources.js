@@ -17,7 +17,7 @@ App.pages.sources = {
     const ra = run["resolve-actors"]?.stats || {}, rv = run["resolve-victims"]?.stats || {}, gr = run.graph?.stats || {};
     const layers = [
       ["1", "Sources", [`Leak-site feeds: ${fmt.int(sum(by("leak-site"), "posts"))} posts from ${by("leak-site").length} crawlers`,
-        `Text: ${fmt.int(sum(by("text"), "documents"))} documents (ThreatCluster digests, news, research blogs, social and LinkedIn posts from ${fmt.int(feeds.feeds.filter((f) => f.enabled).length)} feeds)`,
+        `Text: ${fmt.int(sum(by("text"), "documents"))} documents (${App.textSources()}; ${fmt.int(feeds.feeds.filter((f) => f.enabled).length)} web feeds enabled)`,
         `Malware analysis: ${fmt.int(sum(by("ioc"), "reports"))} reports, ${fmt.int(sum(by("ioc"), "indicators"))} IoCs`,
         `Blockchain: ${fmt.int(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${fmt.int(sum(by("ledger"), "payments"))} payments`,
         `Actor knowledge: ${fmt.int(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV)`]],

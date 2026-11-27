@@ -121,6 +121,27 @@ def test_threatcluster_links_use_the_datasets_own_address(tmp_path):
         assert news.fix_threatcluster_links(s) == 0
 
 
+def test_every_claimed_actor_exists(tmp_path):
+    """A leak site no source describes got the id actor:<slug> but no actor row: it showed as 'actor:n0n' in the most
+    active groups and its page answered 404. ensure_actors gives it a provisional actor named after the site."""
+    from datetime import datetime, timezone
+    from app.models import Actor, Base, Group, Victim
+    from app.resolve import ensure_actors
+    eng = create_engine(f"sqlite:///{(tmp_path / 'x.sqlite').as_posix()}")
+    Base.metadata.create_all(eng)
+    with Session(eng) as s:
+        g = Group(slug="n0n", display_name="n0n")
+        s.add_all([g, Actor(id="actor:qilin", name="Qilin", kind="ransomware", aliases=["qilin"])])
+        s.flush()
+        now = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        s.add_all([Victim(fingerprint=f"f{i}", group_id=g.id, title="Acme", norm_title="acme", title_kind="org",
+                          discovered=now, actor_id=aid) for i, aid in enumerate(["actor:n0n", "actor:n0n", "actor:qilin"])])
+        s.commit()
+        assert ensure_actors(s) == 1
+        assert s.get(Actor, "actor:n0n").name == "n0n" and s.get(Actor, "actor:qilin").name == "Qilin"
+        assert ensure_actors(s) == 0
+
+
 def test_watchlist_table_creation_survives_concurrent_first_requests(tmp_path):
     """The page asks for the list and the matches at the same time; on a database without the table yet, both used
     to try to create it and one failed ("table watch_terms already exists")."""

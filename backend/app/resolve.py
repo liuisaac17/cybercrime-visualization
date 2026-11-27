@@ -430,9 +430,31 @@ def resolve_victims(s: Session, window_days: int = 14) -> dict:
                                      "org_key": (f"org:{org_of[vid]}" if org_of[vid] else None)} for vid in claim_of])
     s.bulk_insert_mappings(ErLink, links)
     s.commit()
+    provisional = ensure_actors(s)
     claims = len(set(claim_of.values()))
     return {"victim_rows": len(claim_of), "claims": claims, "merged_rows": len(claim_of) - claims,
-            "cross_source_merges": n_cross, "domain_label_merges": n_dom, "orgs_claimed_by_2plus_actors": multi}
+            "cross_source_merges": n_cross, "domain_label_merges": n_dom, "orgs_claimed_by_2plus_actors": multi,
+            "provisional_actors": provisional}
+
+
+def ensure_actors(s: Session) -> int:
+    """Every actor a claim points at must exist. A leak site with no actor record gets the fallback id actor:<slug> in
+    resolve_victims, and save_actors deletes the provisional actor the live refresh made for it, so its claims would
+    point at nothing: the group shows as 'actor:<slug>' and its page answers 404. Give each such id a provisional actor
+    named after the leak site, as the live refresh does. Returns how many were created."""
+    known = set(s.scalars(select(Actor.id)))
+    missing: dict[str, str] = {}
+    for aid, name in s.execute(select(Victim.actor_id, Group.display_name).join(Group, Group.id == Victim.group_id)
+                               .where(Victim.actor_id.is_not(None)).distinct()):
+        if aid not in known:
+            missing.setdefault(aid, name or aid.removeprefix("actor:"))
+    for aid, name in missing.items():
+        slug = aid.removeprefix("actor:")
+        s.add(Actor(id=aid, name=name, kind="ransomware", aliases=sorted({slug, name}), family=None,
+                    review="leak site with no actor record from any source; named after the site until a source describes it"))
+    if missing:
+        s.commit()
+    return len(missing)
 
 
 def resolve_wallets_indicators(s: Session, actor_of_key: dict[str, str]) -> dict:
