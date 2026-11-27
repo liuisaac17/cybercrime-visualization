@@ -159,3 +159,96 @@ def test_watchlist_table_creation_survives_concurrent_first_requests(tmp_path):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert not errors
+
+
+# ------------------------------------------------------------------ honest trends: crawler hand-overs, gaps, bulk dumps
+def _snap(posts_by_day, extra_claims=()):
+    """A claims snapshot from {date: [crawler, ...]} (one claim per post) plus extra (date, actor) claims."""
+    from app import queries as Q
+    posts = sorted((d, n) for d, ns in posts_by_day.items() for n in ns)
+    claims, cid = [], 0
+    for d, n in posts:
+        cid += 1
+        claims.append((d, cid, "actor:a", None, None, f"v{cid}", None, 1, 1))
+    for d, aid in extra_claims:
+        cid += 1
+        claims.append((d, cid, aid, None, None, f"v{cid}", None, 1, 1))
+    claims.sort(key=lambda r: (r[0], r[1]))
+    return Q.Snapshot(version=(1,), dates=[c[0] for c in claims], claims=claims, sources=["old", "new"], posts=posts,
+                      actors={"actor:a": {"name": "A", "kind": "ransomware"}}, first=claims[0][0], last=claims[-1][0],
+                      days=sorted({d for d, _ in posts}), runs=Q.crawler_runs(posts), bulk=Q.bulk_claims(claims))
+
+
+def _days(a, b):
+    from datetime import date, timedelta
+    d0, d1 = date.fromisoformat(a), date.fromisoformat(b)
+    return [(d0 + timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
+
+
+def test_a_change_of_crawler_is_not_a_trend():
+    from app import queries as Q
+    # "old" crawls Jan-Feb, "new" takes over in March and posts twice as much
+    posts = {d: ["old"] for d in _days("2026-01-01", "2026-02-28")}
+    posts.update({d: ["new", "new"] for d in _days("2026-03-01", "2026-04-30")})
+    s = _snap(posts)
+    assert Q.comparable(s, ("2026-02-01", "2026-02-28"), ("2026-01-04", "2026-01-31"))[0]          # same crawler
+    ok, why = Q.comparable(s, ("2026-03-01", "2026-04-30"), ("2025-12-31", "2026-02-28"))
+    assert not ok and "different crawlers" in why
+    ov = Q.overview(s, "2026-03-15", "2026-04-30")           # the 47 days before reach back into "old" only data
+    assert ov["prior"]["comparable"] is False and ov["prior"]["why_not"]
+    runs = {r["crawler"]: r for r in Q.series(s, "2026-01-01", "2026-04-30")["runs"]}
+    assert runs["new"]["starts"] and not runs["new"]["stops"] and runs["old"]["stops"] and not runs["old"]["starts"]
+
+
+def test_a_week_with_no_posts_is_missing_data_not_zero():
+    from app import queries as Q
+    posts = {d: ["old"] for d in _days("2026-01-01", "2026-03-31") if not ("2026-02-09" <= d <= "2026-02-15")}
+    s = _snap(posts)
+    ser = Q.series(s, "2026-01-05", "2026-03-29", g="week")
+    gaps = [b["t"] for b in ser["buckets"] if b["no_data"]]
+    assert gaps == ["2026-02-09"]
+    ok, why = Q.comparable(s, ("2026-02-01", "2026-02-28"), ("2026-01-04", "2026-01-31"))
+    assert not ok and "recorded nothing on 7" in why                                      # 7 of 28 days missing
+
+
+def test_bulk_dumps_are_flagged_and_can_be_left_out():
+    from app import queries as Q
+    posts = {d: ["old"] for d in _days("2026-01-01", "2026-01-31")}
+    s = _snap(posts, extra_claims=[("2026-01-15", "actor:dump")] * Q.BULK_MIN)
+    assert len(s.bulk) == Q.BULK_MIN                                                       # only the dump day
+    assert Q.overview(s, "2026-01-01", "2026-01-31")["bulk"]["claims"] == Q.BULK_MIN
+    token = Q.EXCLUDE_BULK.set(True)
+    try:
+        v = Q.without_bulk(s)
+        ov = Q.overview(v, "2026-01-01", "2026-01-31")
+        assert ov["claims"] == 31 and ov["bulk"] == {"claims": Q.BULK_MIN, "excluded": True, "min_per_day": Q.BULK_MIN}
+        assert Q.without_bulk(s) is v                                                      # built once
+    finally:
+        Q.EXCLUDE_BULK.reset(token)
+
+
+def test_bulk_switch_reaches_every_endpoint(client):
+    w = {"start": "2025-11-28", "end": "2026-11-27"}
+    a = client.get("/api/overview", params=w).json()
+    b = client.get("/api/overview", params={**w, "bulk": "exclude"}).json()
+    assert b["bulk"]["excluded"] and not a["bulk"]["excluded"]
+    assert b["claims"] == a["claims"] - a["bulk"]["claims"]
+    top_a = sum(r["claims"] for r in client.get("/api/actors/top", params={**w, "limit": 100}).json())
+    top_b = sum(r["claims"] for r in client.get("/api/actors/top", params={**w, "limit": 100, "bulk": "exclude"}).json())
+    assert top_b < top_a
+    assert client.get("/favicon.ico").status_code == 200
+
+
+def test_news_changes_across_a_source_boundary_are_not_trends():
+    from app.news_api import NewsSnap, comparable
+    docs = [{"type": "digest", "date": d} for d in _days("2026-01-01", "2026-06-30")] + \
+           [{"type": "news", "date": d} for d in _days("2026-05-01", "2026-08-31")]
+    docs.sort(key=lambda d: d["date"])
+    snap = NewsSnap(version=(1,), docs=docs, doc_dates=[d["date"] for d in docs], first="2026-01-01", last="2026-08-31",
+                    first_by_type={"digest": "2026-01-01", "news": "2026-05-01"},
+                    last_by_type={"digest": "2026-06-30", "news": "2026-08-31"})
+    assert comparable(snap, ("2026-03-01", "2026-03-31"), ("2026-01-29", "2026-02-28"))[0]        # digests only
+    ok, why = comparable(snap, ("2026-07-01", "2026-08-31"), ("2026-05-01", "2026-06-30"))
+    assert not ok and "end on 2026-06-30" in why                                           # digests stop
+    ok, why = comparable(snap, ("2026-05-01", "2026-05-31"), ("2026-03-31", "2026-04-30"))
+    assert not ok and "start on 2026-05-01" in why                                         # news starts

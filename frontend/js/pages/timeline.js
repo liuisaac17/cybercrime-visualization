@@ -128,7 +128,7 @@ App.pages.timeline = {
     // event list
     const all = lanes.flatMap((l) => (tl.lanes[l.key] || []).map((e) => ({ ...e, lane: l })))
       .sort((a, b) => b.date.localeCompare(a.date));
-    const listed = tl.news_buckets ? ` News: the ${fmt.int(tl.lanes.news.length)} most covered of ${fmt.int(tl.news_total)} stories; the News & clusters page has them all.` : "";
+    const listed = tl.news_buckets ? ` News: ${fmt.int(tl.lanes.news.length)} of ${fmt.int(tl.news_total)} stories, the most covered of each period; the News & clusters page has them all.` : "";
     const list = h("section", { class: "panel", style: { marginTop: "16px" } },
       h("h2", { text: `Events in the window (${fmt.int(all.length)})` }),
       h("p", { class: "note", text: "Newest first. News stories open their cluster on the News & clusters page; other links go to the original report." + listed }));

@@ -7,6 +7,30 @@ from pathlib import Path
 _DEFAULT_SQLITE = Path(__file__).resolve().parents[2] / "db" / "cti.sqlite"
 
 
+def _load_dotenv() -> None:
+    """KEY=VALUE lines from <repo>/.env (or backend/.env) become environment variables, unless already set: the way
+    to give the dashboard a free API key (RANSOMWARELIVE_API_KEY=..., ABUSECH_AUTH_KEY=...) without touching Windows
+    settings. .env is git-ignored. See .env.example."""
+    import os as _os
+    root = Path(__file__).resolve().parents[2]
+    for f in (root / ".env", root / "backend" / ".env"):
+        try:
+            lines = f.read_text(encoding="utf-8-sig").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip().removeprefix("export ").strip(), v.strip().strip('"').strip("'")
+            if k and v and not _os.environ.get(k):
+                _os.environ[k] = v
+
+
+_load_dotenv()
+
+
 def _env(name: str, default: str | None) -> str | None:
     """An unset OR empty environment variable falls back to the default."""
     return os.getenv(name) or default

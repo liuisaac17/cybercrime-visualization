@@ -1,7 +1,29 @@
 # Ransomware dashboard - Windows quick start (needs only Python 3.10+).
 # First run installs packages (about 1 minute); later runs start in seconds.
 # Uses the bundled database db\cti.sqlite unless DATABASE_URL is set; builds it from data\raw if it is missing.
+#   start.bat                 the dashboard, plus the live refresh in the background (new posts every 10 min,
+#                             news every 30 min); the browser opens as soon as the dashboard answers
+#   start.bat -NoRefresh      the dashboard only, on the data as it is
+#   start.bat -Background     no browser, no prompts (what the sign-in task runs; see autostart.bat)
+# If the dashboard is already running, start.bat just opens it.
+param([switch]$NoRefresh, [switch]$Background)
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "scripts\runtime.ps1")
+
+function Test-Dashboard([string]$u) {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "$u/api/meta" -TimeoutSec 2
+        return ($r.StatusCode -eq 200 -and $r.Content -match '"claims"')
+    } catch { return $false }
+}
+
+# Already running (a second double-click, or the sign-in task): open it instead of starting another copy.
+if (Test-Dashboard "http://127.0.0.1:8000") {
+    if (-not $Background) {
+        Write-Host "The dashboard is already running: http://localhost:8000" -ForegroundColor Green
+        Start-Process "http://localhost:8000"
+    }
+    exit 0
+}
 
 $rt = Resolve-Runtime
 if (-not $rt) { exit 1 }
@@ -15,10 +37,30 @@ if ($LASTEXITCODE -ne 0) { Write-Host "The database could not be prepared; see t
 $port = Get-FreePort 8000
 $url = "http://localhost:$port"
 
-Write-Host ""
-Write-Host "Dashboard:  $url" -ForegroundColor Green
-Write-Host "API docs:   $url/docs"
-Write-Host "Keep this window open while you use the dashboard. Press Ctrl+C to stop."
-Write-Host ""
-Start-Job -ScriptBlock { param($u) Start-Sleep -Seconds 3; Start-Process $u } -ArgumentList $url | Out-Null
+# The live refresh, in a hidden window. It stops by itself when this window closes (--exit-with-pid), and it
+# doesn't start if another refresh already keeps the database updating (refresh.bat or the sign-in task).
+if (-not $NoRefresh) {
+    $log = Join-Path $Backend "refresh.log"
+    Start-Process -FilePath $rt.Exe -WorkingDirectory $Backend -WindowStyle Hidden `
+        -ArgumentList "-m app.scheduler --exit-with-pid $PID --log `"$log`""
+}
+
+if (-not $Background) {
+    Write-Host ""
+    Write-Host "Dashboard:  $url" -ForegroundColor Green
+    Write-Host "API docs:   $url/docs"
+    if ($NoRefresh) { Write-Host "Live refresh: off (-NoRefresh)." }
+    else { Write-Host "Live refresh: on (new posts every 10 min, news every 30 min; log in backend\refresh.log)." }
+    Write-Host "Keep this window open while you use the dashboard. Press Ctrl+C to stop."
+    Write-Host ""
+    # open the browser the moment the dashboard answers, instead of after a fixed wait
+    Start-Job -ScriptBlock {
+        param($u)
+        for ($i = 0; $i -lt 120; $i++) {
+            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "$u/api/meta" -TimeoutSec 2).StatusCode -eq 200) { break } } catch {}
+            Start-Sleep -Milliseconds 250
+        }
+        Start-Process $u
+    } -ArgumentList $url | Out-Null
+}
 & $rt.Exe -m uvicorn app.api:app --host 127.0.0.1 --port $port

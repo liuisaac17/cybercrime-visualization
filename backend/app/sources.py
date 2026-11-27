@@ -3,6 +3,7 @@ maps them onto the canonical model. Adding a source = adding one class here."""
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -35,15 +36,19 @@ class RansomLookAPI:
     info = SourceInfo("ransomlook", "api", "https://www.ransomlook.io", "CC-BY-4.0")
 
     def __init__(self, since: date, until: date | None = None, window_days: int = 31,
-                 client: httpx.Client | None = None):
-        self.since, self.until, self.window = since, until or date.today(), window_days
+                 client: httpx.Client | None = None, delay: float = 1.0):
+        self.since, self.until, self.window, self.delay = since, until or date.today(), window_days, delay
         self.client = client or httpx.Client(base_url=self.info.base_url, timeout=60,
                                              headers={"User-Agent": "cti-dashboard-research/0.1"})
 
     def fetch_posts(self) -> Iterator[dict]:
         start = self.since
+        first = True
         while start <= self.until:
             end = min(start + timedelta(days=self.window - 1), self.until)
+            if not first and self.delay:
+                time.sleep(self.delay)         # a backfill walks years of windows: one request at a time, spaced
+            first = False
             r = self.client.get(f"/api/posts/period/{start:%Y-%m-%d}/{end:%Y-%m-%d}")
             r.raise_for_status()
             for post in r.json():

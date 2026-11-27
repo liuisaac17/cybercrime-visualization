@@ -683,6 +683,14 @@ def bootstrap(s: Session) -> dict:
     return out
 
 
+def _utc_iso(t: datetime | None) -> str | None:
+    """Times are written in UTC, but SQLite gives them back without a zone; a browser would read them as local time
+    (hours off: "last read just now" for a fetch hours ago). Say UTC explicitly."""
+    if t is None:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).isoformat()
+
+
 def feed_status(s: Session, feeds: list[Feed] | None = None) -> list[dict]:
     feeds = feeds if feeds is not None else load_feeds()
     state = {x.feed_id: x for x in s.scalars(select(FeedState))}
@@ -691,8 +699,8 @@ def feed_status(s: Session, feeds: list[Feed] | None = None) -> list[dict]:
         st = state.get(f.id)
         out.append({"id": f.id, "title": f.title, "kind": f.kind, "url": f.url, "homepage": f.homepage, "enabled": f.enabled,
                     "queries": f.queries, "note": f.note, "enrich": f.enrich, "filter": f.filter,
-                    "status": st.status if st else None, "last_fetch": st.last_fetch.isoformat() if st and st.last_fetch else None,
-                    "last_ok": st.last_ok.isoformat() if st and st.last_ok else None, "error": st.error if st else None,
+                    "status": st.status if st else None, "last_fetch": _utc_iso(st.last_fetch) if st else None,
+                    "last_ok": _utc_iso(st.last_ok) if st else None, "error": st.error if st else None,
                     "items": st.items if st else 0, "kept": st.kept if st else 0, "inserted": st.inserted if st else 0,
                     "total": st.total if st else 0})
     return out

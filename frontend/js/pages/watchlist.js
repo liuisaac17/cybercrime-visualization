@@ -35,7 +35,18 @@ App.pages.watchlist = {
       h("div", { class: "field" }, h("label", { for: "wl-kind", text: "Match as" }), kind),
       h("button", { class: "btn", type: "submit", text: "Watch" }));
     main.append(form, h("p", { class: "note", id: "wl-help", text: "Names match whole words, so \"Ace\" doesn't match \"Grace\". Domains match with or without www. and include subdomains. The list is kept in the local database on this computer." }), status);
+    App.markWatchSeen();          // what is on this page now counts as seen; new matches later show on the menu
     if (!list.terms.length) return;
+    // alerts: the menu shows a count of new matches while the dashboard is open; a browser notification is opt-in
+    const alerts = h("p", { class: "note" }, "New matches (from the background refresh) appear as a count next to Watchlist in the menu. ");
+    if ("Notification" in window) {
+      if (Notification.permission === "granted") alerts.append("Browser notifications are on.");
+      else if (Notification.permission !== "denied") {
+        alerts.append(h("button", { class: "linklike", type: "button", text: "Also notify me in this browser",
+          onclick: async () => { await Notification.requestPermission(); App.rerender(); } }));
+      } else alerts.append("Notifications are blocked for this page in the browser's settings.");
+    }
+    main.appendChild(alerts);
 
     const all = Object.fromEntries(list.terms.map((t) => [t.id, t]));
     const grid = h("div", { class: "grid" });

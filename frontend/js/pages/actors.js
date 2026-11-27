@@ -75,7 +75,7 @@ App.pages.actors = {
     if (a.series) {
       const p = Charts.panel(grid, { title: "Claims over time", note: "In the window.",
         table: () => ({ columns: [{ key: "t", label: "Period" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: a.series.buckets }) });
-      Charts.timeBars(p.body, a.series.buckets, { granularity: a.series.granularity, events: a.series.events, end: App.state.end, color: "var(--k-actor)", height: 180 });
+      Charts.timeBars(p.body, a.series.buckets, { granularity: a.series.granularity, events: a.series.events, end: App.state.end, color: "var(--k-actor)", height: 180, runs: a.series.runs });
     }
     const pc = Charts.panel(grid, { title: "Victim countries", span: 6, note: "Where country is known (ThreatCluster, 2024 on).",
       table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: a.countries }) });

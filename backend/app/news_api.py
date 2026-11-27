@@ -50,6 +50,7 @@ class NewsSnap:
     first: str | None = None
     last: str | None = None
     last_by_type: dict[str, str] = field(default_factory=dict)
+    first_by_type: dict[str, str] = field(default_factory=dict)
     dead_links: set = field(default_factory=set)
 
 
@@ -113,6 +114,7 @@ def load(s: Session, version: tuple) -> NewsSnap:
                           "similarity": sim_of.get(d.id), "actors": sorted(actors_of.get(d.id, ())),
                           "excerpt": _excerpt(d.body), "_text": f"{d.title}\n{d.body or ''}".lower()})
         snap.last_by_type[t] = d.published
+        snap.first_by_type.setdefault(t, d.published)
     snap.doc_dates = [d["date"] for d in snap.docs]
     snap.doc_by_id = {d["id"]: d for d in snap.docs}
     for d in snap.docs:
@@ -237,6 +239,24 @@ def docs_in(snap: NewsSnap, f: F) -> list[dict]:
     return out
 
 
+def comparable(snap: NewsSnap, cur: tuple[str, str], prev: tuple[str, str]) -> tuple[bool, str | None]:
+    """Whether a change in story counts between two windows means anything: every source type with documents in
+    either window must have been collected through both of them. The ThreatCluster archive ends on 5 Sep 2026 and
+    the web feeds started later, so "down 58%" or "up 755%" across those dates measures the sources, not the news."""
+    lo, hi = bisect_left(snap.doc_dates, prev[0]), bisect_right(snap.doc_dates, cur[1])
+    types = {d["type"] for d in snap.docs[lo:hi]}
+    edge = min(cur[1], snap.last or cur[1])
+    for t in TYPE_ORDER:
+        if t not in types:
+            continue
+        f, l = snap.first_by_type.get(t), snap.last_by_type.get(t)
+        if f and f > prev[0]:
+            return False, f"{TYPE_LABEL[t].lower()} only start on {f}"
+        if l and (date.fromisoformat(edge) - date.fromisoformat(l)).days > 3:
+            return False, f"{TYPE_LABEL[t].lower()} end on {l}"
+    return True, None
+
+
 def granularity(start: str, end: str) -> str:
     days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
     return "day" if days <= 92 else "week" if days <= 900 else "month"
@@ -308,6 +328,7 @@ def make_router(db, cached) -> APIRouter:
         pe = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
         ps = (date.fromisoformat(start) - timedelta(days=span)).isoformat()
         prior = stories_in(snap, f, ps, pe)
+        cmp_ok, cmp_why = comparable(snap, (start, end), (ps, pe))
         cat_now, cat_prior = Counter(), Counter()
         for st in sts:
             cat_now.update(st["categories"])
@@ -329,6 +350,7 @@ def make_router(db, cached) -> APIRouter:
             "data": {"first": snap.first, "last": snap.last, "last_by_type": snap.last_by_type},
             "totals": {"stories": len(sts), "documents": len(docs), "multi_source": sum(1 for st in sts if st["outlets"] >= 2),
                        "outlets": len(outlets), "prior_stories": len(prior),
+                       "prior_comparable": cmp_ok, "prior_why_not": cmp_why,
                        "by_type": {t: sum(1 for d in docs if d["type"] == t) for t in TYPE_ORDER}},
             "prior": {"start": ps, "end": pe},
             "types": [{"id": t, "label": TYPE_LABEL[t]} for t in TYPE_ORDER],
@@ -340,6 +362,19 @@ def make_router(db, cached) -> APIRouter:
                        for a, n in act.most_common(15)],
             "outlets": [{"name": o, "documents": sum(c.values()), "by_type": dict(c)} for o, c in top_outlets],
         }
+
+    @r.get("/volume")
+    def volume(s: Session = Depends(db)):
+        """Documents per week over all the news there is: the time bar draws it on the News page, so the reader sees
+        where news coverage starts instead of leak-site claims that go back years further."""
+        snap = NEWS.get(s)
+        return memo(snap, ("volume",), lambda: _volume(snap))
+
+    def _volume(snap: NewsSnap) -> dict:
+        c = Counter(bucket(d["date"], "week") for d in snap.docs)
+        return {"first": snap.first, "last": snap.last, "ready": snap.ready,
+                "buckets": [{"t": b, "documents": c.get(b, 0)} for b in buckets(snap.first, snap.last, "week")]
+                if snap.first and snap.last else []}
 
     @r.get("/stories")
     def stories(f: F = Depends(filters), sort: str = Query("score", pattern="^(score|recent|coverage)$"),

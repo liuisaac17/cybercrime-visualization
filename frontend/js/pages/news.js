@@ -13,6 +13,9 @@ App.pages.news = (() => {
     { key: "digest", label: "ThreatCluster digests", short: "Digest", color: "var(--s-digest)" },
   ];
   const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
+  // source types with at least one document in the database (until a feed of that kind returns something, its
+  // type is left out of the filter and the chart instead of showing as an empty "(0)")
+  const haveType = (k) => !!((App.meta && App.meta.news && App.meta.news.last_by_type) || {})[k];
   const typeChip = (t, text) => App.h("span", { class: `stype ${t}` }, App.h("i", { "aria-hidden": "true" }), text ?? TYPE[t]?.short ?? t);
 
   async function render(main, st) {
@@ -24,12 +27,17 @@ App.pages.news = (() => {
     const [sm, feeds] = await Promise.all([api("/news/summary", { ...win(), ...filt }), api("/news/feeds")]);
     main.replaceChildren();
     const t = sm.totals;
-    const ch = fmt.change(t.stories, t.prior_stories);
+    const ch = fmt.change(t.stories, t.prior_stories, t.prior_comparable);
     App.head(main, `News & clusters · ${fmt.date(sm.start)} to ${fmt.date(sm.end)}`, "Cybercrime in the news",
       t.stories
         ? `${fmt.plural(t.stories, "story", "stories")} from ${fmt.plural(t.outlets, "outlet")} in the window, grouped from ${fmt.plural(t.documents, "article, post and digest", "articles, posts and digests")}.`
-          + (ch && ch.c != null ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.` : "")
-        : "No stories in this window.");
+          + (ch && ch.c != null ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.`
+            : ch && ch.incomparable ? ` The ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before had ${fmt.int(t.prior_stories)}, but the sources changed in between (${t.prior_why_not}), so that is no trend.` : "")
+        : sm.data.first && sm.end < sm.data.first
+          ? `No stories in this window: news coverage starts on ${fmt.date(sm.data.first)}. The leak-site claims on the other pages go back further.`
+          : sm.data.last && sm.start > sm.data.last
+            ? `No stories in this window: the news so far ends on ${fmt.date(sm.data.last)}.`
+            : "No stories in this window.");
 
     // where the data ends and whether the web feeds have run: the reason a window can be empty
     const ran = feeds.feeds.filter((f) => f.last_fetch);
@@ -46,7 +54,8 @@ App.pages.news = (() => {
       callout.append(h("span", {}, `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
         h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
     }
-    if (latest && sm.end > latest && !t.documents) {
+    // an empty window outside the news coverage (before it starts, or after the last item): one click to the news
+    if (latest && !t.documents && (sm.end > latest || (sm.data.first && sm.end < sm.data.first))) {
       const s0 = new Date(Date.parse(latest) - 89 * 864e5).toISOString().slice(0, 10);
       callout.append(h("button", { class: "btn small", type: "button", text: "Show the latest 90 days of news",
         onclick: () => App.setWindow(s0 < App.meta.first ? App.meta.first : s0, latest) }));
@@ -66,7 +75,7 @@ App.pages.news = (() => {
 
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
-    const series = TYPES.filter((x) => !filt.type || x.key === filt.type);
+    const series = TYPES.filter((x) => filt.type ? x.key === filt.type : haveType(x.key));
 
     const p1 = Charts.panel(grid, { title: "Coverage over time",
       note: `${sm.series.granularity === "month" ? "Monthly" : sm.series.granularity === "week" ? "Weekly" : "Daily"} documents by source type, on the day each was published. A ThreatCluster digest is one document standing for every outlet it groups. Click a bar to narrow the window to it.`,
@@ -89,7 +98,7 @@ App.pages.news = (() => {
         { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }], rows: sm.categories }) });
     Charts.hbars(pc.body, sm.categories.map((c) => ({ ...c, name: c.label, value: c.stories })), {
       href: (r) => href("news", "", { ...filt, category: r.id === filt.category ? null : r.id, sort: p.sort }),
-      sub: (r) => { const c = fmt.change(r.stories, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
+      sub: (r) => { const c = fmt.change(r.stories, r.prior, t.prior_comparable); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
     const pa = Charts.panel(right, { title: "Groups in the news",
       note: "Ransomware and threat groups named in the most stories. Opens the group's profile.",
@@ -118,7 +127,7 @@ App.pages.news = (() => {
     const { h, fmt } = App;
     const bar = h("form", { class: "filters", role: "search", "aria-label": "Filter stories", onsubmit: (e) => { e.preventDefault(); apply(); } });
     const typeSel = h("select", { id: "nf-type" }, h("option", { value: "", text: "All sources" }),
-      ...TYPES.map((x) => h("option", { value: x.key, text: `${x.label} (${fmt.int(sm.totals.by_type[x.key] || 0)})`, selected: filt.type === x.key })));
+      ...TYPES.filter((x) => haveType(x.key) || filt.type === x.key).map((x) => h("option", { value: x.key, text: `${x.label} (${fmt.int(sm.totals.by_type[x.key] || 0)})`, selected: filt.type === x.key })));
     const cats = [...sm.categories];
     if (filt.category && !cats.some((c) => c.id === filt.category)) cats.push({ id: filt.category, label: filt.category, stories: 0 });
     const catSel = h("select", { id: "nf-cat" }, h("option", { value: "", text: "All categories" }),

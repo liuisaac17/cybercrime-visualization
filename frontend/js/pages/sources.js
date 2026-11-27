@@ -34,6 +34,17 @@ App.pages.sources = {
     main.appendChild(h("ol", { class: "layers", "aria-label": "The four layers" }, layers.map(([n, t, items]) => h("li", { class: "layer" },
       h("div", { class: "n", text: `Layer ${n}` }), h("h3", { text: t }), h("ul", {}, items.map((i) => h("li", { text: i })))))));
 
+    // a second live crawler is what makes cross-checking possible; say how to switch it on when it is off
+    const rwl = App.meta.refresh?.posts?.result?.ransomwarelive;
+    if (rwl && rwl.skipped) {
+      main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {},
+        h("b", { text: "One live leak-site crawler. " }),
+        "Only RansomLook is pulled live, so few claims can be confirmed by a second crawler. Ransomware.live is free: make a key at ",
+        App.extLink("https://my.ransomware.live", "my.ransomware.live"),
+        ", then put a line ", h("span", { class: "mono", text: "RANSOMWARELIVE_API_KEY=your-key" }),
+        " in a file named ", h("span", { class: "mono", text: ".env" }), " in the dashboard folder and restart start.bat.")));
+    }
+
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
 

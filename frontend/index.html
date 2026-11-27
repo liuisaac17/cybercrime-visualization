@@ -9,7 +9,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261127d">
+  <link rel="stylesheet" href="app.css?v=20261127g">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -76,7 +76,7 @@
   <div>
     <p class="ft-h">Machine access</p>
     <p>STIX 2.1 over TAXII 2.1 at <a href="/taxii2/">/taxii2/</a>. REST API documented at <a href="/docs">/docs</a>.</p>
-    <p>Keep the data fresh with <span class="mono">refresh.bat</span> (see the README).</p>
+    <p>start.bat keeps the data fresh while the dashboard runs (new leak-site posts every 10 minutes, news every 30); <span class="mono">autostart.bat</span> keeps it running whenever you are signed in. See the README.</p>
   </div>
 </footer>
 </div>
@@ -88,16 +88,16 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261127d"></script>
-<script src="js/charts.js?v=20261127d"></script>
-<script src="js/timebar.js?v=20261127d"></script>
-<script src="js/pages/overview.js?v=20261127d"></script>
-<script src="js/pages/news.js?v=20261127d"></script>
-<script src="js/pages/watchlist.js?v=20261127d"></script>
-<script src="js/pages/timeline.js?v=20261127d"></script>
-<script src="js/pages/graph.js?v=20261127d"></script>
-<script src="js/pages/actors.js?v=20261127d"></script>
-<script src="js/pages/sources.js?v=20261127d"></script>
-<script src="js/boot.js?v=20261127d"></script>
+<script src="js/core.js?v=20261127g"></script>
+<script src="js/charts.js?v=20261127g"></script>
+<script src="js/timebar.js?v=20261127g"></script>
+<script src="js/pages/overview.js?v=20261127g"></script>
+<script src="js/pages/news.js?v=20261127g"></script>
+<script src="js/pages/watchlist.js?v=20261127g"></script>
+<script src="js/pages/timeline.js?v=20261127g"></script>
+<script src="js/pages/graph.js?v=20261127g"></script>
+<script src="js/pages/actors.js?v=20261127g"></script>
+<script src="js/pages/sources.js?v=20261127g"></script>
+<script src="js/boot.js?v=20261127g"></script>
 </body>
 </html>

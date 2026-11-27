@@ -12,19 +12,34 @@ App.pages.overview = {
 
     // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
     // the numbers row below and the time-window bar above)
-    const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims) : null;
+    const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims, ov.prior.comparable) : null;
+    const priorDays = ov.prior ? fmt.int(fmt.days(ov.prior.start, ov.prior.end)) : "";
     App.head(main, `Overview · ${fmt.date(ov.start)} to ${fmt.date(ov.end)}`, "Bottom Line Up Front",
       `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`
-      + (ch && ch.c != null ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : "."));
+      + (ch && ch.c != null ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${priorDays} days before.`
+        : ch && ch.incomparable ? `. The ${priorDays} days before had ${fmt.int(ov.prior.claims)}, but no trend can be read from that: ${ov.prior.why_not}.`
+          : "."));
     const facts = h("div", { class: "facts" },
       h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
       h("div", {}, h("b", { text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
-      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", text: ch && ch.c != null ? ch.text : "—" }), h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days` })) : null,
+      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", text: ch && ch.c != null ? ch.text : "—" }),
+        h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${priorDays} days${ch && ch.incomparable ? " (not comparable: different sources or missing data)" : ""}` })) : null,
       ov.top_actor ? h("div", {}, h("b", {}, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
         h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
       h("div", {}, h("b", { text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
       ov.seen_by_2plus_sources ? h("div", {}, h("b", { text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
     main.appendChild(facts);
+    // data caveats in the window: bulk dumps (with the switch to leave them out) and days with no data at all
+    const notes = [];
+    if (ov.bulk && ov.bulk.claims) {
+      notes.push(h("span", {}, ov.bulk.excluded
+        ? `${fmt.plural(ov.bulk.claims, "claim")} that arrived in bulk dumps (one group, ${ov.bulk.min_per_day} or more in a day) are left out of every count. `
+        : `${fmt.plural(ov.bulk.claims, "claim")} (${fmt.pct(ov.bulk.claims / (ov.claims || 1))}) arrived in bulk dumps: one group, ${ov.bulk.min_per_day} or more in a day. Some are campaigns posted at once, some re-posted old breaches. `,
+        h("button", { class: "btn small secondary", type: "button", text: ov.bulk.excluded ? "Count them again" : "Leave them out",
+          onclick: () => App.setBulkExcluded(!ov.bulk.excluded) })));
+    }
+    if (ov.no_data_days) notes.push(h("span", { text: `The crawlers recorded nothing on ${fmt.plural(ov.no_data_days, "day")} of this window; the chart marks those periods as missing data. ` }));
+    if (notes.length) main.appendChild(h("div", { class: "callout", role: "note" }, ...notes));
     // the watchlist, when anything on it shows up in this window
     const hits = (watch?.terms || []).filter((t) => t.claims_total || t.news_total);
     if (hits.length) {
@@ -45,7 +60,7 @@ App.pages.overview = {
       table: () => ({ columns: [{ key: "t", label: "Period" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int },
         ...Object.keys(ser.buckets[0]?.by_source || {}).map((k) => ({ key: k, label: `Posts seen by ${k}`, align: "r", fmt: fmt.int }))],
       rows: ser.buckets.map((b) => ({ t: b.t, claims: b.claims, ...(b.by_source || {}) })), initialSort: { key: "t", dir: 1 } }) });
-    Charts.timeBars(p1.body, ser.buckets, { granularity: ser.granularity, events: ser.events, end: ov.end, bySource: true,
+    Charts.timeBars(p1.body, ser.buckets, { granularity: ser.granularity, events: ser.events, end: ov.end, bySource: true, runs: ser.runs,
       onPick: (s, e) => App.setWindow(s < App.meta.first ? App.meta.first : s, e > App.meta.last ? App.meta.last : e) });
 
     // in the news: the most covered stories in the window (all cybercrime, not only ransomware)
@@ -64,13 +79,15 @@ App.pages.overview = {
     }
 
     // who
+    const topComparable = !top.length || top[0].comparable !== false;
     const p2 = Charts.panel(grid, { title: "Most active groups", span: 5,
-      note: "Claims in the window; the figure on the right is the change on the previous period of the same length.",
+      note: topComparable ? "Claims in the window; the figure on the right is the change on the previous period of the same length."
+        : "Claims in the window; on the right, the previous period's count. Its sources differ from this window's, so no percentage is given.",
       table: () => ({ columns: [{ key: "name", label: "Group" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int },
         { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }, { key: "share", label: "Share", align: "r", fmt: (v) => fmt.pct(v, 1) },
         { key: "first", label: "First in window", fmt: fmt.date }, { key: "last", label: "Last", fmt: fmt.date }], rows: top }) });
     Charts.hbars(p2.body, top.map((r) => ({ ...r, value: r.claims })), { kind: "actor", href: (r) => href("actors", r.id),
-      sub: (r) => { const c = fmt.change(r.claims, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
+      sub: (r) => { const c = fmt.change(r.claims, r.prior, r.comparable); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
     const p3 = Charts.panel(grid, { title: "Who led each period", span: 7, open: false,
       note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,
@@ -79,13 +96,13 @@ App.pages.overview = {
     Charts.heat(p3.body, mat, { onRow: (r) => App.go("actors", r.id) });
 
     // where
-    const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7, open: false,
+    const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7,
       note: `Country is known for ${fmt.int(ctry.with_country)} of ${fmt.int(ctry.total)} claims in the window (ThreatCluster records it from 2024; RansomWatch never did). Click a country to list its claims.`,
       table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: ctry.rows,
         onRow: (r) => App.go("overview", "", { country: r.a2 }), caption: "Claims by victim country. Press Enter on a row to list its claims." }) });
     await Charts.worldMap(p4.body, ctry.rows, { onPick: (r) => App.go("overview", "", { country: r.a2 }) });
 
-    const p5 = Charts.panel(grid, { title: "Sectors", span: 5, open: false,
+    const p5 = Charts.panel(grid, { title: "Sectors", span: 5,
       note: `Known for ${fmt.int(sect.with_sector)} of ${fmt.int(sect.total)} claims. Labels come from ThreatCluster, mapped to STIX industry sectors. Click one to list its claims.`,
       table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows,
         onRow: (r) => App.go("overview", "", { sector: r.id }), caption: "Claims by sector. Press Enter on a row to list its claims." }) });
@@ -93,7 +110,7 @@ App.pages.overview = {
 
     // the claims themselves
     const sectorName = Object.fromEntries(sect.rows.map((r) => [r.id, r.name]));
-    const p6 = Charts.panel(grid, { title: "Claims", open: false, note: "Newest first. A claim merges the same post seen by several crawlers." });
+    const p6 = Charts.panel(grid, { title: "Claims", note: "Newest first. A claim merges the same post seen by several crawlers." });
     const bar = h("div", { class: "tablebar" });
     const q = h("input", { type: "search", placeholder: "Filter by victim name", "aria-label": "Filter claims by victim name", maxlength: 100 });
     const filterNote = h("span", { class: "muted", role: "status" });

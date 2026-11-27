@@ -167,6 +167,27 @@ async def revalidate_static(request, call_next):
             "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
     return response
 
+@app.middleware("http")
+async def bulk_setting(request, call_next):
+    """?bulk=exclude on any API call: the claim aggregates leave out claims that arrived in bulk dumps
+    (queries.bulk_claims). One switch for every endpoint, read by queries.DATA.get()."""
+    token = Q.EXCLUDE_BULK.set(request.query_params.get("bulk") == "exclude")
+    try:
+        return await call_next(request)
+    finally:
+        Q.EXCLUDE_BULK.reset(token)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_ico():
+    """Browsers ask for /favicon.ico whatever the page declares; answer with the SVG icon instead of a 404."""
+    from fastapi.responses import FileResponse, Response
+    icon = _frontend / "favicon.svg" if _frontend else None
+    if not icon or not icon.is_file():
+        return Response(status_code=204)
+    return FileResponse(icon, media_type="image/svg+xml")
+
+
 try:
     import redis
     _redis = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.3)
@@ -192,7 +213,7 @@ def dates(start: str | None = Query(None, pattern=DATE), end: str | None = Query
 def cached(s: Session, key: str, fn: Callable[[], object]):
     if _redis is None:
         return fn()
-    k = f"v{Q.Data.version(s)}:{key}"
+    k = f"v{Q.Data.version(s)}:{'nobulk:' if Q.EXCLUDE_BULK.get() else ''}{key}"
     hit = _redis.get(k)
     if hit:
         return json.loads(hit)
@@ -447,8 +468,17 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
             if i >= 0:
                 counts[starts[i]] += 1
         news_buckets = [{"t": t, "stories": counts.get(t, 0)} for t in starts]
-        top = sorted(news_all, key=lambda e: (-e["outlets"], -e["docs"], e["date"]))[:NEWS_MARKS]
-        ev["news"] = sorted(top, key=lambda e: e["date"])
+        # the most covered stories OF EACH PERIOD, then the most covered overall for the places left: ranked over the
+        # whole window, the ThreatCluster digests (hundreds of outlets each) pushed every recent story off the lane
+        by_period: dict[int, list] = defaultdict(list)
+        for e in news_all:
+            by_period[bisect_right(starts, e["date"]) - 1].append(e)
+        rank = lambda e: (-e["outlets"], -e["docs"], e["date"])
+        quota = max(1, NEWS_MARKS // max(1, len(by_period)))
+        top = [e for es in by_period.values() for e in sorted(es, key=rank)[:quota]]
+        chosen = {e["id"] for e in top}
+        top += [e for e in sorted(news_all, key=rank) if e["id"] not in chosen][:max(0, NEWS_MARKS - len(top))]
+        ev["news"] = sorted(top[:NEWS_MARKS], key=lambda e: e["date"])
     else:
         ev["news"] = list(news_all)              # a copy: the list is cached and the loop below sorts in place
     for n in s.scalars(select(KgNode).where(KgNode.kind == "report", KgNode.first_seen >= s0, KgNode.first_seen <= e0)):

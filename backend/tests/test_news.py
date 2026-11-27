@@ -263,6 +263,14 @@ def test_news_api(s, monkeypatch):
     f = c.get("/api/news/feeds").json()
     assert {x["id"] for x in f["feeds"]} >= {"example-news", "hostile"}
     assert next(x for x in f["feeds"] if x["id"] == "hostile")["status"] == "failed"
+    # fetch times say they are UTC: a browser reading them as local time showed "just now" for hours-old reads
+    fetched = next(x for x in f["feeds"] if x["id"] == "example-news")["last_fetch"]
+    assert fetched.endswith("+00:00")
+    # weekly volume over all the news: the time bar on the News page
+    v = c.get("/api/news/volume").json()
+    assert v["first"] and v["last"] and v["buckets"]
+    assert sum(b["documents"] for b in v["buckets"]) == len(news_api.NEWS.get(s).docs)
+    assert all(date.fromisoformat(b["t"]).weekday() == 0 for b in v["buckets"])   # weeks start on Monday
 
 
 def test_shipped_feed_list_is_valid():
@@ -333,6 +341,35 @@ def test_clustering_avoids_false_merges_seen_in_real_news():
     assert story_of[7] not in (story_of[5], story_of[6]) and story_of[5] != story_of[6]   # "November" is no anchor
     assert story_of[8] != story_of[9]                                   # "class-action lawsuit" is no anchor
     assert story_of[10] == story_of[11] == story_of[12]                 # a real multi-outlet story groups
+
+
+def test_a_named_organisation_joins_differently_worded_headlines():
+    """Seen in the Nov 2026 feeds: two outlets on the FIFA breach shared only the word "FIFA" and stayed two stories.
+    A rare name in both headlines within three days, with a shared crime category, now joins them; a shared place
+    ("Japan") or platform ("GitHub") does not."""
+    def doc(i, title, outlet, day, cats=("data-breach",)):
+        return stories._Doc(i, "news-article", f"2026-11-{day:02d}", title, "", f"k{i}", {"outlet": outlet, "categories": list(cats)},
+                            stories.title_tokens(title), stories.Counter(), set(), stories.Counter(), stories.outlet_key(outlet),
+                            stories.name_tokens(title))
+    filler = [doc(1000 + i, f"Filler headline about topic{i} and subject{i}", f"Outlet{i}", 1 + i % 20) for i in range(300)]
+    docs = filler + [
+        doc(1, "FIFA confirms cyberattack after ransomware group HBHC threatens to leak data", "BleepingComputer", 25),
+        doc(2, "FIFA says hackers accessed 'limited set of personal and business information'", "The Record", 26),
+        doc(3, "FIFA World Cup ticket scams surge ahead of draw", "Scam Watch", 26, cats=("fraud",)),   # other crime
+        doc(4, "Tower Records becomes latest Japan retailer hit by data breach", "The Register", 20),
+        doc(5, "McDonald's Japan data breach exposes customer location information", "BleepingComputer", 21),
+        doc(6, "North Korea-linked PolinRider poisons over 7,600 GitHub repositories", "The Hacker News", 22, cats=("malware",)),
+        doc(7, "Cyberint reports a Windows campaign distributing RevStealer through GitHub", "Cyberint", 22, cats=("malware",)),
+    ]
+    docs.sort(key=lambda d: (d.date, d.id))
+    story_of = {d.id: i for i, st in enumerate(stories.cluster(docs)) for d, _ in st.members}
+    assert stories.name_tokens("FIFA says hackers accessed data") == {"fifa"}
+    assert "japan" not in stories.name_tokens("McDonald's Japan data breach") and \
+        "github" not in stories.name_tokens("RevStealer through GitHub")
+    assert story_of[1] == story_of[2]                 # one organisation, one event
+    assert story_of[3] != story_of[1]                 # same name, different crime
+    assert story_of[4] != story_of[5]                 # a country is not an organisation
+    assert story_of[6] != story_of[7]                 # a platform is not the subject
 
 
 def test_snapshots_rebuild_in_background_without_blocking(tmp_path, monkeypatch):

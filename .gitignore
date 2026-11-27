@@ -9,6 +9,7 @@ backend/.pydeps/
 backend/.python-path.txt
 backend/setup.log
 backend/news-bootstrap.log
+backend/refresh.log
 # written by app.scheduler (live refresh): SQLite write-ahead log, the work copy, and the status file
 db/*.sqlite-wal
 db/*.sqlite-shm

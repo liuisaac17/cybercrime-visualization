@@ -150,6 +150,39 @@ def test_full_refresh_failure_leaves_live_untouched(tmp_path, monkeypatch):
     assert not (tmp_path / "cti.building.sqlite").exists()
 
 
+def test_pid_alive_never_signals():
+    import os
+    import subprocess
+    import sys
+    assert scheduler.pid_alive(os.getpid())
+    assert not scheduler.pid_alive(0) and not scheduler.pid_alive(None)
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    assert not scheduler.pid_alive(p.pid)
+
+
+def test_a_second_scheduler_on_the_same_database_does_not_start(tmp_path):
+    import os
+    import subprocess
+    import sys
+    status = tmp_path / "refresh-status.json"
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        status.write_text(json.dumps({"pid": other.pid, "running": True, "database": "D:/x/cti.sqlite"}))
+        assert scheduler.other_scheduler(status, "D:/x/cti.sqlite") == other.pid
+        assert scheduler.other_scheduler(status, "D:/y/cti.sqlite") is None          # another database
+        status.write_text(json.dumps({"pid": other.pid, "running": False, "database": "D:/x/cti.sqlite"}))
+        assert scheduler.other_scheduler(status, "D:/x/cti.sqlite") is None          # it said it stopped
+        status.write_text(json.dumps({"pid": os.getpid(), "running": True, "database": "D:/x/cti.sqlite"}))
+        assert scheduler.other_scheduler(status, "D:/x/cti.sqlite") is None          # that's us
+    finally:
+        other.kill()
+        other.wait()
+    status.write_text(json.dumps({"pid": other.pid, "running": True, "database": "D:/x/cti.sqlite"}))
+    assert scheduler.other_scheduler(status, "D:/x/cti.sqlite") is None              # crashed without saying so
+    assert scheduler.other_scheduler(tmp_path / "missing.json", "D:/x/cti.sqlite") is None
+
+
 def test_status_file_is_written_atomically(tmp_path):
     st = scheduler.Status(tmp_path / "x" / "refresh-status.json")
     st.data["posts"]["status"] = "ok"

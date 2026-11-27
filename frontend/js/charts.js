@@ -125,7 +125,7 @@ const Charts = (() => {
 
   // ---------- bars over time
   function timeBars(el, buckets, { granularity, events = [], height = 220, end, color = "var(--ink-2)", label = "claims",
-                                   bySource = false, onPick } = {}) {
+                                   bySource = false, onPick, runs = [] } = {}) {
     el.replaceChildren();
     if (!buckets.length) { el.appendChild(h("p", { class: "empty", text: "No data in this window." })); return; }
     const W = el.clientWidth || 600;
@@ -149,9 +149,37 @@ const Charts = (() => {
     };
     const partial = (b) => end && bucketEnd(b.t) > end;
     const bw = x.bandwidth();
+    // periods in which no crawler recorded anything: missing data, drawn as such rather than as a zero bar
+    svg.append("g").attr("class", "nodata").selectAll("rect").data(buckets.filter((b) => b.no_data)).join("rect")
+      .attr("x", (b) => x(b.t)).attr("width", bw).attr("y", M.t).attr("height", height - M.t - M.b);
     svg.append("g").selectAll("rect").data(buckets).join("rect")
       .attr("x", (b) => x(b.t)).attr("y", (b) => y(b.claims)).attr("width", bw).attr("height", (b) => Math.max(0, y(0) - y(b.claims)))
       .attr("fill", color).attr("fill-opacity", (b) => (partial(b) ? 0.45 : 1));
+    // where one crawler stops or another starts inside the window: the counts on either side come from different
+    // sources, so a step there is not (only) a change in criminal activity
+    const t0 = buckets[0].t, t1 = end || bucketEnd(buckets[buckets.length - 1].t);
+    const marks = [];
+    for (const r of runs) {
+      if (r.starts ?? r.from > t0) marks.push({ d: r.from, text: `${r.crawler} starts` });
+      if (r.stops ?? r.to < t1) marks.push({ d: r.to, text: `${r.crawler} stops` });
+    }
+    marks.sort((a, b) => (a.d < b.d ? -1 : 1));
+    const merged = [];
+    for (const m of marks) {                     // a hand-over within a fortnight is one mark
+      const last = merged[merged.length - 1];
+      if (last && (Date.parse(m.d) - Date.parse(last.d)) / 864e5 <= 14) last.text += `, ${m.text}`;
+      else merged.push({ ...m });
+    }
+    const cg = svg.append("g").attr("class", "crawler-change");
+    for (const m of merged) {
+      const b = buckets.find((bk) => m.d >= bk.t && m.d <= bucketEnd(bk.t));
+      if (!b) continue;
+      const cx = x(b.t) + bw / 2;
+      cg.append("line").attr("x1", cx).attr("x2", cx).attr("y1", M.t).attr("y2", height - M.b);
+      const tx = cg.append("text").attr("y", M.t + 12).text(m.text);
+      const w = tx.node().getComputedTextLength();
+      tx.attr("x", cx + 4 + w > W - M.r ? cx - 4 - w : cx + 4);
+    }
     // labels: ~8 across
     const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
     const lab = (t) => granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
@@ -175,13 +203,14 @@ const Charts = (() => {
       .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
       .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null)
       .attr("role", onPick ? "button" : "img")
-      .attr("aria-label", (b) => `${span(b)}: ${fmt.int(b.claims)} ${label}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
+      .attr("aria-label", (b) => `${span(b)}: ${b.no_data ? "no data (no crawler recorded anything)" : `${fmt.int(b.claims)} ${label}`}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
       .style("cursor", onPick ? "pointer" : null)
       .on("pointerenter focus", (evt, b) => {
         const rows = [];
         if (bySource && b.by_source) for (const [k, v] of Object.entries(b.by_source)) if (v) rows.push({ text: `${fmt.int(v)} posts seen by ${k}` });
         if (partial(b)) rows.push({ text: "Partial: the window ends inside this period" });
-        tip.show(evt, span(b), `${fmt.int(b.claims)} ${label}`, rows);
+        if (b.no_data) rows.push({ text: "No crawler recorded anything: missing data, not a quiet spell" });
+        tip.show(evt, span(b), b.no_data ? "No data" : `${fmt.int(b.claims)} ${label}`, rows);
         d3.select(evt.currentTarget).attr("fill", "var(--well)").attr("fill-opacity", 0.5);
       })
       .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
@@ -320,7 +349,17 @@ const Charts = (() => {
     const byNum = new Map(rows.map((r) => [String(r.num).padStart(3, "0"), r]));
     const max = d3.max(rows, (r) => r.claims) || 1;
     const ramp = SEQ();
-    const color = d3.scaleQuantile(rows.map((r) => Math.log10(r.claims + 1)), ramp);
+    // Fixed, log-spaced bins with round edges (1-4, 5-24, ...), so a colour means an amount: the quantile scale this
+    // replaces coloured countries by rank, and the US (40% of victims) looked the same as a country with 1/20 of it.
+    const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2.5 : m < 7.5 ? 5 : 10) * p; };
+    const edges = [];
+    for (let i = 1; i < ramp.length; i++) {
+      const e = Math.round(nice(10 ** (Math.log10(max) * i / ramp.length)));
+      if (e > 1 && e <= max && (!edges.length || e > edges[edges.length - 1])) edges.push(e);
+    }
+    const bins = ramp.slice(ramp.length - edges.length - 1);           // the darkest colours for the top bins
+    const thr = d3.scaleThreshold(edges, bins);
+    const color = (lg) => thr(Math.round(10 ** lg - 1));
     const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by victim country`);
     const pid = `hatch-${++seq}`;
     svg.append("defs").append("pattern").attr("id", pid).attr("width", 6).attr("height", 6).attr("patternUnits", "userSpaceOnUse")
@@ -339,10 +378,13 @@ const Charts = (() => {
       })
       .on("pointerleave", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("stroke", "var(--surface)").attr("stroke-width", 0.6); })
       .on("click", (evt, f) => { const r = byNum.get(f.id); if (r && onPick) onPick(r); });
-    el.appendChild(h("div", { class: "scale" }, h("span", { text: "1" }),
-      h("span", { class: "ramp", "aria-hidden": "true" }, ramp.map((c) => h("span", { style: { background: c } }))),
-      h("span", { text: `${fmt.int(max)} ${label} (log scale)` }),
-      h("span", {}, h("span", { class: "swatch", "aria-hidden": "true", style: { background: "repeating-linear-gradient(45deg, var(--well) 0 2px, var(--rule) 2px 3px)" } }), "none recorded")));
+    const ranges = bins.map((c, i) => {
+      const lo = i === 0 ? 1 : edges[i - 1], hi = i < edges.length ? edges[i] - 1 : max;
+      return [c, lo === hi ? fmt.int(lo) : `${fmt.int(lo)}–${fmt.int(hi)}`];
+    });
+    el.appendChild(h("div", { class: "scale binned", role: "list", "aria-label": `Colour key, ${label} per country` },
+      ...ranges.map(([c, t]) => h("span", { role: "listitem" }, h("span", { class: "swatch", "aria-hidden": "true", style: { background: c } }), t)),
+      h("span", { role: "listitem" }, h("span", { class: "swatch", "aria-hidden": "true", style: { background: "repeating-linear-gradient(45deg, var(--well) 0 2px, var(--rule) 2px 3px)" } }), "none recorded")));
   }
 
   return { panel, renderTable, timeBars, stackBars, hbars, heat, worldMap, css, textOn, contrast };

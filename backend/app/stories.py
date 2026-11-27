@@ -24,7 +24,7 @@ The method is deterministic and explainable, no model involved:
 Every story records how it was formed (each member's similarity when it joined), its outlets, source types,
 categories (taxonomy.py), actors, CVEs and countries, and a coverage score used to rank stories:
 
-  score = 10 log2(1 + outlets) + 4 log2(1 + documents) + 3 (source types - 1) + 2 max(category weight)
+  score = 10 log2(1 + min(outlets, OUTLET_CAP)) + 4 log2(1 + documents) + 3 (source types - 1) + 2 max(category weight)
           + ThreatCluster threat_score / 10
 """
 from __future__ import annotations
@@ -50,6 +50,16 @@ TYPE_ORDER = ["digest", "news", "research", "linkedin", "social"]
 WINDOW_DAYS = 4
 THRESHOLD = 0.36          # tuned on 579 real articles (Nov 2026): 0.33 starts merging different stories
 CVE_BONUS = 0.3
+# outlets counted in the score: a ThreatCluster digest lists every outlet it grouped (up to 1,400), against a few dozen
+# for a story from our own feeds, so uncapped the digests from before Sep 2026 outranked every story since
+OUTLET_CAP = 50
+# Organisation anchor: the same named organisation in two headlines within ENTITY_DAYS ("FIFA confirms cyberattack..."
+# and "FIFA says hackers accessed...") is one event even when the rest of the wording differs. Only names rarer than
+# ENTITY_DF of all documents count (Microsoft or Google are in too many headlines to tie two together), never an
+# actor's name, and the two must share a crime category.
+ENTITY_DF = 0.01
+ENTITY_DAYS = 3
+ENTITY_BONUS = 0.25
 ACTOR_BONUS = 0.05
 ANCHOR_DF = 0.004          # an anchor word appears in at most this share of documents (and never more than ...)
 ANCHOR_DF_MIN = 6          # ... though always allowed up to this many, so small corpora still cluster
@@ -109,6 +119,49 @@ def title_tokens(title: str) -> set[str]:
     return out
 
 
+# places and nationalities are names but not organisations: "Japan" or "Iranian" in two headlines doesn't make them
+# one event ("Tower Records ... Japan retailer" and "McDonald's Japan data breach" are two)
+def _place_words() -> set[str]:
+    import json as _json
+    from pathlib import Path as _Path
+    out = set("""american british chinese russian iranian korean japanese indian german french israeli ukrainian european
+              australian canadian brazilian italian spanish dutch swiss turkish mexican saudi emirati polish swedish
+              norwegian danish finnish belgian austrian irish scottish welsh english african asian latin western eastern
+              northern southern middle north south east west new united states kingdom republic""".split())
+    try:
+        for c in _json.loads((_Path(__file__).parent / "data" / "countries.json").read_text(encoding="utf-8")):
+            for n in [c.get("name") or ""] + list(c.get("alt") or []):
+                out |= title_tokens(n)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+PLACE_WORDS = _place_words()
+# names of platforms and techniques: they say where or how an attack happened, not whom it is about ("GitHub" in a
+# 1Password breach and in a malware campaign; "RCE" in three different exploits), so they never tie stories together
+NOT_SUBJECTS = set("""rce lpe xss csrf sqli sql ssrf ddos apt rat c2 cve api vpn mfa 2fa otp sms ai ai-assisted ai-powered
+    ai-driven ai-generated genai llm third-party zero-day 0-day it ot iot ics scada saas paas iaas pii phi hipaa gdpr
+    github gitlab gmail google microsoft windows linux macos android ios apple whatsapp telegram discord slack teams
+    outlook office chrome firefox edge npm pypi docker kubernetes aws azure gcp cloudflare facebook meta instagram
+    linkedin youtube tiktok openai chatgpt claude gemini copilot bitcoin btc ethereum eth usdt crypto web3 nft dark web
+    fbi cisa doj ncsc europol interpol""".split())
+
+
+def name_tokens(title: str) -> set[str]:
+    """Title tokens written as proper names: all capitals (FIFA), capitalised after the first word (Binance), or with
+    an inner capital (1Password, ShipMonk). Headline case (Every Word Capitalised) makes this loose, so it is only
+    used together with the rarity limit and the date and category checks in cluster()."""
+    out = set()
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9.&'’-]*", title or "")
+    headline_case = sum(1 for w in words if w[:1].isupper()) > 0.6 * max(1, len(words))
+    for i, w in enumerate(words):
+        named = (len(w) >= 3 and w.isupper()) or any(c.isupper() for c in w[1:]) or                 (i > 0 and w[:1].isupper() and not headline_case)
+        if named:
+            out |= title_tokens(w)
+    return out - PLACE_WORDS - NOT_SUBJECTS
+
+
 @dataclass
 class _Doc:
     id: int
@@ -123,6 +176,7 @@ class _Doc:
     cves: set
     countries: Counter
     outlet: str = ""         # outlet_key of a web document's outlet ("" for digests)
+    ents: set = field(default_factory=set)      # title tokens written as names (FIFA, Binance, 1Password)
 
 
 @dataclass
@@ -168,7 +222,8 @@ def load_docs(s: Session) -> list[_Doc]:
         a, c, k = ents.get(d.id, (Counter(), set(), Counter()))
         docs.append(_Doc(d.id, d.kind, d.published, d.title or "", d.body or "", f"{d.source_id}:{d.source_key}", d.meta or {},
                          title_tokens(d.title), a, c, k,
-                         outlet_key((d.meta or {}).get("outlet") or "") if d.kind != "incident-report" else ""))
+                         outlet_key((d.meta or {}).get("outlet") or "") if d.kind != "incident-report" else "",
+                         name_tokens(d.title)))
     # date order; on the same day digests first (they seed stories), then by id for determinism
     docs.sort(key=lambda d: (d.date, TYPE_ORDER.index(SOURCE_TYPE[d.kind]), d.id))
     return docs
@@ -181,6 +236,16 @@ def cluster(docs: list[_Doc], actor_words: set[str] = frozenset()) -> list[_Stor
     limit = max(ANCHOR_DF_MIN, n * ANCHOR_DF)
     anchors = {w for w, c in df.items() if c <= limit and w not in GENERIC and w not in actor_words and not w.isdigit()}
     common = {w for w, c in df.items() if c > max(50, n * 0.02)}         # too common to find candidates with
+    names = {w for w, c in df.items() if c <= max(ANCHOR_DF_MIN, n * ENTITY_DF) and w not in GENERIC
+             and w not in actor_words and not w.isdigit()}
+
+    def pair(d: _Doc, m: _Doc) -> float:
+        sim = _similar(d.toks, m.toks, idf, anchors)
+        shared = d.ents & m.ents & names
+        if shared and abs((date.fromisoformat(d.date) - date.fromisoformat(m.date)).days) <= ENTITY_DAYS                 and set(d.meta.get("categories") or ()) & set(m.meta.get("categories") or ()):
+            # the same rare organisation, the same crime, within days: one event, whatever the rest of the wording
+            sim = max(_similar(d.toks, m.toks, idf, anchors | shared) + ENTITY_BONUS, THRESHOLD)
+        return sim
     stories: list[_Story] = []
     by_word: dict[str, list[int]] = defaultdict(list)
     by_cve: dict[str, list[int]] = defaultdict(list)
@@ -202,7 +267,7 @@ def cluster(docs: list[_Doc], actor_words: set[str] = frozenset()) -> list[_Stor
             others = [m for m, _ in st.members[-12:] if not (d.outlet and m.outlet == d.outlet)]
             if not others:
                 continue
-            sim = max(_similar(d.toks, m.toks, idf, anchors) for m in others)
+            sim = max(pair(d, m) for m in others)
             mcves = set().union(*(m.cves for m, _ in st.members[-12:]))
             if d.cves & mcves:
                 sim = max(sim, _wjaccard(d.toks, st.members[0][0].toks, idf)) + CVE_BONUS
@@ -258,7 +323,7 @@ def summarize(st: _Story) -> dict:
         cves.update(sorted(d.cves))                 # (a set's order changes with Python's hash seed)
         countries.update(sorted(set(d.countries)))
     threat = max((d.meta.get("threat_score") or 0) for d in docs)
-    score = (10 * math.log2(1 + len(outlets)) + 4 * math.log2(1 + len(docs)) + 3 * (len(kinds) - 1)
+    score = (10 * math.log2(1 + min(len(outlets), OUTLET_CAP)) + 4 * math.log2(1 + len(docs)) + 3 * (len(kinds) - 1)
              + 2 * max((WEIGHT.get(c, 1) for c in cats), default=0) + threat / 10)
     sid = "story:" + hashlib.sha1(f"{st.founder.kind}|{st.founder.key}".encode()).hexdigest()[:12]
     summary = lead.body if lead.kind == "incident-report" else (lead.body or "")[:700]

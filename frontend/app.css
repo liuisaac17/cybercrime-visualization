@@ -58,6 +58,7 @@ button, input, select { font: inherit; color: inherit; }
 nav.pages { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; }
 nav.pages a { position: relative; display: block; padding: 9px 14px; border-radius: var(--r); color: var(--ink-2); text-decoration: none; font-weight: 520; }
 nav.pages a:hover { background: var(--well); color: var(--ink); }
+nav.pages .nav-badge { display: inline-block; min-width: 18px; margin-left: 8px; padding: 0 6px; border-radius: 9px; background: var(--ink); color: var(--surface); font-size: 11.5px; font-weight: 650; line-height: 18px; text-align: center; vertical-align: 1px; }
 nav.pages a[aria-current="page"] { background: var(--well); color: var(--ink); font-weight: 620; box-shadow: inset 3px 0 0 var(--ink); }
 nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding bar takes over */
 .nav-ind { position: absolute; top: 0; left: 0; background: var(--ink); pointer-events: none;
@@ -99,7 +100,11 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 .window .presets button:hover { background: var(--well); color: var(--ink); }
 .window .presets button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 .window .dates { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-.window .dates input { border: 1px solid var(--rule); background: var(--surface); padding: 3px 6px; border-radius: var(--r); font-variant-numeric: tabular-nums; }
+.window .dates input { border: 1px solid var(--rule); background: var(--surface); padding: 3px 6px; border-radius: var(--r); font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; }
+.window .dates { flex-wrap: wrap; min-width: 0; }
+.window.folded .timebar { display: none; }
+.window .timebar-toggle, .window .bulk-note { font-size: 13px; }
+.window .bulk-note { margin: 0; color: var(--ink-2); flex-basis: 100%; }
 .timebar { position: relative; margin-top: 6px; height: 64px; touch-action: none; }
 .timebar svg { display: block; width: 100%; height: 64px; overflow: visible; cursor: crosshair; }
 .timebar .bar { fill: var(--axis); }
@@ -111,6 +116,13 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 .timebar .tick line, .chart .domain { stroke: var(--axis); }
 .timebar .ev line { stroke: var(--ink); stroke-width: 1; }
 .timebar .ev circle { fill: var(--ink); }
+/* charts: periods with no data at all, and crawler hand-overs */
+.nodata rect { fill: var(--muted); fill-opacity: .10; stroke: var(--muted); stroke-opacity: .45; stroke-dasharray: 3 3; }
+.crawler-change line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+.crawler-change text { fill: var(--muted); font-size: 11px; font-style: italic; }
+/* News page: the years before news coverage starts */
+.timebar .nocover rect { fill: var(--muted); fill-opacity: .10; }
+.timebar .nocover text { fill: var(--muted); font-size: 12px; font-style: italic; }
 
 main { padding: 32px 24px 64px; max-width: 1480px; }
 .loading main { opacity: .55; transition: opacity .2s; }
@@ -218,6 +230,8 @@ tr.click:hover td { background: var(--well); }
 .scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .scale .ramp { display: flex; height: 8px; width: 160px; }
 .scale .ramp span { flex: 1; }
+.scale.binned { flex-wrap: wrap; gap: 4px 14px; }
+.scale.binned .swatch { margin-right: 5px; }
 
 /* timeline */
 .lanes .lane-label { font-size: 13px; font-weight: 560; fill: var(--ink-2); }
@@ -296,6 +310,7 @@ footer { padding: 0 24px 36px; color: var(--muted); font-size: 12.5px; max-width
   .panel { padding: 16px 16px 18px; }
   .grid { gap: 20px; }
   .window .dates { margin-left: 0; }
+  .window .dates input { width: 9.6em; }
   .hbar { grid-template-columns: minmax(80px, 38%) 1fr auto; }
   footer { padding: 0 12px 30px; }
 }

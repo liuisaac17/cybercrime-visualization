@@ -8,6 +8,9 @@ const App = (() => {
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
+  let renderFailed = false;  // the page could not load (server down?): reload it when the server answers
+  let serverDown = false;
+  let retryTimer = null;
 
   // ---------- DOM helpers (text goes in as text, never as HTML)
   function h(tag, attrs, ...kids) {
@@ -57,8 +60,11 @@ const App = (() => {
     },
     // A change is a percentage only when the earlier figure is big enough for one to mean something: 2 -> 8 is
     // "+300%", which reads as alarming and says little. Below MIN_BASE the earlier count is shown instead.
-    change(now, before) {
+    // comparable === false: the two periods came from different sources (or one has missing data), so a percentage
+    // would describe the sources more than the crime; the earlier count is shown instead.
+    change(now, before, comparable = true) {
       if (before == null) return null;
+      if (comparable === false) return { c: null, text: `was ${nf.format(before)}`, cls: "muted", incomparable: true };
       if (before === 0) return now ? { c: null, text: "new", cls: "muted" } : null;
       if (before < 20) return { c: null, text: `was ${nf.format(before)}`, cls: "muted" };
       const c = (now - before) / before;
@@ -187,7 +193,15 @@ const App = (() => {
     }
     return r.status === 204 ? null : r.json();
   }
-  const win = () => ({ start: state.start, end: state.end });
+  // Bulk dumps (one group, 40+ claims on one day) in or out of every count: the reader's choice, kept on this
+  // computer, sent with every API call that uses the window.
+  const BULK_KEY = "cdash.bulk";
+  const bulkExcluded = () => { try { return localStorage.getItem(BULK_KEY) === "exclude"; } catch (e) { return false; } };
+  const setBulkExcluded = (on) => {
+    try { if (on) localStorage.setItem(BULK_KEY, "exclude"); else localStorage.removeItem(BULK_KEY); } catch (e) { /* private mode */ }
+    lastKey = ""; render();
+  };
+  const win = () => ({ start: state.start, end: state.end, ...(bulkExcluded() ? { bulk: "exclude" } : {}) });
 
   // ---------- window presets, relative to the newest data
   function presets() {
@@ -208,6 +222,33 @@ const App = (() => {
     $("#d-start").value = state.start; $("#d-end").value = state.end;
     $("#d-start").min = $("#d-end").min = meta.first; $("#d-start").max = $("#d-end").max = meta.last;
     $("#window-span").textContent = `${fmt.date(state.start)} to ${fmt.date(state.end)}, ${fmt.plural(fmt.days(state.start, state.end), "day")}`;
+    // bulk dumps left out: say so on every page, with the way back
+    let bn = $("#bulk-note");
+    if (bulkExcluded()) {
+      if (!bn) { bn = h("p", { class: "bulk-note", id: "bulk-note", role: "status" }); $(".window-row").appendChild(bn); }
+      bn.replaceChildren("Claims from bulk dumps are left out. ",
+        h("button", { class: "linklike", type: "button", text: "Count them again", onclick: () => setBulkExcluded(false) }));
+    } else if (bn) bn.remove();
+    // the time bar itself: shown where the window's shape matters, folded away on Graph and Sources (the presets and
+    // dates stay); the reader's choice per page wins
+    const sec = $("section.window");
+    let pref = null;
+    try { pref = localStorage.getItem(`cdash.timebar.${state.page}`); } catch (e) { /* private mode */ }
+    const folded = pref ? pref === "hide" : ["graph", "sources"].includes(state.page);
+    sec.classList.toggle("folded", folded);
+    let tg = $("#timebar-toggle");
+    if (!tg) {
+      tg = h("button", { class: "linklike timebar-toggle", id: "timebar-toggle", type: "button", "aria-controls": "timebar",
+        onclick: () => {
+          const now = !sec.classList.contains("folded");
+          try { localStorage.setItem(`cdash.timebar.${state.page}`, now ? "hide" : "show"); } catch (e) { /* private mode */ }
+          drawWindowControls();
+          if (!now) Timebar.redraw();
+        } });
+      $(".window-row").appendChild(tg);
+    }
+    tg.textContent = folded ? "Show the time bar" : "Hide the time bar";
+    tg.setAttribute("aria-expanded", String(!folded));
   }
 
   // ---------- menu marker: one bar that slides to the active page
@@ -256,6 +297,7 @@ const App = (() => {
     placeNavIndicator(!!navInd);
     document.title = `${PAGE_TITLE[state.page] || "Overview"} · Cybercrime Visualization`;
     drawWindowControls();
+    Timebar.setMode(state.page === "news" ? "news" : "claims");   // News draws news volume, the rest draw claims
     Timebar.update(state.start, state.end);
     const key = JSON.stringify([state.page, state.rest, state.params]);
     if (key === lastKey) return;
@@ -268,16 +310,23 @@ const App = (() => {
     announce(`Loading ${PAGE_TITLE[state.page] || "overview"}…`);
     document.body.classList.add("loading");
     const view = JSON.stringify([state.page, state.rest]);
+    // another page (not just another window or filter): start at its top, not at the old page's scroll position
+    if (view !== lastView && lastView) window.scrollTo({ top: 0, behavior: "auto" });
     try {
       await page.render(main, state, ctrl.signal);
+      renderFailed = false;
       markScrollables(main);
       if (view !== lastView) { lastView = view; playEnter(main); }
       announce(`${PAGE_TITLE[state.page] || "Overview"} loaded, ${$("#window-span").textContent}.`);
     } catch (e) {
       if (e.name !== "AbortError") {
-        main.replaceChildren(h("h1", { class: "lede", text: "This view could not load." }),
-          h("p", { class: "sub", text: `${e.message}. Check that the server is running (start.bat), then reload.` }));
-        announce("This view could not load.");
+        const missing = /^404\b/.test(e.message || "");
+        renderFailed = !missing;                  // pollMeta re-renders when the server answers again
+        main.replaceChildren(h("h1", { class: "lede", text: missing ? "Nothing here." : "This view could not load." }),
+          h("p", { class: "sub", text: missing
+            ? "This item isn't in the data (it may have been merged with another, or the link is old). Search for it above, or go back."
+            : `${e.message}. Check that the server is running (start.bat); this page loads by itself once it answers.` }));
+        announce(missing ? "Nothing here." : "This view could not load.");
         console.error(e);
       }
     } finally {
@@ -404,7 +453,15 @@ const App = (() => {
     const m = await fetchMeta();
     if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; $("#fresh .dot").className = "dot off"; } return; }
     if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying…"; return; }
-    if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; } return; }
+    if (!m) {
+      serverDown = true;
+      if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; }
+      clearTimeout(retryTimer); retryTimer = setTimeout(pollMeta, 5000);   // look again soon, not in a minute
+      return;
+    }
+    // back after an outage, or a page that failed to load: load it again without waiting for a manual reload
+    if (serverDown || renderFailed) { serverDown = false; renderFailed = false; lastKey = ""; render(); }
+    checkWatchlist();
     if (m.data_version !== meta.data_version) {
       pending = m;
       const more = m.claims - meta.claims;
@@ -413,6 +470,48 @@ const App = (() => {
     }
     paintFresh(pending || m);
   }
+  // ---------- watchlist alerts: new matches since the reader last looked (counts kept on this computer)
+  const SEEN_KEY = "cdash.watch.seen";
+  const readSeen = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch (e) { return {}; } };
+  const writeSeen = (v) => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+  let watchNew = 0;
+  async function checkWatchlist() {
+    let terms;
+    try { terms = (await api("/watchlist")).terms || []; } catch (e) { return; }
+    const seen = readSeen();
+    const fresh = [];
+    for (const t of terms) {
+      const k = `${t.kind}:${t.term}`, now = (t.claims_all || 0) + (t.news_all || 0);
+      if (!(k in seen)) { seen[k] = now; continue; }                  // a new term starts from what it has today
+      if (now > seen[k]) fresh.push({ term: t.term, more: now - seen[k] });
+    }
+    writeSeen(seen);
+    const total = fresh.reduce((a, f) => a + f.more, 0);
+    const link = document.querySelector('nav.pages a[data-page="watchlist"]');
+    if (link) {
+      let b = link.querySelector(".nav-badge");
+      if (total && state.page !== "watchlist") {
+        if (!b) { b = h("span", { class: "nav-badge" }); link.appendChild(b); }
+        b.textContent = fmt.int(total);
+        b.setAttribute("aria-label", `${fmt.plural(total, "new match", "new matches")}`);
+      } else if (b) b.remove();
+    }
+    if (total > watchNew && state.page !== "watchlist" && "Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification("Cybercrime dashboard: watchlist", { body: fresh.map((f) => `${f.term}: ${fmt.plural(f.more, "new match", "new matches")}`).join("\n"), tag: "watchlist" });
+      } catch (e) { /* some browsers only notify from a service worker */ }
+    }
+    watchNew = total;
+  }
+  // the Watchlist page calls this when shown: what is on screen now counts as seen
+  async function markWatchSeen() {
+    let terms;
+    try { terms = (await api("/watchlist")).terms || []; } catch (e) { return; }
+    writeSeen(Object.fromEntries(terms.map((t) => [`${t.kind}:${t.term}`, (t.claims_all || 0) + (t.news_all || 0)])));
+    watchNew = 0;
+    document.querySelector('nav.pages a[data-page="watchlist"] .nav-badge')?.remove();
+  }
+
   function wireNotice() {
     if (!$("#notice-apply")) return;           // an older index.html without the notice bar
     $("#notice-apply").addEventListener("click", async () => {
@@ -474,9 +573,11 @@ const App = (() => {
     document.fonts?.ready.then(() => placeNavIndicator(false));   // tab widths change once the web font loads
     $("#main").addEventListener("animationend", (e) => { if (e.target.id === "main") e.target.classList.remove("enter"); });
     setInterval(pollMeta, 60e3);
+    checkWatchlist();
     render();
   }
 
   return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources,
+    bulkExcluded, setBulkExcluded, markWatchSeen,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

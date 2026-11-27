@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 from bisect import bisect_left, bisect_right
+from contextvars import ContextVar
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -66,6 +67,29 @@ class Snapshot:
     actors: dict[str, dict] = field(default_factory=dict)
     first: str | None = None
     last: str | None = None
+    days: list[str] = field(default_factory=list)            # days on which any crawler recorded a post, sorted
+    runs: dict[str, list[tuple]] = field(default_factory=dict)   # crawler -> [(from, to)] periods it was running
+    bulk: set = field(default_factory=set)                   # claim ids posted in a bulk dump (see BULK_*)
+    full: "Snapshot | None" = None                            # set on the without-bulk view: the whole snapshot
+
+
+# Set per request from ?bulk=exclude (api.py middleware): every aggregate then leaves out claims that arrived in bulk.
+EXCLUDE_BULK: ContextVar[bool] = ContextVar("exclude_bulk", default=False)
+_VIEW_LOCK = threading.Lock()
+_VIEW: dict = {}
+
+
+def without_bulk(snap: Snapshot) -> Snapshot:
+    """The snapshot minus bulk claims, built once per data version. `full` keeps the original for the counts of
+    what was left out."""
+    with _VIEW_LOCK:
+        if _VIEW.get("of") is not snap:
+            keep = [c for c in snap.claims if c[1] not in snap.bulk]
+            _VIEW.update(of=snap, view=Snapshot(version=snap.version, dates=[c[0] for c in keep], claims=keep,
+                                                sources=snap.sources, posts=snap.posts, actors=snap.actors,
+                                                first=snap.first, last=snap.last, days=snap.days, runs=snap.runs,
+                                                bulk=set(), full=snap))
+        return _VIEW["view"]
 
 
 # Pipeline stages that only touch news text: they don't change claims, so they don't rebuild the claims snapshot.
@@ -85,7 +109,8 @@ class Data:
                 s.scalar(select(func.count(Victim.id))) or 0, s.scalar(select(func.max(Victim.id))) or 0)
 
     def get(self, s: Session) -> Snapshot:
-        return self._cache.get(s)
+        snap = self._cache.get(s)
+        return without_bulk(snap) if EXCLUDE_BULK.get() else snap
 
     def warm(self, s: Session) -> None:
         self._cache.warm(s)
@@ -124,7 +149,76 @@ class Data:
                          "review": a.review} for a in s.scalars(select(Actor))}
         return Snapshot(version=v, dates=[c[0] for c in claims], claims=claims,
                         sources=[src_names[i] for i in leak_ids], posts=posts, actors=actors,
-                        first=claims[0][0] if claims else None, last=claims[-1][0] if claims else None)
+                        first=claims[0][0] if claims else None, last=claims[-1][0] if claims else None,
+                        days=sorted({d for d, _ in posts if d}), runs=crawler_runs(posts), bulk=bulk_claims(claims))
+
+
+# ------------------------------------------------------------------ coverage: which crawler ran when
+RUN_GAP_DAYS = 21          # a crawler silent this long has stopped (its run ends); shorter silences are outages
+
+
+def crawler_runs(posts: list[tuple]) -> dict[str, list[tuple]]:
+    """crawler -> [(first day, last day)] of each period it was running. The crawlers took over from each other
+    (RansomWatch to mid-2025, ThreatCluster 2024 to Sep 2026, RansomLook since), so a change between two periods can
+    be a change of crawler rather than of criminal activity."""
+    by: dict[str, list[str]] = defaultdict(list)
+    for d, n in posts:
+        if d and (not by[n] or by[n][-1] != d):
+            by[n].append(d)
+    out = {}
+    for n, ds in by.items():
+        runs, a, prev = [], ds[0], ds[0]
+        for d in ds[1:]:
+            if (date.fromisoformat(d) - date.fromisoformat(prev)).days > RUN_GAP_DAYS:
+                runs.append((a, prev))
+                a = d
+            prev = d
+        runs.append((a, prev))
+        out[n] = runs
+    return out
+
+
+def data_days(snap: Snapshot, start: str, end: str) -> int:
+    """Days in [start, end] on which any crawler recorded anything."""
+    return bisect_right(snap.days, end) - bisect_left(snap.days, start)
+
+
+def main_crawlers(snap: Snapshot, start: str, end: str) -> list[str]:
+    """Crawlers behind at least a tenth of the posts in the window."""
+    lo, hi = bisect_left(snap.posts, (start, "")), bisect_right(snap.posts, (end, "￿"))
+    c = Counter(n for _, n in snap.posts[lo:hi])
+    tot = sum(c.values())
+    return sorted(n for n, k in c.items() if tot and k >= 0.1 * tot)
+
+
+def comparable(snap: Snapshot, cur: tuple[str, str], prev: tuple[str, str]) -> tuple[bool, str | None]:
+    """Whether a change between two windows can be read as a trend: the same crawlers behind both, and data on at
+    least 90% of the days of each. Otherwise the difference may be a change of crawler or an outage, and the reason
+    is returned for the page to show instead of a percentage."""
+    a, b = main_crawlers(snap, *cur), main_crawlers(snap, *prev)
+    if a != b:
+        return False, (f"different crawlers: {', '.join(b) or 'none'} then, {', '.join(a) or 'none'} now")
+    for (s, e), label in ((cur, "this window"), (prev, "the window before")):
+        n = (date.fromisoformat(e) - date.fromisoformat(s)).days + 1
+        missing = n - data_days(snap, s, e)
+        if missing > 0.1 * n:
+            return False, f"the crawlers recorded nothing on {missing} of the {n} days of {label}"
+    return True, None
+
+
+# ------------------------------------------------------------------ bulk dumps
+BULK_MIN = 40              # claims by one group first seen on one day
+
+
+def bulk_claims(claims: list[tuple]) -> set:
+    """Claim ids that arrived in bulk: one group, at least BULK_MIN claims first seen on the same day (a busy group
+    posts a few a day). Some are real campaigns posted in one go (Clop's mass-exploitation victims), some are
+    re-posted old breaches or padding, some are a crawler catching up after an outage; either way they bend counts
+    and trends, so the page says how many there are and lets the reader leave them out."""
+    per_day: dict[tuple, list] = defaultdict(list)
+    for r in claims:
+        per_day[(r[2], r[0])].append(r[1])
+    return {i for ids in per_day.values() if len(ids) >= BULK_MIN for i in ids}
 
 
 DATA = Data()
@@ -163,13 +257,22 @@ def overview(snap: Snapshot, start, end) -> dict:
     for r in rows:
         for n in srcs(snap, r[7]):
             by_src[n] += 1
-    return {"start": start or snap.first, "end": end or snap.last, "claims": len(rows),
+    s0, e0 = start or snap.first, end or snap.last
+    ok, why = comparable(snap, (s0, e0), p) if prev is not None and p and s0 and e0 else (False, None)
+    full = snap.full or snap
+    bulk_in = sum(1 for r in window(full, start, end) if r[1] in full.bulk)
+    n_days = (date.fromisoformat(e0) - date.fromisoformat(s0)).days + 1 if s0 and e0 else 0
+    return {"start": s0, "end": e0, "claims": len(rows),
+            "bulk": {"claims": bulk_in, "excluded": snap.full is not None, "min_per_day": BULK_MIN},
+            "no_data_days": n_days - data_days(snap, s0, e0) if n_days else 0,
+            "crawlers": main_crawlers(snap, s0, e0) if s0 and e0 else [],
             "posts": sum(r[8] for r in rows), "actors": len(by_actor),
             "countries": len({r[3] for r in rows if r[3]}), "with_country": sum(1 for r in rows if r[3]),
             "with_sector": sum(1 for r in rows if r[4]), "seen_by_2plus_sources": multi,
             "by_source": dict(by_src), "top_actor": {"id": top[0][0], "name": snap.actors.get(top[0][0], {}).get("name", top[0][0]),
                                                       "claims": top[0][1]} if top else None,
-            "prior": {"start": p[0], "end": p[1], "claims": len(prev)} if prev is not None and p else None,
+            "prior": {"start": p[0], "end": p[1], "claims": len(prev), "comparable": ok, "why_not": why,
+                      "crawlers": main_crawlers(snap, *p)} if prev is not None and p else None,
             "data_first": snap.first, "data_last": snap.last}
 
 
@@ -217,16 +320,22 @@ def series(snap: Snapshot, start, end, actor=None, g=None) -> dict:
         lo, hi = bisect_left(snap.posts, (s0, "")), bisect_right(snap.posts, (e0, "￿"))
         for d, n in snap.posts[lo:hi]:
             per_src[n][bucket(d, g)] += 1
-    return {"granularity": g, "buckets": [{"t": k, "claims": total.get(k, 0),
+    # a period in which no crawler recorded anything is missing data, not a quiet spell (leak sites post every day)
+    have = Counter(bucket(d, g) for d in snap.days[bisect_left(snap.days, s0):bisect_right(snap.days, e0)])
+    return {"granularity": g, "buckets": [{"t": k, "claims": total.get(k, 0), "no_data": not have.get(k),
                                            **({"by_source": {n: c.get(k, 0) for n, c in per_src.items()}} if not actor else {})}
                                           for k in keys],
-            "events": [e for e in EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)]}
+            "events": [e for e in EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)],
+            "runs": [{"crawler": n, "from": max(a, s0), "to": min(b, e0), "starts": a > s0, "stops": b < e0}
+                     for n, rs in sorted(snap.runs.items()) for a, b in rs if a <= e0 and b >= s0]}
 
 
 def top_actors(snap: Snapshot, start, end, limit=15) -> list[dict]:
     rows = window(snap, start, end)
     p = prior(start, end, snap)
     prev = Counter(r[2] for r in window(snap, *p)) if p else Counter()
+    s0, e0 = start or snap.first, end or snap.last
+    ok = comparable(snap, (s0, e0), p)[0] if p and s0 and e0 else False
     c = Counter(r[2] for r in rows)
     first, last = {}, {}
     for r in rows:
@@ -237,7 +346,8 @@ def top_actors(snap: Snapshot, start, end, limit=15) -> list[dict]:
     for aid, n in c.most_common(limit):
         a = snap.actors.get(aid, {"name": aid, "kind": "ransomware", "family": None})
         out.append({"id": aid, "name": a["name"], "kind": a["kind"], "family": a.get("family"), "claims": n,
-                    "share": round(n / tot, 4), "first": first[aid], "last": last[aid], "prior": prev.get(aid, 0)})
+                    "share": round(n / tot, 4), "first": first[aid], "last": last[aid], "prior": prev.get(aid, 0),
+                    "comparable": ok})
     return out
 
 

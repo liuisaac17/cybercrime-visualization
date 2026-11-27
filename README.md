@@ -19,12 +19,17 @@ Everything runs on your computer: code, raw data, database and dashboard. No acc
 
 1. Install **Python 3.10+** from https://www.python.org/downloads/ (tick **Add python.exe to PATH**).
 2. Extract the zip (right-click, *Extract All*). Don't run it from inside the zip.
-3. Double-click **`start.bat`**. The first run installs packages (1 to 2 minutes); later runs start in seconds.
-4. The browser opens **http://localhost:8000**. API docs: http://localhost:8000/docs. TAXII: http://localhost:8000/taxii2/
+3. Double-click **`start.bat`**. The first run installs packages (1 to 2 minutes); later runs start in about 3 seconds.
+4. The browser opens **http://localhost:8000** as soon as the dashboard answers. API docs: http://localhost:8000/docs. TAXII: http://localhost:8000/taxii2/
 
-Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh`.
+start.bat also keeps the data fresh in the background: new leak-site posts every 10 minutes, news, blog and social feeds every 30 minutes, and the whole pipeline once a day (log: `backend
+efresh.log`). The refresh stops when the dashboard stops. `start.bat -NoRefresh` serves the data as it is. Double-clicking start.bat while the dashboard is already running just opens it.
 
-To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes, news/blog/social/LinkedIn feeds every 30 minutes, and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
+Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh` (`NO_REFRESH=1 ./start.sh` without the refresh).
+
+**Always on:** double-click **`autostart.bat`** once, and the dashboard and its refresh start hidden every time you sign in to Windows; the dashboard is then always at http://localhost:8000. `autostart.bat off` turns it off.
+
+**Updating:** keep one folder, the git clone, and update it with `git pull` (then `git lfs pull` for the database). A new folder for every version reinstalls the packages each time, which is the slow part of a first start. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
 **Downloaded as a ZIP from GitHub?** The database `db/cti.sqlite` is stored with Git LFS, and GitHub's *Download ZIP* (like a clone without Git LFS) contains only a 134-byte pointer file with that name. start.bat notices and builds the database from the datasets in `data/raw/` instead: a one-time wait of a few minutes (90 seconds on a fast machine), then it starts as usual. The built database has everything except the leak-site posts that were pulled live from RansomLook, which refresh.bat fetches again. To get the bundled file instead: install [Git LFS](https://git-lfs.com) and clone (`git lfs install`, then `git clone ...`), or, as the repository owner, turn on *Settings > General > Archives > Include Git LFS objects in archives* so the ZIP contains it. (Symptom without this: the dashboard says the server is not answering, and the server window shows `sqlite3.DatabaseError: file is not a database`.)
 
@@ -36,7 +41,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 
 | Page | What it answers |
 |---|---|
-| **Watchlist** | Names, domains and keywords you care about (your organisation, suppliers, a product like MOVEit), searched in every leak-site claim and news document for the window. Names match whole words, domains include subdomains. The Overview says when a watched term appears. A match is a lead to check, not a confirmed breach. |
+| **Watchlist** | Names, domains and keywords you care about (your organisation, suppliers, a product like MOVEit), searched in every leak-site claim and news document for the window. Names match whole words, domains include subdomains. The Overview says when a watched term appears, and new matches brought in by the background refresh show as a count next to Watchlist in the menu (and as a browser notification, if you allow it on the Watchlist page). A match is a lead to check, not a confirmed breach. |
 | **News & clusters** | What is being reported about cybercrime: every article, research post, Mastodon/Reddit post, LinkedIn article and ThreatCluster digest about one event grouped into a **story**, ranked by how many outlets covered it. Coverage over time by source type, categories (ransomware, breaches, fraud, phishing, malware, arrests, crypto theft, DDoS...), the groups named most, outlets, and the latest items. Filter by source type, category, group or words. Open a story to see every document in it, why each joined, and what was extracted. |
 | **Overview** | How many claims, by whom, where, which sectors, compared with the previous period of the same length. Click a bar to zoom the window, a country or sector to list its claims, a group for its profile. |
 | **Timeline** | Everything dated on one axis: claims, news stories (each story once, on the day it was first reported), malware IoC reports, CVEs added to CISA KEV (ransomware use), and payments into attributed wallets. Pick a group to see only what touches it. |
@@ -48,11 +53,12 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 
 | Path | What it is |
 |---|---|
-| `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port) |
+| `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port), with the live refresh in the background |
 | `update.bat` / `update.ps1` / `update.sh` | One-off refresh of all sources and rebuild of layers 2 and 3 (`python -m app.pipeline update`) |
 | `check-feeds.bat` / `check-feeds.ps1` / `check-feeds.sh` | Checks every news feed URL and says which work (`python -m app.news check`) |
 | `check-links.bat` / `check-links.ps1` / `check-links.sh` | Opens every link the dashboard shows (14,000+: stories, articles, reports, references) and records which pages still exist; dead ones are then shown as text marked "original page not found". Writes `db\link-report.csv` (`python -m app.linkcheck`) |
 | `refresh.bat` / `refresh.ps1` / `refresh.sh` | Keeps the database updating in the background while the dashboard runs (`python -m app.scheduler`) |
+| `autostart.bat` / `scripts/install-dashboard-task.ps1` | Starts the dashboard and its refresh hidden at every Windows sign-in (`autostart.bat off` to undo) |
 | `scripts/install-refresh-task.ps1` | Registers `refresh.ps1` as a Windows Task Scheduler job that starts at logon (`-Remove` to undo) |
 | `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; one light theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
 | `backend/app/data/news_feeds.json` | The web feeds the news layer reads (edit to add or drop one) |
@@ -149,7 +155,7 @@ minute); the sidebar says "preparing news clusters" meanwhile.
 
 ## Keeping the data fresh
 
-`refresh.bat` keeps the database updating while the dashboard is running; the header shows "updated N min ago" and a notice appears on the page when new data has arrived (nothing re-renders behind your back).
+start.bat runs the refresh below for you (`refresh.bat` runs it on its own, with options). Only one refresh runs per database: a second one sees the first and exits, so start.bat, refresh.bat and the sign-in task never pull the same posts twice. It keeps the database updating while the dashboard is running; the header shows "updated N min ago" and a notice appears on the page when new data has arrived (nothing re-renders behind your back).
 
 ```
 refresh.bat                                  posts every 10 min, news feeds every 30 min, full pipeline every 24 h
@@ -170,7 +176,7 @@ Three tiers, because the full rebuild takes minutes and new posts and articles a
 | news | Every feed in `news_feeds.json`, conditional GETs (an unchanged feed costs a 304), only items about cybercrime, then re-clustering | every 30 min by default | Documents are append-only; the two story tables are replaced in one transaction |
 | full | `update.bat`'s whole pipeline: datasets, wallets, ledger, ThreatFox, extraction, resolution, STIX, graph | hourly to daily | Runs on a copy of the database; the copy replaces the live file in one SQLite online-backup transaction only if every stage succeeded. A failed run changes nothing |
 
-Status goes to `db/refresh-status.json` and `/api/meta`. To run it without a console window on Windows:
+Status goes to `db/refresh-status.json` and `/api/meta`. To run the dashboard and the refresh without a console window whenever you sign in to Windows, use `autostart.bat` (above). For the refresh alone, with your own intervals:
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\install-refresh-task.ps1 -PostsEvery 5m -FullEvery 12h
@@ -221,7 +227,7 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 
 - Leak sites list organisations that didn't pay or weren't settled, and groups lie or repost. Every count is a floor and every listing is a **claim**, not a confirmed breach.
 - Dates are when a crawler first saw a post. RansomWatch's 2021-09-09 backfill inflates that month; start trends in Oct 2021.
-- RansomWatch stopped in June 2025; ThreatCluster starts in 2024. Between them, capture–recapture estimates the two crawlers together saw about 83% of claims in their overlap (Jan 2024 to Jun 2025). Country and sector exist only in ThreatCluster.
+- RansomWatch stopped in June 2025; ThreatCluster runs from 2024 to 5 Sep 2026; RansomLook is pulled live, and its history back to 2020 is loaded too (`python -m app.ingest ransomlook --since 2020-01-01 --until existing`, about 80 requests two seconds apart, then a full refresh to merge it). With RansomLook across all years, a claim can be checked against a second crawler: in the bundled data about half the claims of 2025–26 and 61% of 2024's are seen by two crawlers (a quarter of 2022's), against 15 of 10,414 before the backfill. That is what the capture–recapture estimates and the "seen by two crawlers" count rest on. Country and sector exist only in ThreatCluster. A second live crawler: put `RANSOMWARELIVE_API_KEY=...` (free key from my.ransomware.live) in a file named `.env` in the dashboard folder (see `.env.example`).
 - Crypto: only Bitcoin payments can be traced from public data. Monero is opaque, attribution of a wallet to a group comes from crowd-sourced or vendor reports, and a payment into a wallet isn't proof that a victim paid.
 - News categories and story clusters are rule-based (`taxonomy.py`, `stories.py`): a story can be split in two when outlets word it very differently, and categories follow the words used. ThreatCluster's summaries are model-generated. Coverage (outlets, documents) measures attention, not severity.
 - Text extraction is pattern-based. Compared with ThreatCluster's own tags it agrees on most actor names it finds, but misses many tags taken from full articles it doesn't see (the extraction panel shows the numbers).
@@ -234,6 +240,9 @@ The dashboard has one light theme and follows WCAG 2.2 Level AA: every colour pa
 
 - **Links come from the data, and are checked.** Each ThreatCluster story links to the address the dataset gives for it (`threatcluster.io/cluster/<id>`); databases from before 27 Nov 2026 used an invented `/threats/<id>` path that leads to "Not Found" and are corrected on the next start. `check-links.bat` opens every link and marks the dead ones in the dashboard instead of linking to nowhere.
 - **Numbers say what they can support.** A change is shown as a percentage only when the earlier figure is 20 or more; below that the dashboard shows the earlier count ("was 5"), because "+300%" from 2 to 8 says little.
+- **A change of source is not a trend.** The leak-site crawlers took over from each other (RansomWatch to mid-2025, ThreatCluster 2024 to Sep 2026, RansomLook since, at different volumes), and the news sources too (ThreatCluster digests end on 5 Sep 2026; the web feeds began later). A change against the previous period is given as a percentage only when the same sources cover both periods and data exists on at least 90% of the days; otherwise the page shows the earlier count and says why ("different crawlers: ... then, ... now"). Charts draw periods in which no crawler recorded anything as *no data*, not as zero, and mark where a crawler starts or stops.
+- **Bulk dumps are flagged.** When one group has 40 or more claims first seen on one day (a campaign posted at once, re-posted old breaches, or a crawler catching up), the Overview says how many such claims the window holds, and **Leave them out** removes them from every count and chart until **Count them again** (the choice is kept on this computer).
+- **Story ranking is fair to recent news.** A ThreatCluster digest lists every outlet it grouped (up to 1,400), so outlets count up to 50 in a story's score, and the Timeline shows the most covered stories of each period rather than of the whole window.
 - **Text from the web can't run code.** Only `http`/`https` links are accepted from feeds and shown on the page (a `javascript:` link in a feed is dropped), page text is always inserted as text, and a strict Content-Security-Policy forbids scripts, styles and connections from anywhere but the dashboard itself. Other headers: `nosniff`, `Referrer-Policy: no-referrer` (opening an article doesn't tell the site about the dashboard), no framing.
 - **Other web pages can't change your data.** The watchlist accepts changes only as JSON from the dashboard's own origin, so a page elsewhere can't add or remove terms through the local server.
 

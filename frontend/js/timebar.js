@@ -5,8 +5,16 @@
 // fields above do the same without any dragging (WCAG 2.5.7).
 const Timebar = (() => {
   let el, data = [], events = [], x, svg, sel = [null, null], first, last;
+  // "claims": leak-site claims per week (every page but News). "news": news documents per week, with the years
+  // before news coverage starts shaded, so a window there visibly has nothing to show.
+  let mode = "claims", news = null;
   const H = 72, M = { t: 10, b: 20 };
   const DAY = 864e5;
+  const LABEL = {
+    claims: "Claims per week across all data, with the current window highlighted.",
+    news: "News articles, posts and digests per week, with the current window highlighted. News coverage starts later than the leak-site claims; the earlier years are shaded.",
+  };
+  const KEYS = " Drag to choose a window, or use the keyboard: Left and Right arrows move it a week, Shift with an arrow changes its end, Home and End jump to the start or end of the data.";
 
   async function init(container, meta) {
     el = container;
@@ -14,7 +22,26 @@ const Timebar = (() => {
     const r = await fetch(`/api/series?start=${first}&end=${last}&granularity=week`).then((r) => r.json());
     data = r.buckets.map((b) => ({ t: new Date(b.t + "T00:00:00Z"), v: b.claims }));
     events = r.events;
+    news = null;                                  // the data changed: fetch the news volume again when needed
     if (!el.dataset.wired) { wireKeys(); el.dataset.wired = "1"; }
+    if (mode === "news") await loadNews();
+    draw();
+  }
+
+  async function loadNews() {
+    try {
+      const r = await fetch("/api/news/volume").then((r) => r.json());
+      news = { first: r.first, last: r.last, bars: r.buckets.map((b) => ({ t: new Date(b.t + "T00:00:00Z"), v: b.documents })) };
+    } catch (e) {
+      news = { first: null, last: null, bars: [] };   // no news layer: the bar stays empty rather than wrong
+    }
+  }
+
+  async function setMode(m) {
+    if (m === mode) return;
+    mode = m;
+    if (el) el.setAttribute("aria-label", LABEL[mode] + KEYS);
+    if (mode === "news" && !news) await loadNews();
     draw();
   }
 
@@ -25,9 +52,26 @@ const Timebar = (() => {
     svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("aria-hidden", "true");
     const t0 = new Date(first + "T00:00:00Z"), t1 = new Date(Date.parse(last) + DAY);
     x = d3.scaleUtc([t0, t1], [0, W]);
-    const y = d3.scaleLinear([0, d3.max(data, (d) => d.v) || 1], [H - M.b, M.t]);
-    const bw = Math.max(1, (W / data.length) - 0.6);
-    svg.append("g").selectAll("rect").data(data).join("rect").attr("class", "bar")
+    const bars = mode === "news" && news ? news.bars.filter((d) => d.t >= t0 && d.t < t1) : data;
+    const y = d3.scaleLinear([0, d3.max(bars, (d) => d.v) || 1], [H - M.b, M.t]);
+    const bw = Math.max(1, (W / Math.max(1, (t1 - t0) / (7 * DAY))) - 0.6);
+    if (mode === "news" && news) {
+      // the years with leak-site claims but no news yet
+      const nf = news.first ? new Date(news.first + "T00:00:00Z") : t1;
+      if (nf > t0) {
+        const xe = x(nf > t1 ? t1 : nf);
+        const g = svg.append("g").attr("class", "nocover");
+        g.append("rect").attr("x", 0).attr("y", M.t - 2).attr("width", xe).attr("height", H - M.b - M.t + 2);
+        // at the left edge: the right end of the shaded years is where the window and event markers usually are;
+        // dropped when it would run into a marker or past the shading (narrow screens), the shading says it anyway
+        const tx = g.append("text").attr("x", 8).attr("y", (H - M.b + M.t) / 2 + 4)
+          .text(news.first ? `No news coverage before ${App.fmt.date(news.first)}` : "No news coverage yet");
+        const right = 8 + tx.node().getComputedTextLength();
+        const firstEv = Math.min(...events.map((e) => x(new Date(e.date + "T00:00:00Z"))).filter((v) => v > 8), Infinity);
+        if (right > xe - 6 || right > firstEv - 6) tx.remove();
+      }
+    }
+    svg.append("g").selectAll("rect").data(bars).join("rect").attr("class", "bar")
       .attr("x", (d) => x(d.t)).attr("width", bw).attr("y", (d) => y(d.v)).attr("height", (d) => y(0) - y(d.v));
     const ax = svg.append("g").attr("class", "tick").attr("transform", `translate(0,${H - M.b + 2})`);
     for (const t of x.ticks(d3.utcYear.every(1))) {
@@ -127,5 +171,6 @@ const Timebar = (() => {
     });
   }
 
-  return { init, redraw: draw, update(s, e) { sel = [s, e]; paint(); } };
+  return { init, setMode, redraw: draw, update(s, e) { sel = [s, e]; paint(); },
+    get newsRange() { return news && news.first ? [news.first, news.last] : null; } };
 })();

@@ -141,7 +141,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="src", required=True)
     a = sub.add_parser("ransomwatch"); a.add_argument("--posts", type=Path, required=True); a.add_argument("--groups", type=Path)
-    b = sub.add_parser("ransomlook"); b.add_argument("--since", required=True, help="YYYY-MM-DD or 'auto'")
+    b = sub.add_parser("ransomlook", help="pull RansomLook posts; with --since 2020-01-01 --until before-its-data it backfills history")
+    b.add_argument("--since", required=True, help="YYYY-MM-DD or 'auto'")
+    b.add_argument("--until", help="YYYY-MM-DD (default today); 'existing' = the day before RansomLook's oldest stored post")
+    b.add_argument("--delay", type=float, default=2.0, help="seconds between monthly requests (default 2)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     engine = create_engine(settings.database_url)
@@ -151,8 +154,15 @@ def main() -> None:
             adapter = RansomWatchArchive(args.posts, args.groups)
         else:
             since = resume_date(s, "ransomlook") if args.since == "auto" else date.fromisoformat(args.since)
-            log.info("pulling RansomLook posts from %s to today", since)
-            adapter = RansomLookAPI(since=since)
+            until = None
+            if args.until == "existing":
+                oldest = s.scalar(select(func.min(Victim.discovered)).join(Sighting, Sighting.victim_id == Victim.id)
+                                  .join(Source, Source.id == Sighting.source_id).where(Source.name == "ransomlook"))
+                until = (_utc(oldest) - timedelta(days=1)).date() if oldest else None
+            elif args.until:
+                until = date.fromisoformat(args.until)
+            log.info("pulling RansomLook posts from %s to %s", since, until or "today")
+            adapter = RansomLookAPI(since=since, until=until, delay=args.delay)
         run = ingest(s, adapter)
         log.info("run %s %s fetched=%s inserted=%s dup=%s rejected=%s",
                  run.id, run.status, run.fetched, run.inserted, run.duplicates, run.rejected)

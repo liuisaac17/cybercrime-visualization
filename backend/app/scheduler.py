@@ -77,6 +77,43 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def pid_alive(pid: int | None) -> bool:
+    """Whether a process with this id is running. Never signals it (on Windows os.kill(pid, 0) would terminate it)."""
+    if not pid or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def other_scheduler(status_path: Path, database: str) -> int | None:
+    """The pid of another scheduler already refreshing this database (read from its status file), or None. Two at
+    once would pull the same posts twice and race each other's full refresh, so the second one doesn't start."""
+    try:
+        d = json.loads(Path(status_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pid = d.get("pid")
+    if d.get("running") and pid != os.getpid() and d.get("database") == database and pid_alive(pid):
+        return pid
+    return None
+
+
 def sqlite_path(url: str) -> Path | None:
     u = make_url(url)
     if u.get_backend_name() != "sqlite" or not u.database or u.database == ":memory:":
@@ -226,8 +263,12 @@ def run(args) -> int:
             log.error("%s", problem(db).replace("Run start.bat (or start.sh) again", "Run start.bat (or start.sh) first"))
             return 2
         log.info("journal mode: %s", enable_wal(db))
+    database = str(db) if db else make_url(live_url).render_as_string(hide_password=True)
+    if not args.once and (other := other_scheduler(Path(args.status), database)):
+        log.info("another refresh (process %s) is already keeping this database up to date; not starting a second one", other)
+        return 0
     status = Status(Path(args.status))
-    status.data.update({"database": str(db) if db else make_url(live_url).render_as_string(hide_password=True),
+    status.data.update({"database": database,
                         "posts": {"every_s": args.posts_every, "sources": [n for n, _ in POST_SOURCES if n not in args.skip]},
                         "news": {"every_s": args.news_every},
                         "full": {"every_s": args.full_every, "opendata": not args.no_opendata, "skip": sorted(args.skip)}})
@@ -312,6 +353,9 @@ def run(args) -> int:
              f"{args.posts_every}s" if args.posts_every else "never", f"{args.news_every}s" if args.news_every else "never",
              f"{args.full_every}s" if args.full_every else "never")
     while not stop["now"]:
+        if args.exit_with_pid and not pid_alive(args.exit_with_pid):
+            log.info("the dashboard (process %s) has stopped; stopping the refresh too", args.exit_with_pid)
+            break
         now = time.time()
         if next_full is not None and now >= next_full:
             tick_full()
@@ -350,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc, news)")
     ap.add_argument("--status", default=settings.refresh_status_path, help="status file read by /api/meta")
     ap.add_argument("--log", help="also append log lines to this file")
+    ap.add_argument("--exit-with-pid", type=int, default=0,
+                    help="stop when this process ends (start.bat passes its own, so closing the dashboard stops the refresh)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     args.skip = set(args.skip)
