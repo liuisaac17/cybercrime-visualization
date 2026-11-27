@@ -353,6 +353,7 @@ input[type="date"]:invalid { border-color: var(--k-victim); }
 .fresh .dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; border: 1px solid var(--edge); display: inline-block; flex: none; }
 .fresh .dot.on { background: var(--down); border-color: var(--down); }
 .fresh .dot.off { background: var(--up); border-color: var(--up); }
+.fresh .dot.warn { background: var(--select); border-color: var(--select-ink); }
 
 /* New data has arrived. The page never re-renders by itself (2.2.2); this offers the change instead. */
 .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; padding: 10px 14px;

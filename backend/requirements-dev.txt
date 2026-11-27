@@ -1,0 +1,5 @@
+# Development and CI only: tests, browser smoke tests, accessibility audit. Not needed to run the dashboard.
+-r requirements.txt
+pytest>=8
+playwright>=1.45
+axe-playwright-python>=0.1.4

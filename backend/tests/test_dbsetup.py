@@ -82,3 +82,84 @@ def test_an_empty_database_the_server_created_is_rebuilt(tmp_path, monkeypatch):
         s.commit()
     monkeypatch.setattr("app.pipeline.build", fake_build)
     assert dbsetup.ensure(p) == 0 and dbsetup.state(p) == "ok"
+
+
+def _db_bytes(tmp_path):
+    p = tmp_path / "src.sqlite"
+    c = sqlite3.connect(p)
+    c.execute("create table victims (id integer primary key)")
+    c.execute("insert into victims values (1)")
+    c.commit()
+    c.close()
+    return p.read_bytes()
+
+
+def test_download_checks_both_hashes_before_replacing(tmp_path):
+    import gzip
+    import hashlib
+    import httpx
+    raw = _db_bytes(tmp_path)
+    packed = gzip.compress(raw)
+    m = {"url": "https://example.test/cti.sqlite.gz", "sha256": hashlib.sha256(raw).hexdigest(),
+         "gz_sha256": hashlib.sha256(packed).hexdigest(), "gz_size": len(packed)}
+    client = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=packed)))
+    target = tmp_path / "cti.sqlite"
+    target.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1\n")      # an old LFS pointer
+    dbsetup.download(target, m, client=client, quiet=True)
+    assert dbsetup.state(target) == "ok" and target.read_bytes() == raw
+    assert (tmp_path / "cti.sqlite.lfs-pointer").exists()                                      # kept for git lfs pull
+    assert not list(tmp_path.glob("*.download*"))                                               # nothing left over
+    # a tampered or truncated download never replaces the file
+    before = target.read_bytes()
+    bad = dict(m, gz_sha256="0" * 64)
+    import pytest
+    with pytest.raises(ValueError, match="SHA-256"):
+        dbsetup.download(target, bad, client=client, quiet=True)
+    assert target.read_bytes() == before and not list(tmp_path.glob("*.download*"))
+
+
+def test_ensure_downloads_before_building(tmp_path, monkeypatch):
+    target = tmp_path / "cti.sqlite"
+    calls = []
+    monkeypatch.setattr(dbsetup, "manifest", lambda: {"url": "u", "sha256": "s", "gz_sha256": "g", "gz_size": 1})
+    monkeypatch.setattr(dbsetup, "download", lambda path, m: (calls.append("download"), path.write_bytes(_db_bytes(tmp_path))))
+    monkeypatch.setattr(dbsetup, "build", lambda path: calls.append("build"))
+    assert dbsetup.ensure(target) == 0 and calls == ["download"]
+    target.unlink()
+    def fail(path, m):
+        calls.append("download")
+        raise OSError("offline")
+    monkeypatch.setattr(dbsetup, "download", fail)
+    assert dbsetup.ensure(target) == 0 and calls[-2:] == ["download", "build"]               # offline: build instead
+
+
+def test_private_release_is_fetched_through_the_api_with_a_token(tmp_path, monkeypatch):
+    import gzip
+    import hashlib
+    import httpx
+    import pytest
+    raw = _db_bytes(tmp_path)
+    packed = gzip.compress(raw)
+    m = {"url": "https://github.com/me/repo/releases/download/db-1/cti.sqlite.gz", "sha256": hashlib.sha256(raw).hexdigest(),
+         "gz_sha256": hashlib.sha256(packed).hexdigest(), "gz_size": len(packed)}
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, str(req.url), req.headers.get("authorization")))
+        if req.url.host == "github.com":
+            return httpx.Response(404)
+        if req.url.path == "/repos/me/repo/releases/tags/db-1":
+            return httpx.Response(200, json={"assets": [{"name": "cti.sqlite.gz", "url": "https://api.github.com/assets/9"}]})
+        if req.url.path == "/assets/9" and req.headers.get("accept") == "application/octet-stream":
+            return httpx.Response(200, content=packed)
+        return httpx.Response(404)
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    target = tmp_path / "cti.sqlite"
+    monkeypatch.setattr(dbsetup, "github_token", lambda: None)
+    with pytest.raises(PermissionError, match="not public"):
+        dbsetup.download(target, m, client=client, quiet=True)
+    assert not target.exists()
+    monkeypatch.setattr(dbsetup, "github_token", lambda: "t0ken")
+    dbsetup.download(target, m, client=client, quiet=True)
+    assert dbsetup.state(target) == "ok"
+    assert ("GET", "https://api.github.com/assets/9", "Bearer t0ken") in seen

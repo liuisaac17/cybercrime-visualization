@@ -48,6 +48,23 @@ App.pages.sources = {
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
 
+    // source health: when each leak-site crawler last recorded something, and the feeds that fail
+    const hl = App.meta.health;
+    if (hl && hl.crawlers && hl.crawlers.length) {
+      const ph = Charts.panel(grid, { title: "Source health", span: 12,
+        note: `A live crawler is pulled by the refresh and should bring something new every day; one with nothing new for more than ${fmt.plural(hl.quiet_days, "day")} has broken, been blocked, or the refresh isn't running. An archive is a finished dataset: it ends where its data ends.` });
+      const state = (c) => c.status === "quiet" ? `quiet for ${fmt.plural(c.days_silent ?? 0, "day")}` : c.status === "ok" ? "ok" : "ended (archive)";
+      Charts.renderTable(ph.body, { columns: [{ key: "crawler", label: "Crawler" }, { key: "kind", label: "Kind" },
+        { key: "first", label: "First post", fmt: (v) => (v ? fmt.date(v) : "—") }, { key: "last", label: "Latest post", fmt: (v) => (v ? fmt.date(v) : "—") },
+        { key: "state", label: "State" }],
+        rows: hl.crawlers.map((c) => ({ ...c, kind: c.live ? "live" : "archive", state: state(c) })) });
+      if (hl.feeds_failed.length) {
+        ph.body.appendChild(h("p", { class: "note" }, `${fmt.plural(hl.feeds_failed.length, "news feed")} failed on the last read: `,
+          hl.feeds_failed.map((f) => `${f.title} (${f.error || "no detail"})`).join("; "), ". ",
+          h("a", { href: App.href("sources", "", { show: "feeds" }), text: "Feed status" })));
+      }
+    }
+
     // coverage
     const pc = Charts.panel(grid, { title: "How complete are the crawlers?", span: 6,
       note: "Where two crawlers ran at the same time, claims seen by both let us estimate how many existed in total (Lincoln–Petersen capture–recapture). It assumes the crawlers miss posts independently and that matching found every shared claim, so read it as a rough guide." });

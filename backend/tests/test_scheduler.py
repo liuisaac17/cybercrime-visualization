@@ -189,3 +189,33 @@ def test_status_file_is_written_atomically(tmp_path):
     st.write()
     d = json.loads((tmp_path / "x" / "refresh-status.json").read_text())
     assert d["posts"]["status"] == "ok" and "written" in d and not (tmp_path / "x" / "refresh-status.tmp").exists()
+
+
+def test_quiet_live_crawlers_are_reported(s):
+    from datetime import timedelta
+    from app.models import Sighting
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    live = Source(name="ransomlook", kind="api", layer="leak-site")
+    arch = Source(name="ransomwatch", kind="archive", layer="leak-site")
+    s.add_all([live, arch])
+    g = Group(slug="akira", display_name="Akira")
+    s.add(g); s.flush()
+    v = Victim(fingerprint="f1", group_id=g.id, title="Acme", norm_title="acme", title_kind="org", discovered=now - timedelta(days=5))
+    s.add(v); s.flush()
+    s.add(Sighting(victim_id=v.id, source_id=live.id, raw_sha256="r1", first_seen_run=1))
+    s.commit()
+    assert scheduler.quiet_crawlers(s, now) == {"ransomlook": (now - timedelta(days=5)).date().isoformat()}   # archives never
+    v2 = Victim(fingerprint="f2", group_id=g.id, title="Beta", norm_title="beta", title_kind="org", discovered=now - timedelta(hours=6))
+    s.add(v2); s.flush()
+    s.add(Sighting(victim_id=v2.id, source_id=live.id, raw_sha256="r2", first_seen_run=1)); s.commit()
+    assert scheduler.quiet_crawlers(s, now) == {}
+
+
+def test_crawler_health_says_which_crawlers_are_live_and_quiet():
+    from app import queries as Q
+    posts = [("2026-11-01", "ransomlook"), ("2026-11-20", "ransomlook"), ("2025-01-01", "ransomwatch")]
+    snap = Q.Snapshot(version=(1,), sources=["ransomwatch", "ransomlook"], posts=sorted(posts), runs=Q.crawler_runs(sorted(posts)))
+    h = {c["crawler"]: c for c in Q.crawler_health(snap, {"ransomlook"}, "2026-11-27")}
+    assert h["ransomlook"]["status"] == "quiet" and h["ransomlook"]["days_silent"] == 7
+    assert h["ransomwatch"]["status"] == "archive"
+    assert Q.crawler_health(snap, {"ransomlook"}, "2026-11-21")[1]["status"] == "ok"

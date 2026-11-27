@@ -133,7 +133,17 @@ App.pages.graph = {
         .attr("aria-label", (d) => `${App.KIND_LABEL[d.kind] || "Group"}: ${d.label}`);
       node.select("path").attr("d", shape).attr("fill", fillOf).attr("stroke", strokeOf).attr("stroke-width", (d) => ["group", "malware"].includes(d.kind) ? 2.5 : d.kind === "more" ? 1 : 1.2)
         .attr("stroke-dasharray", (d) => d.kind === "more" ? "3 2" : null);
-      node.select("text").text((d) => (labelled(d) ? (d.label.length > 28 ? d.label.slice(0, 27) + "…" : d.label) : ""));
+      // a long name is cut short on screen; the "…" sits in its own aria-hidden span, so the visible words stay part
+      // of the node's accessible name ("Tool: Updater for Carbon Black's driver"), as WCAG 2.5.3 asks
+      node.select("text").each(function (d) {
+        const t = d3.select(this).text("");
+        if (!labelled(d)) return;
+        const cut = d.label.length > 28;
+        // cut at a word boundary: a half word ("dr" of "driver") is not part of the name read out
+        const head = cut ? (d.label.slice(0, 27).replace(/\s+\S*$/, "") || d.label.slice(0, 27)) : d.label;
+        t.append("tspan").text(head);
+        if (cut) t.append("tspan").attr("aria-hidden", "true").text("…");
+      });
       node.on("click", (evt, d) => select(d)).on("keydown", (evt, d) => { if (evt.key === "Enter" || evt.key === " ") { evt.preventDefault(); select(d); } })
         .on("pointerenter", (evt, d) => tip.show(evt, App.KIND_LABEL[d.kind] || "", d.label, d.first_seen ? [{ text: `${fmt.date(d.first_seen)}${d.last_seen && d.last_seen !== d.first_seen ? " to " + fmt.date(d.last_seen) : ""}` }] : []))
         .on("pointerleave", tip.hide)

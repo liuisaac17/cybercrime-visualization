@@ -28,3 +28,9 @@ graphify-out/.graphify_semantic.json
 graphify-out/.graphify_detect.json
 graphify-out/.graphify_analysis.json
 graphify-out/cache/
+
+# published database: packed copies and leftovers of a download or update
+dist/
+db/*.old
+db/*.download*
+db/*.lfs-pointer

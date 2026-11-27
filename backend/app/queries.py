@@ -206,6 +206,24 @@ def comparable(snap: Snapshot, cur: tuple[str, str], prev: tuple[str, str]) -> t
     return True, None
 
 
+QUIET_DAYS = 2             # a live leak-site crawler with nothing new for longer than this is a problem: groups post daily
+
+
+def crawler_health(snap: Snapshot, live: set[str], today: str) -> list[dict]:
+    """Per leak-site crawler: when it last recorded a post and whether that is a problem. A live crawler (pulled by the
+    refresh) silent for more than QUIET_DAYS has broken or been blocked, or the refresh isn't running; an archive
+    (RansomWatch, ThreatCluster) simply ended, which the charts already mark."""
+    out = []
+    for n in snap.sources:
+        runs = snap.runs.get(n) or []
+        last = runs[-1][1] if runs else None
+        silent = (date.fromisoformat(today) - date.fromisoformat(last)).days if last else None
+        out.append({"crawler": n, "live": n in live, "first": runs[0][0] if runs else None, "last": last,
+                    "days_silent": silent,
+                    "status": ("quiet" if silent is None or silent > QUIET_DAYS else "ok") if n in live else "archive"})
+    return out
+
+
 # ------------------------------------------------------------------ bulk dumps
 BULK_MIN = 40              # claims by one group first seen on one day
 

@@ -178,6 +178,26 @@ class Status:
 
 
 # ------------------------------------------------------------------ the posts tier (incremental)
+QUIET_DAYS = 2
+
+
+def quiet_crawlers(s: Session, now: datetime | None = None) -> dict[str, str | None]:
+    """Live leak-site crawlers whose newest stored post is more than QUIET_DAYS old: {name: newest date or None}.
+    Groups post every day, so a crawler that brings nothing for days has broken or been blocked."""
+    from sqlalchemy import func
+    from .models import Sighting, Source
+    now = now or datetime.now(timezone.utc)
+    out = {}
+    for name, newest in s.execute(select(Source.name, func.max(Victim.discovered))
+                                  .join(Sighting, Sighting.source_id == Source.id, isouter=True)
+                                  .join(Victim, Victim.id == Sighting.victim_id, isouter=True)
+                                  .where(Source.layer == "leak-site", Source.kind == "api").group_by(Source.name)):
+        n = newest if newest is None or newest.tzinfo else newest.replace(tzinfo=timezone.utc)
+        if n is None or (now - n).days > QUIET_DAYS:
+            out[name] = n.date().isoformat() if n else None
+    return out
+
+
 def assign_new_victims(s: Session) -> dict:
     """Posts that came in since the last resolution have no actor yet. Give them the actor the last resolution
     assigned to their leak site (or a provisional actor for a site never seen before), so they show up in every
@@ -285,6 +305,11 @@ def run(args) -> int:
                                          "error": None})
             if out["inserted"]:
                 status.data["updated_at"] = now_iso()
+            with Session(engine) as s:
+                quiet = quiet_crawlers(s)
+            status.data["posts"]["quiet"] = quiet
+            for name, newest in quiet.items():
+                log.warning("%s has brought nothing new since %s: the crawler may be down or blocking us", name, newest or "ever")
             log.info("posts: %s new (%s)", out["inserted"], ", ".join(f"{k}={v.get('inserted', v.get('failed', v.get('skipped', '')))}"
                                                                        for k, v in out.items() if isinstance(v, dict) and k != "victims"))
         except Exception as e:

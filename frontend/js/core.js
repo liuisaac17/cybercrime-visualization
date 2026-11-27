@@ -428,6 +428,14 @@ const App = (() => {
         parts.push("live refresh stopped");
       }
     }
+    // source health: a live crawler that went quiet, feeds that fail (details on the Sources page)
+    const hl = m.health || {};
+    const quiet = (hl.crawlers || []).filter((c) => c.live && c.status === "quiet");
+    for (const c of quiet) {
+      parts.push(c.last ? `${c.crawler}: nothing new for ${fmt.plural(c.days_silent, "day")}` : `${c.crawler}: no posts yet`);
+      if (dot !== "off") dot = "warn";
+    }
+    if ((hl.feeds_failed || []).length) parts.push(`${fmt.plural(hl.feeds_failed.length, "news feed")} failing`);
     return { text: parts.join(" · "), dot };
   }
   function paintFresh(m) {
