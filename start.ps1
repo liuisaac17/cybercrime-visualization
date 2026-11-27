@@ -30,8 +30,8 @@ if (-not $rt) { exit 1 }
 
 foreach ($k in $rt.Env.Keys) { Set-Item -Path ("Env:" + $k) -Value $rt.Env[$k] }
 Set-Location -LiteralPath $Backend
-# The database is stored with Git LFS: a ZIP download or a clone without Git LFS has a 134-byte pointer instead.
-# app.dbsetup checks the file and, if it isn't a database, builds one from data\raw (a few minutes, once).
+# The database is not in git: app.dbsetup downloads the published one (dbDATABASE.json, checked by SHA-256)
+# when there is none, or builds one from dataaw without network (a few minutes, once).
 & $rt.Exe -m app.dbsetup
 if ($LASTEXITCODE -ne 0) { Write-Host "The database could not be prepared; see the messages above." -ForegroundColor Red; exit 1 }
 $port = Get-FreePort 8000
