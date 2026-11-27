@@ -176,7 +176,7 @@ App.pages.graph = {
         add("Ransomware use (CISA)", p.kev_ransomware); }
       if (n.kind === "technique") add("Tactics", p.tactics);
       if (n.kind === "tool") add("Category", p.category);
-      if (n.kind === "report") { add("Source", p.source); add("Link", p.url ? h("a", { href: p.url, target: "_blank", rel: "noopener", text: "Open report" }) : null); }
+      if (n.kind === "report") { add("Source", p.source); add("Link", p.url ? App.extLink(p.url, "Open report", { label: `Open report: ${n.label}` }) : null); }
       if (["actor", "group", "malware"].includes(n.kind)) { add("Also called", (p.aliases || []).filter((a, i, all) => a.toLowerCase() !== n.label.toLowerCase() && all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i).slice(0, 12).join(", ")); add("Sources", (p.sources || []).join(", ")); }
       add("STIX objects", (n.stix_ids || []).length ? h("div", {}, ...(n.stix_ids || []).slice(0, 6).map((s) => h("div", { class: "mono", text: s }))) : null);
       side.appendChild(dl);

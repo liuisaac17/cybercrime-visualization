@@ -290,7 +290,8 @@ def parse_feed(data: bytes) -> list[Item]:
                               author=_text(_child(e, "creator")) or _text(_child(e, "author")) or None,
                               outlet=_text(src) or None, outlet_url=src.get("url") if src is not None else None,
                               tags=[_text(c) for c in _children(e, "category") if _text(c)]))
-    return [i for i in items if i.link]
+    # only web links: a feed could carry "javascript:" or "data:" URLs, which would run code when clicked
+    return [i for i in items if i.link and i.link.strip().lower().startswith(("http://", "https://"))]
 
 
 # ------------------------------------------------------------------ per-platform clean-up
@@ -610,11 +611,45 @@ def run_live(s: Session, **kw) -> dict:
 
 
 # ------------------------------------------------------------------ first start
+OLD_TC_LINK = "https://threatcluster.io/threats/"      # an invented path: ThreatCluster's pages are /cluster/<id>
+
+
+def fix_threatcluster_links(s: Session) -> int:
+    """Databases built before 27 Nov 2026 link each ThreatCluster story to /threats/<id>, which doesn't exist. Use the
+    link the dataset itself gives for each cluster (/cluster/<id>), in the documents and in the graph."""
+    from . import loaders
+    by_id = {}
+    f = loaders.incidents_file()
+    if f:
+        for line in f.open(encoding="utf-8"):
+            if line.strip():
+                r = json.loads(line)
+                by_id.setdefault(r["cluster_id"], r.get("url"))
+    n = 0
+    for d in s.scalars(select(Document).where(Document.kind == "incident-report", Document.url.like(OLD_TC_LINK + "%"))):
+        cid = d.source_key.split("-")[0]
+        d.url = by_id.get(cid) or f"https://threatcluster.io/cluster/{cid}"
+        n += 1
+    if n:
+        from .models import KgNode
+        for node in s.scalars(select(KgNode).where(KgNode.id.like("news:%"))):
+            p = dict(node.props or {})
+            if str(p.get("url", "")).startswith(OLD_TC_LINK):
+                cid = node.id[5:].split("-")[0]
+                p["url"] = by_id.get(cid) or f"https://threatcluster.io/cluster/{cid}"
+                node.props = p
+        s.commit()
+    return n
+
+
 def needs_bootstrap(s: Session) -> bool:
-    """Whether bootstrap() has anything to do: no story tables yet, no stories, or a newer ThreatCluster file."""
+    """Whether bootstrap() has anything to do: no story tables yet, no stories, a newer ThreatCluster file, or story
+    links in the old, wrong form."""
     from sqlalchemy import inspect
     from . import loaders
     if not inspect(s.get_bind()).has_table("story_clusters") or not s.scalar(select(func.count()).select_from(StoryCluster)):
+        return True
+    if s.scalar(select(Document.id).where(Document.kind == "incident-report", Document.url.like(OLD_TC_LINK + "%")).limit(1)):
         return True
     f = loaders.incidents_file()
     src = s.scalar(select(Source).where(Source.name == "threatcluster-incidents"))
@@ -636,6 +671,9 @@ def bootstrap(s: Session) -> dict:
         ids = list(s.scalars(select(Document.id).where(Document.source_id == loaders.source(s, "threatcluster-incidents").id)))
         out["extractions"] = extract.run_for(s, ids)
         out["recluster"] = True
+    fixed = fix_threatcluster_links(s)
+    if fixed:
+        out["threatcluster_links_fixed"] = fixed
     if out.get("recluster") or not s.scalar(select(func.count()).select_from(StoryCluster)):
         out["stories"] = stories.rebuild(s)
     if out:

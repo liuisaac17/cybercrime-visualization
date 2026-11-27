@@ -46,6 +46,21 @@ countries with no claims are hatched rather than painted pale, so "no data" is a
 Figures are recomputed from `frontend/app.css` with `python scripts/contrast-check.py frontend/app.css`; rerun it
 after changing any token.
 
+## Automated audit
+
+Every page is checked with [axe-core](https://github.com/dequelabs/axe-core) 4.10 against WCAG 2.0, 2.1 and 2.2 at
+levels A and AA, at desktop (1400 px) and phone (390 px) width, with every collapsible panel open, plus the search
+results list and the extraction dialog: Overview, News & clusters, a story, Timeline, Graph, Actors, an actor profile,
+Sources & pipeline. Result (27 Nov 2026): no violations. What the audit led to:
+
+- Charts with keyboard-reachable bars are `role="group"`, not `role="img"` (an image's children are hidden from
+  assistive technology); each reachable bar is a `button` when it acts, otherwise an `img` carrying its value.
+- Every box that scrolls (`.scroll`, a sideways-scrolling table, the timeline's event list) is focusable and named
+  (`role="region"`), so keyboard users can scroll it. A table inside a scrolling box doesn't scroll on its own.
+- The graph's zoom buttons sit above the drawing, so their full 34 px target is reachable on phones.
+
+Automated checks find about a third of real problems; the checklist below covers the rest by hand.
+
 ## News & clusters page
 
 - Filters are one labelled row (`role="search"`) above everything they change, and live in the URL like the window.

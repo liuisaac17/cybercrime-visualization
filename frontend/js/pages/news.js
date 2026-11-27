@@ -28,7 +28,7 @@ App.pages.news = (() => {
     App.head(main, `News & clusters · ${fmt.date(sm.start)} to ${fmt.date(sm.end)}`, "Cybercrime in the news",
       t.stories
         ? `${fmt.plural(t.stories, "story", "stories")} from ${fmt.plural(t.outlets, "outlet")} in the window, grouped from ${fmt.plural(t.documents, "article, post and digest", "articles, posts and digests")}.`
-          + (ch ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.` : "")
+          + (ch && ch.c != null ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.` : "")
         : "No stories in this window.");
 
     // where the data ends and whether the web feeds have run: the reason a window can be empty
@@ -57,7 +57,7 @@ App.pages.news = (() => {
     main.appendChild(filterBar(sm, filt));
 
     const facts = h("dl", { class: "facts" },
-      fact(fmt.int(t.stories), "stories", ch ? h("span", { class: ch.cls, text: ` (${ch.text} on the previous period)`, "aria-label": `${ch.text} on the previous period of the same length` }) : null),
+      fact(fmt.int(t.stories), "stories", ch ? h("span", { class: ch.cls, text: ch.c != null ? ` (${ch.text} on the previous period)` : ` (previous period: ${fmt.int(t.prior_stories)})` }) : null),
       fact(fmt.int(t.multi_source), "reported by two or more outlets"),
       fact(fmt.int(t.documents), "documents"),
       fact(fmt.int(t.outlets), "outlets"),
@@ -89,7 +89,7 @@ App.pages.news = (() => {
         { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }], rows: sm.categories }) });
     Charts.hbars(pc.body, sm.categories.map((c) => ({ ...c, name: c.label, value: c.stories })), {
       href: (r) => href("news", "", { ...filt, category: r.id === filt.category ? null : r.id, sort: p.sort }),
-      sub: (r) => { const c = fmt.change(r.stories, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : h("small", { class: "muted", text: "new" }); } });
+      sub: (r) => { const c = fmt.change(r.stories, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
     const pa = Charts.panel(right, { title: "Groups in the news",
       note: "Ransomware and threat groups named in the most stories. Opens the group's profile.",
@@ -203,7 +203,7 @@ App.pages.news = (() => {
       tbl.replaceChildren();
       Charts.renderTable(tbl, { sortable: false, rows: res.rows, caption: "Documents in the window, newest first", columns: [
         { key: "date", label: "Date", cls: "nowrap", render: (d) => (d.estimated ? "≈ " : "") + fmt.date(d.date) },
-        { key: "title", label: "Headline", render: (d) => d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener", text: d.title, "aria-label": `${d.title} (opens the original in a new tab)` }) : d.title },
+        { key: "title", label: "Headline", render: (d) => d.url ? App.extLink(d.url, d.title, { dead: d.link_dead }) : d.title },
         { key: "outlet", label: "Outlet", render: (d) => [d.outlet, d.author && d.type !== "digest" ? h("span", { class: "muted", text: ` · ${d.author}` }) : null].filter(Boolean) },
         { key: "type", label: "Source", render: (d) => typeChip(d.type) },
         { key: "story", label: "Story", render: (d) => d.story ? h("a", { href: href("news", d.story), text: d.story_title === d.title ? "Open story" : d.story_title }) : "" }] });
@@ -247,7 +247,7 @@ App.pages.news = (() => {
           h("span", { text: m.type === "digest" ? `ThreatCluster, grouping ${fmt.plural(m.outlets.length, "outlet")}` : (m.outlet || "") }),
           m.author && m.type !== "digest" ? h("span", { class: "muted", text: ` · ${m.author}` }) : null,
           h("span", { class: "muted", text: m.similarity >= 1 ? " · founded the story" : ` · joined at ${(m.similarity || 0).toFixed(2)}` })),
-        h("p", { class: "m-title" }, m.url ? h("a", { href: m.url, target: "_blank", rel: "noopener", text: m.title, "aria-label": `${m.title} (opens the original in a new tab)` }) : m.title),
+        h("p", { class: "m-title" }, m.url ? App.extLink(m.url, m.title, { dead: m.link_dead }) : m.title),
         m.excerpt && m.excerpt !== m.title ? h("p", { class: "m-ex", text: m.excerpt }) : null,
         h("p", {}, h("button", { class: "toggle", type: "button", text: "What was extracted", "aria-label": `Show what was extracted from: ${m.title}`, onclick: () => showDocId(m.id) }))));
     }

@@ -333,3 +333,47 @@ def test_clustering_avoids_false_merges_seen_in_real_news():
     assert story_of[7] not in (story_of[5], story_of[6]) and story_of[5] != story_of[6]   # "November" is no anchor
     assert story_of[8] != story_of[9]                                   # "class-action lawsuit" is no anchor
     assert story_of[10] == story_of[11] == story_of[12]                 # a real multi-outlet story groups
+
+
+def test_snapshots_rebuild_in_background_without_blocking(tmp_path, monkeypatch):
+    import threading
+    import time as _t
+    from types import SimpleNamespace
+    from app.snapcache import Snapshots
+    monkeypatch.delenv("SNAPSHOT_SYNC", raising=False)
+    eng = create_engine(f"sqlite:///{tmp_path / 'x.sqlite'}")
+    state = {"v": 1}
+    release = threading.Event()
+
+    def load(s, v):
+        if v[0] > 1:
+            release.wait(5)                 # a slow rebuild
+        return SimpleNamespace(version=v, value=v[0])
+    snaps = Snapshots("t", lambda s: (state["v"],), load)
+    with Session(eng) as ses:
+        assert snaps.get(ses).value == 1                     # first build is synchronous
+        state["v"] = 2
+        t0 = _t.time()
+        assert snaps.get(ses).value == 1                     # data changed: the old snapshot answers at once
+        assert _t.time() - t0 < 0.5
+        release.set()
+        for _ in range(50):
+            if snaps.get(ses).value == 2:
+                break
+            _t.sleep(0.05)
+        assert snaps.get(ses).value == 2                     # and the rebuilt one takes over
+
+
+def test_story_summaries_do_not_depend_on_the_hash_seed(tmp_path):
+    """Same input, same output: tied tags (two groups named equally often) must come out in the same order whatever
+    PYTHONHASHSEED the process got."""
+    import subprocess, sys
+    code = ("from collections import Counter\nfrom app import stories\n"
+            "d = stories._Doc(1,'news-article','2026-11-20','t','','k',{'outlet':'X','categories':[]},{'t'},"
+            "Counter({'actor:conti':1,'actor:dragonforce':1,'actor:akira':1}),{'CVE-2025-1','CVE-2025-2','CVE-2025-3'},"
+            "Counter({'US':1,'CN':1,'KH':1}))\n"
+            "r = stories.summarize(stories._Story(founder=d, members=[(d, 1.0)], last=d.date))\n"
+            "print(r['actors'], r['cves'], r['countries'])")
+    outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={**__import__("os").environ, "PYTHONHASHSEED": str(seed)}).stdout for seed in (1, 2, 3, 4, 5)}
+    assert len(outs) == 1, outs

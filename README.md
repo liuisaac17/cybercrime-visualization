@@ -26,6 +26,8 @@ Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh`.
 
 To keep the data fresh while the dashboard runs, double-click **`refresh.bat`** in a second window: new leak-site posts every 10 minutes, news/blog/social/LinkedIn feeds every 30 minutes, and the whole pipeline once a day, without stopping the dashboard. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
+**Downloaded as a ZIP from GitHub?** The database `db/cti.sqlite` is stored with Git LFS, and GitHub's *Download ZIP* (like a clone without Git LFS) contains only a 134-byte pointer file with that name. start.bat notices and builds the database from the datasets in `data/raw/` instead: a one-time wait of a few minutes (90 seconds on a fast machine), then it starts as usual. The built database has everything except the leak-site posts that were pulled live from RansomLook, which refresh.bat fetches again. To get the bundled file instead: install [Git LFS](https://git-lfs.com) and clone (`git lfs install`, then `git clone ...`), or, as the repository owner, turn on *Settings > General > Archives > Include Git LFS objects in archives* so the ZIP contains it. (Symptom without this: the dashboard says the server is not answering, and the server window shows `sqlite3.DatabaseError: file is not a database`.)
+
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
 ## Using the dashboard
@@ -34,6 +36,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 
 | Page | What it answers |
 |---|---|
+| **Watchlist** | Names, domains and keywords you care about (your organisation, suppliers, a product like MOVEit), searched in every leak-site claim and news document for the window. Names match whole words, domains include subdomains. The Overview says when a watched term appears. A match is a lead to check, not a confirmed breach. |
 | **News & clusters** | What is being reported about cybercrime: every article, research post, Mastodon/Reddit post, LinkedIn article and ThreatCluster digest about one event grouped into a **story**, ranked by how many outlets covered it. Coverage over time by source type, categories (ransomware, breaches, fraud, phishing, malware, arrests, crypto theft, DDoS...), the groups named most, outlets, and the latest items. Filter by source type, category, group or words. Open a story to see every document in it, why each joined, and what was extracted. |
 | **Overview** | How many claims, by whom, where, which sectors, compared with the previous period of the same length. Click a bar to zoom the window, a country or sector to list its claims, a group for its profile. |
 | **Timeline** | Everything dated on one axis: claims, news stories (each story once, on the day it was first reported), malware IoC reports, CVEs added to CISA KEV (ransomware use), and payments into attributed wallets. Pick a group to see only what touches it. |
@@ -48,6 +51,7 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | `start.bat` / `start.ps1` / `start.sh` | Installs packages once, then serves the dashboard and API on port 8000 (or the next free port) |
 | `update.bat` / `update.ps1` / `update.sh` | One-off refresh of all sources and rebuild of layers 2 and 3 (`python -m app.pipeline update`) |
 | `check-feeds.bat` / `check-feeds.ps1` / `check-feeds.sh` | Checks every news feed URL and says which work (`python -m app.news check`) |
+| `check-links.bat` / `check-links.ps1` / `check-links.sh` | Opens every link the dashboard shows (14,000+: stories, articles, reports, references) and records which pages still exist; dead ones are then shown as text marked "original page not found". Writes `db\link-report.csv` (`python -m app.linkcheck`) |
 | `refresh.bat` / `refresh.ps1` / `refresh.sh` | Keeps the database updating in the background while the dashboard runs (`python -m app.scheduler`) |
 | `scripts/install-refresh-task.ps1` | Registers `refresh.ps1` as a Windows Task Scheduler job that starts at logon (`-Remove` to undo) |
 | `frontend/` | Dashboard: plain HTML/CSS/JS with vendored d3 7.9.0, topojson, world map and fonts. Works offline; one light theme; phone width; WCAG 2.2 AA (see `docs/accessibility.md`) |
@@ -225,6 +229,13 @@ Tested here: the test suite (resolution guards, extraction, address checksums, S
 ## Accessibility and design
 
 The dashboard has one light theme and follows WCAG 2.2 Level AA: every colour pair is at or above 4.5:1 for text and 3:1 for interface parts and chart marks (including the five source-type colours of the news charts, which were also checked as a colour-blind-safe set), every chart has a table twin, every pointer action has a keyboard and non-drag equivalent (the time window answers to the arrow keys, the graph has zoom buttons), and status changes are announced to screen readers. The full checklist, with the contrast table, is in [`docs/accessibility.md`](docs/accessibility.md).
+
+## Truthfulness and security
+
+- **Links come from the data, and are checked.** Each ThreatCluster story links to the address the dataset gives for it (`threatcluster.io/cluster/<id>`); databases from before 27 Nov 2026 used an invented `/threats/<id>` path that leads to "Not Found" and are corrected on the next start. `check-links.bat` opens every link and marks the dead ones in the dashboard instead of linking to nowhere.
+- **Numbers say what they can support.** A change is shown as a percentage only when the earlier figure is 20 or more; below that the dashboard shows the earlier count ("was 5"), because "+300%" from 2 to 8 says little.
+- **Text from the web can't run code.** Only `http`/`https` links are accepted from feeds and shown on the page (a `javascript:` link in a feed is dropped), page text is always inserted as text, and a strict Content-Security-Policy forbids scripts, styles and connections from anywhere but the dashboard itself. Other headers: `nosniff`, `Referrer-Policy: no-referrer` (opening an article doesn't tell the site about the dashboard), no framing.
+- **Other web pages can't change your data.** The watchlist accepts changes only as JSON from the dashboard's own origin, so a page elsewhere can't add or remove terms through the local server.
 
 ## Licenses
 

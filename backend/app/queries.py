@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from .models import (Actor, ActorFact, ActorRecord, Document, ErLink, Extraction, Group, Indicator, KgEdge, KgNode,
                      PipelineRun, Report, Sighting, Source, StixMember, Victim, Vulnerability, Wallet, WalletTx)
 from .normalize import SECTOR_LABELS
+from .snapcache import Snapshots
 
 # Leak-site crawlers whose sightings count as claims (bit i of a claim's source mask = LEAK_SOURCES order).
 LEAK_SOURCES = ("ransomwatch", "threatcluster", "ransomlook", "ransomwarelive")
@@ -67,24 +68,27 @@ class Snapshot:
     last: str | None = None
 
 
+# Pipeline stages that only touch news text: they don't change claims, so they don't rebuild the claims snapshot.
+NEWS_STAGES = ("news-live", "news-bootstrap", "news", "stories")
+
+
 class Data:
+    """The claims snapshot. Built once, then rebuilt in the background when the data changes (snapcache.py), so a
+    refresh never makes a request wait."""
+
     def __init__(self):
-        self._snap: Snapshot | None = None
-        self._lock = threading.Lock()
+        self._cache = Snapshots("claims", self.version, self._load)
 
     @staticmethod
     def version(s: Session) -> tuple:
-        return (s.scalar(select(func.max(PipelineRun.id))) or 0, s.scalar(select(func.count(Victim.id))) or 0)
+        return (s.scalar(select(func.max(PipelineRun.id)).where(PipelineRun.stage.not_in(NEWS_STAGES))) or 0,
+                s.scalar(select(func.count(Victim.id))) or 0, s.scalar(select(func.max(Victim.id))) or 0)
 
     def get(self, s: Session) -> Snapshot:
-        v = self.version(s)
-        if self._snap and self._snap.version == v:
-            return self._snap
-        with self._lock:
-            if self._snap and self._snap.version == v:
-                return self._snap
-            self._snap = self._load(s, v)
-            return self._snap
+        return self._cache.get(s)
+
+    def warm(self, s: Session) -> None:
+        self._cache.warm(s)
 
     def _load(self, s: Session, v: tuple) -> Snapshot:
         src_names = {i: n for i, n in s.execute(select(Source.id, Source.name))}

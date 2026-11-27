@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import threading
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,8 +25,11 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, desc, func, or_, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
@@ -80,8 +84,23 @@ def _bootstrap_news() -> None:
         log.exception("news bootstrap failed")
 
 
+def _warm_snapshots() -> None:
+    """Build the in-memory snapshots right away, so the first page a browser asks for doesn't wait for them."""
+    try:
+        with Session(engine) as s:
+            Q.DATA.warm(s)
+            news_api.NEWS.warm(s)
+    except Exception as e:
+        log.warning("could not pre-build the snapshots: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    from .dbsetup import problem
+    if problem():                                # nothing below can work; every request explains why (503)
+        log.error("%s", problem())
+        yield
+        return
     if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
         # Write-ahead logging: the dashboard keeps reading while the news upgrade below (or refresh.bat) writes.
         # Without it a long write locks readers out, and requests fail with "database is locked".
@@ -92,14 +111,29 @@ async def lifespan(_app):
             except Exception as e:
                 log.warning("could not switch SQLite to write-ahead logging: %s", e)
         try:                                     # the news tables, so news endpoints answer (empty) from the start
-            Base.metadata.create_all(engine, tables=[FeedState.__table__, StoryCluster.__table__, StoryMember.__table__])
+            from .watchlist import WatchTerm
+            Base.metadata.create_all(engine, tables=[FeedState.__table__, StoryCluster.__table__, StoryMember.__table__,
+                                                     WatchTerm.__table__])
         except Exception as e:
             log.warning("could not create the news tables: %s", e)
         threading.Thread(target=_bootstrap_news, name="news-bootstrap", daemon=True).start()
+    threading.Thread(target=_warm_snapshots, name="warm-snapshots", daemon=True).start()
     yield
 
 
 app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # JSON shrinks 5-10x; cheap at this level
+
+
+@app.exception_handler(DBAPIError)
+async def database_unavailable(request, exc):
+    """A missing or unreadable database (e.g. a Git LFS pointer instead of db/cti.sqlite) is a setup problem, not a
+    crash: answer 503 with what to do, which the dashboard shows instead of "not answering"."""
+    from .dbsetup import problem
+    detail = problem()
+    if detail is None:
+        raise exc
+    return JSONResponse({"detail": detail, "problem": "database"}, status_code=503)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
 
@@ -109,8 +143,21 @@ async def revalidate_static(request, call_next):
     """The dashboard's files change with every release and carry no version in their names, so tell browsers to
     revalidate them each time (ETag -> 304, cheap) instead of serving a stale index.html with new scripts."""
     response = await call_next(request)
-    if not request.url.path.startswith(("/api/", "/taxii2/")):
+    path = request.url.path
+    if not path.startswith(("/api/", "/taxii2/")):
         response.headers.setdefault("Cache-Control", "no-cache")
+    # Defence in depth for a page that shows text from the open web (feeds, leak-site titles): even if some text ever
+    # slipped into the page as markup, the browser would refuse scripts, styles and connections from anywhere else.
+    # The interactive API docs (/docs, /redoc) load Swagger/ReDoc from a CDN, so they get the other headers only.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")          # opening an article doesn't reveal this page
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+    if not path.startswith(("/docs", "/redoc", "/openapi.json")):
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+            "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
     return response
 
 try:
@@ -170,6 +217,7 @@ def refresh_status() -> dict | None:
 @api.get("/meta")
 def meta(s: Session = Depends(db)):
     snap = Q.DATA.get(s)
+    news_meta = news_api.meta(s)
     runs = {}
     updated = None
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
@@ -180,11 +228,14 @@ def meta(s: Session = Depends(db)):
             "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat(),
             "claims": len(snap.claims),
             # the dashboard polls these to notice new data without reloading everything
-            "data_version": ".".join(str(x) for x in snap.version),
+            # claims and news: either changing tells the dashboard new data arrived
+            # read from the database, not the snapshots: a snapshot being rebuilt in the background still carries
+            # the old version, and the notice would come a whole poll late
+            "data_version": ".".join(str(x) for x in Q.Data.version(s)) + "|" + ".".join(str(x) for x in news_api.NewsData.version(s)),
             # SQLite hands back naive datetimes (stored as UTC); say so, or browsers read them as local time
             "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
             "refresh": refresh_status(),
-            "news": {**news_api.meta(s), "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
+            "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
 
 
 # ================================================================== overview
@@ -359,6 +410,7 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
 
 
 # ================================================================== timeline
+NEWS_MARKS = 300            # above this many stories in the window, the news lane shows counts per period
 @api.get("/timeline")
 def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
     """Everything dated, on one time axis: claims (counts), news, IoC reports, KEV additions, payments."""
@@ -376,7 +428,22 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
         wal = {i.split(":", 2)[2] for i in ids if i.startswith("wallet:")}
     # news: one mark per story cluster (every article, post and digest about one event), straight from the story
     # tables, so stories that name no known actor still show. With an actor: the stories that name it.
-    ev["news"] = news_api.timeline_lane(s, s0, e0, actor)
+    # Many stories (a year holds thousands) are summarised as stories per period, drawn like the claims lane,
+    # with the most covered ones as marks and in the list: thousands of marks made the page slow and unreadable.
+    news_all = news_api.timeline_lane(s, s0, e0, actor)
+    news_buckets = None
+    if len(news_all) > NEWS_MARKS:
+        starts = [b["t"] for b in lanes["claims"]["buckets"]]
+        counts = Counter()
+        for e in news_all:
+            i = bisect_right(starts, e["date"]) - 1
+            if i >= 0:
+                counts[starts[i]] += 1
+        news_buckets = [{"t": t, "stories": counts.get(t, 0)} for t in starts]
+        top = sorted(news_all, key=lambda e: (-e["outlets"], -e["docs"], e["date"]))[:NEWS_MARKS]
+        ev["news"] = sorted(top, key=lambda e: e["date"])
+    else:
+        ev["news"] = list(news_all)              # a copy: the list is cached and the loop below sorts in place
     for n in s.scalars(select(KgNode).where(KgNode.kind == "report", KgNode.first_seen >= s0, KgNode.first_seen <= e0)):
         p = n.props or {}
         if p.get("report_kind") != "ioc" or (actor and n.id not in rep_ids):
@@ -404,6 +471,7 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
         ev[k].sort(key=lambda x: x["date"])
     lanes.update({k: ev.get(k, []) for k in ("news", "ioc_reports", "kev", "payments")})   # always every lane
     return {"start": s0, "end": e0, "actor": actor, "lanes": lanes,
+            "news_total": len(news_all), "news_buckets": news_buckets, "news_marks": NEWS_MARKS,
             "events": [e for e in Q.EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)]}
 
 
@@ -470,7 +538,7 @@ def sources(s: Session = Depends(db)):
         meta = None
         for ds in (src.name, {"ransomwatch": "ransomwatch", "threatcluster": "threatcluster-victims"}.get(src.name)):
             if ds and (raw / ds / "SOURCE.json").exists():
-                meta = json.loads((raw / ds / "SOURCE.json").read_text())
+                meta = json.loads((raw / ds / "SOURCE.json").read_text(encoding="utf-8"))
                 break
         out.append({"name": src.name, "title": src.title, "layer": src.layer, "license": src.license, "homepage": src.base_url,
                     "kind": src.kind, "records": recs, "retrieved": (meta or {}).get("retrieved_at"),
@@ -599,6 +667,8 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
 
 app.include_router(api)
 app.include_router(news_api.make_router(db, cached))
+from . import watchlist  # noqa: E402
+app.include_router(watchlist.make_router(db))
 
 from .taxii import router as taxii_router  # noqa: E402
 

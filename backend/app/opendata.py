@@ -231,7 +231,7 @@ def refresh(ds: Dataset, fetcher: Fetcher, raw_dir: Path = RAW_DIR) -> dict:
     meta = {"id": ds.id, "title": ds.title, "homepage": ds.homepage, "license": ds.license,
             "license_url": ds.license_url, "repo": ds.repo, "branch": ds.branch,
             "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "files": files}
-    (tmp / "SOURCE.json").write_text(json.dumps(meta, indent=2))
+    (tmp / "SOURCE.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     if out_dir.exists():
         shutil.rmtree(out_dir)
     tmp.rename(out_dir)

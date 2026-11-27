@@ -353,7 +353,7 @@ def build(s: Session) -> Bundle:
         d = RAW_DIR / src_name
         if not (d / "SOURCE.json").exists():
             continue
-        for f in json.loads((d / "SOURCE.json").read_text())["files"]:
+        for f in json.loads((d / "SOURCE.json").read_text(encoding="utf-8"))["files"]:
             raw_objs = json.loads((d / f["path"]).read_text(encoding="utf-8")).get("objects", [])
             objs = [o for o in (upgrade_20(o) for o in raw_objs) if o]
             remap_markings(raw_objs, objs)
@@ -384,7 +384,7 @@ def build(s: Session) -> Bundle:
     # ---- ATT&CK: native STIX 2.1, as published
     f = RAW_DIR / "mitre-attack" / "enterprise-attack.ransomware-subset.json"
     if f.exists():
-        for o in json.loads(f.read_text())["objects"]:
+        for o in json.loads(f.read_text(encoding="utf-8"))["objects"]:
             b.add("attack-enterprise", o)
 
     # ---- MISP families that resolution attached to an actor

@@ -42,7 +42,7 @@ button, input, select { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
 /* ---------------------------------------------------------------- frame */
-.top { display: flex; align-items: center; justify-content: center; gap: 12px 8px; padding: 0 24px;   /* search + theme centred as a pair */ min-height: var(--bar-h); flex-wrap: wrap;
+.top { display: flex; align-items: center; justify-content: center; gap: 12px 8px; padding: 0 24px;   /* search centred */ min-height: var(--bar-h); flex-wrap: wrap;
   background: var(--surface); border-bottom: 1px solid var(--rule); }
 /* title block at the top of the sidebar: title, then the subtitle on its own line */
 .mark { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--bar-h); padding: 10px 12px 10px 20px;
@@ -319,7 +319,7 @@ input[type="date"]:invalid { border-color: var(--k-victim); }
 /* ---------------------------------------------------------------- accessibility layer
    Added alongside the sidebar redesign. Everything here either carries information that was
    previously colour-only, or gives a pointer-only action a keyboard and screen-reader path.
-   Colour values were checked against WCAG 2.2 AA in both themes; see docs/accessibility.md. */
+   Colour values were checked against WCAG 2.2 AA; see docs/accessibility.md. */
 
 /* Visible only to screen readers: the live region, table captions and the search label. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -350,7 +350,7 @@ input[type="date"]:invalid { border-color: var(--k-victim); }
 .linklike:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* 2.5.7 Dragging movements: the graph's pan and zoom also work as buttons. */
-.graph-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.graph-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }   /* above the graph's nodes */
 .graph-zoom button { width: 34px; height: 34px; border: 1px solid var(--edge); border-radius: var(--r);
   background: var(--surface); color: var(--ink); cursor: pointer; font-size: 16px; line-height: 1; }
 .graph-zoom button:hover { background: var(--well); }
@@ -435,3 +435,10 @@ ol.members-list { list-style: none; margin: 0; padding: 0; }
 /* narrow side columns: let bar labels wrap instead of cutting them off */
 .stack .hbar { grid-template-columns: minmax(110px, 46%) 1fr auto; }
 .stack .hbar a, .stack .hbar span.l { white-space: normal; overflow: visible; line-height: 1.25; }
+/* keyboard-reachable scrolling boxes show where focus is */
+.scroll:focus-visible, .tablewrap:focus-visible, .evlist:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* inside a scrolling box, the box scrolls both ways: one keyboard stop, not two nested ones */
+.scroll .tablewrap { overflow-x: visible; }
+.dead-link { color: var(--muted); font-size: .9em; }
+.form-status { margin: -12px 0 18px; color: var(--up); font-size: 13.5px; }
+.form-status:empty { display: none; }

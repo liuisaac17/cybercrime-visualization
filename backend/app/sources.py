@@ -70,11 +70,11 @@ class RansomWatchArchive:
         self.posts_path, self.groups_path = Path(posts_path), groups_path and Path(groups_path)
 
     def fetch_posts(self) -> Iterator[dict]:
-        yield from json.loads(self.posts_path.read_text())
+        yield from json.loads(self.posts_path.read_text(encoding="utf-8"))
 
     def fetch_groups(self) -> Iterator[dict]:
         if self.groups_path:
-            yield from json.loads(self.groups_path.read_text())
+            yield from json.loads(self.groups_path.read_text(encoding="utf-8"))
 
 
 class ThreatClusterVictims:

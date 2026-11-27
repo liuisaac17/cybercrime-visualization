@@ -4,9 +4,10 @@ App.pages.overview = {
   async render(main, st) {
     const { h, fmt, api, win, href } = App;
     const w = win();
-    const [ov, ser, top, mat, ctry, sect, news] = await Promise.all([
+    const [ov, ser, top, mat, ctry, sect, news, watch] = await Promise.all([
       api("/overview", w), api("/series", w), api("/actors/top", { ...w, limit: 15 }), api("/actors/matrix", { ...w, top: 12 }),
-      api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null)]);
+      api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null),
+      api("/watchlist/matches", w).catch(() => null)]);
     main.replaceChildren();
 
     // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
@@ -14,16 +15,25 @@ App.pages.overview = {
     const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims) : null;
     App.head(main, `Overview · ${fmt.date(ov.start)} to ${fmt.date(ov.end)}`, "Bottom Line Up Front",
       `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`
-      + (ch ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : "."));
+      + (ch && ch.c != null ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days before.` : "."));
     const facts = h("div", { class: "facts" },
       h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
       h("div", {}, h("b", { text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
-      ov.prior ? h("div", {}, h("b", { class: ch ? ch.cls : "", text: ch ? ch.text : "—" }), h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days` })) : null,
+      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", text: ch && ch.c != null ? ch.text : "—" }), h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${fmt.int(fmt.days(ov.prior.start, ov.prior.end))} days` })) : null,
       ov.top_actor ? h("div", {}, h("b", {}, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
         h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
       h("div", {}, h("b", { text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
       ov.seen_by_2plus_sources ? h("div", {}, h("b", { text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
     main.appendChild(facts);
+    // the watchlist, when anything on it shows up in this window
+    const hits = (watch?.terms || []).filter((t) => t.claims_total || t.news_total);
+    if (hits.length) {
+      main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {},
+        h("b", { text: "Watchlist: " }),
+        hits.slice(0, 4).map((t) => `${t.term} (${fmt.plural(t.claims_total, "claim")}, ${fmt.plural(t.news_total, "news document")})`).join("; ")
+          + (hits.length > 4 ? `; and ${hits.length - 4} more` : "") + " in this window. "),
+        h("a", { href: href("watchlist", "", {}), text: "See the matches" })));
+    }
 
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
@@ -60,7 +70,7 @@ App.pages.overview = {
         { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }, { key: "share", label: "Share", align: "r", fmt: (v) => fmt.pct(v, 1) },
         { key: "first", label: "First in window", fmt: fmt.date }, { key: "last", label: "Last", fmt: fmt.date }], rows: top }) });
     Charts.hbars(p2.body, top.map((r) => ({ ...r, value: r.claims })), { kind: "actor", href: (r) => href("actors", r.id),
-      sub: (r) => { const c = fmt.change(r.claims, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : h("small", { class: "muted", text: "new" }); } });
+      sub: (r) => { const c = fmt.change(r.claims, r.prior); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
     const p3 = Charts.panel(grid, { title: "Who led each period", span: 7, open: false,
       note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,

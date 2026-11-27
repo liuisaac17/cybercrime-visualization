@@ -40,7 +40,7 @@ def _prices() -> tuple[list[str], list[float]]:
     if not f.exists():
         return [], []
     days, close = [], []
-    for row in csv.DictReader(f.open()):
+    for row in csv.DictReader(f.open(encoding="utf-8", newline="")):
         try:
             days.append(row["Date"]); close.append(float(row["Close"]))
         except (KeyError, ValueError):

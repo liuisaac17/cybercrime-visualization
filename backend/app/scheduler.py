@@ -221,8 +221,9 @@ def run(args) -> int:
     live_url = settings.database_url
     db = sqlite_path(live_url)
     if db is not None:
-        if not db.exists():
-            log.error("database not found: %s (run start.bat once, or set DATABASE_URL)", db)
+        from .dbsetup import problem
+        if problem(db):
+            log.error("%s", problem(db).replace("Run start.bat (or start.sh) again", "Run start.bat (or start.sh) first"))
             return 2
         log.info("journal mode: %s", enable_wal(db))
     status = Status(Path(args.status))

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import time
 import traceback
 from collections import defaultdict
@@ -150,6 +151,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "neo4j"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    from . import dbsetup
+    db = dbsetup.sqlite_file()
+    if db is not None and dbsetup.state(db) in ("lfs-pointer", "empty", "not-sqlite"):
+        # a Git LFS pointer or a damaged file: set it aside and build/update a fresh database in its place
+        log.warning("%s", dbsetup.problem(db).split(" Run start.bat")[0] + " Building a fresh database.")
+        os.replace(db, db.with_name(db.name + (".lfs-pointer" if dbsetup.state(db) == "lfs-pointer" else ".broken")))
     engine = create_engine(settings.database_url)
     Base.metadata.create_all(engine)
     with Session(engine) as s:

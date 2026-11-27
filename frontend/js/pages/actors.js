@@ -97,7 +97,7 @@ App.pages.actors = {
       }
       const order = [...TACTICS.filter((x) => byT.has(x)), ...[...byT.keys()].filter((x) => !TACTICS.includes(x))];
       pt.body.appendChild(h("div", { class: "ttp" }, order.map((tac) => h("section", {}, h("h4", { text: tac.replace(/-/g, " ") }),
-        h("ul", {}, byT.get(tac).map((t) => h("li", {}, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener", text: t.value }) : t.value, " ",
+        h("ul", {}, byT.get(tac).map((t) => h("li", {}, t.url ? App.extLink(t.url, t.value) : t.value, " ",
           (t.label || "").replace(/^T[\d.]+\s*/, ""))))))));
     } else pt.body.appendChild(h("p", { class: "empty", text: "No ATT&CK mapping for this actor." }));
     if (a.tools.length) {
@@ -130,7 +130,7 @@ App.pages.actors = {
     if (a.reports.length) {
       const ul = h("ul", { style: { margin: 0, paddingLeft: "18px" } });
       for (const r of a.reports) ul.appendChild(h("li", { style: { marginBottom: "4px" } }, h("span", { class: "muted", text: `${fmt.date(r.date)}  ` }),
-        r.url ? h("a", { href: r.url, target: "_blank", rel: "noopener", text: r.title }) : r.title, " ",
+        r.url ? App.extLink(r.url, r.title) : r.title, " ",
         h("button", { class: "toggle", type: "button", text: "Extraction", "aria-label": `Show what was extracted from: ${r.title}`, onclick: () => showDoc(r.id) })));
       pr.body.appendChild(h("div", { class: "scroll" }, ul));
     } else pr.body.appendChild(h("p", { class: "empty", text: "None in this window." }));
@@ -162,7 +162,7 @@ App.pages.actors = {
     const pp = Charts.panel(grid, { title: "How this actor was resolved", span: 7,
       note: "Every source record merged into this actor, and the decisions that merged them. Confidence is on STIX's 0–100 scale." });
     pp.body.appendChild(h("ul", { class: "members", style: { paddingLeft: "18px", margin: "0 0 8px" } }, a.members.map((m) => h("li", {},
-      h("b", { text: m.name }), h("span", { class: "muted", text: ` ${m.kind} in ` }), m.url ? h("a", { href: m.url, target: "_blank", rel: "noopener", text: m.source_title || m.source }) : (m.source_title || m.source)))));
+      h("b", { text: m.name }), h("span", { class: "muted", text: ` ${m.kind} in ` }), m.url ? App.extLink(m.url, m.source_title || m.source) : (m.source_title || m.source)))));
     if (a.resolution.length) Charts.renderTable(pp.body, { rows: a.resolution, sortable: false, columns: [
       { key: "a", label: "Record" }, { key: "b", label: "Merged with" }, { key: "method", label: "Rule" },
       { key: "confidence", label: "Conf.", align: "r" }, { key: "evidence", label: "Evidence", cls: "evidence" }] });
@@ -195,6 +195,6 @@ async function showDoc(ref) {
   for (const e of d.extractions) (kinds[e.kind] = kinds[e.kind] || new Set()).add(e.norm);
   body.appendChild(h("dl", { class: "side", style: { border: 0, padding: 0 } }, Object.entries(kinds).flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: [...v].join(", ") })])));
   if (d.source_tags) body.appendChild(h("p", { class: "note", text: `The source's own tags: ${Object.entries(d.source_tags).filter(([, v]) => v && v.length).map(([k, v]) => `${k}: ${[].concat(v).slice(0, 8).join(", ")}`).join("; ")}` }));
-  if (d.url) body.appendChild(h("p", {}, h("a", { href: d.url, target: "_blank", rel: "noopener", text: "Original" })));
+  if (d.url) body.appendChild(h("p", {}, App.extLink(d.url, "Original", { label: `Original of ${d.title}` })));
   App.$("#dlg").showModal();
 }

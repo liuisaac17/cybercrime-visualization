@@ -6,9 +6,10 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Cybercrime news clusters, ransomware leak-site claims, actors, indicators, wallets and vulnerabilities from open sources, resolved into one knowledge graph.">
   <title>Overview · Cybercrime Visualization</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261122b">
+  <link rel="stylesheet" href="app.css?v=20261127d">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -21,6 +22,7 @@
   <nav class="pages" aria-label="Pages">
     <a href="#/overview" data-page="overview">Overview</a>
     <a href="#/news" data-page="news">News &amp; clusters</a>
+    <a href="#/watchlist" data-page="watchlist">Watchlist</a>
     <a href="#/timeline" data-page="timeline">Timeline</a>
     <a href="#/graph" data-page="graph">Graph</a>
     <a href="#/actors" data-page="actors">Actors</a>
@@ -86,15 +88,16 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261122b"></script>
-<script src="js/charts.js?v=20261122b"></script>
-<script src="js/timebar.js?v=20261122b"></script>
-<script src="js/pages/overview.js?v=20261122b"></script>
-<script src="js/pages/news.js?v=20261122b"></script>
-<script src="js/pages/timeline.js?v=20261122b"></script>
-<script src="js/pages/graph.js?v=20261122b"></script>
-<script src="js/pages/actors.js?v=20261122b"></script>
-<script src="js/pages/sources.js?v=20261122b"></script>
-<script>App.start();</script>
+<script src="js/core.js?v=20261127d"></script>
+<script src="js/charts.js?v=20261127d"></script>
+<script src="js/timebar.js?v=20261127d"></script>
+<script src="js/pages/overview.js?v=20261127d"></script>
+<script src="js/pages/news.js?v=20261127d"></script>
+<script src="js/pages/watchlist.js?v=20261127d"></script>
+<script src="js/pages/timeline.js?v=20261127d"></script>
+<script src="js/pages/graph.js?v=20261127d"></script>
+<script src="js/pages/actors.js?v=20261127d"></script>
+<script src="js/pages/sources.js?v=20261127d"></script>
+<script src="js/boot.js?v=20261127d"></script>
 </body>
 </html>

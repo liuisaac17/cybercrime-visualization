@@ -117,7 +117,9 @@ const Charts = (() => {
       tbl.replaceChildren(...[tbl.querySelector("caption"), thead, tbody].filter(Boolean));
     };
     draw();
-    el.appendChild(h("div", { class: "tablewrap" }, tbl));   // scrolls sideways on narrow screens
+    const wrap = h("div", { class: "tablewrap" }, tbl);       // scrolls sideways on narrow screens
+    el.appendChild(wrap);
+    if (!el.closest(".scroll")) App.scrollable(wrap, caption || "Table");
     return tbl;
   }
 
@@ -128,8 +130,8 @@ const Charts = (() => {
     if (!buckets.length) { el.appendChild(h("p", { class: "empty", text: "No data in this window." })); return; }
     const W = el.clientWidth || 600;
     const M = { t: 22, r: 8, b: 26, l: 44 };
-    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "img")
-      .attr("aria-label", `${label} per ${granularity}`);
+    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "group")
+      .attr("aria-label", `${label} per ${granularity}. Each bar can be reached with Tab; the Table button lists every value.`);
     const x = d3.scaleBand(buckets.map((b) => b.t), [M.l, W - M.r]).paddingInner(buckets.length > 80 ? 0.12 : 0.22);
     const max = d3.max(buckets, (b) => b.claims) || 1;
     const y = d3.scaleLinear([0, max], [height - M.b, M.t]).nice(4);
@@ -172,7 +174,7 @@ const Charts = (() => {
     svg.append("g").selectAll("rect").data(buckets).join("rect").attr("class", "hit")
       .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
       .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null)
-      .attr("role", onPick ? "button" : null)
+      .attr("role", onPick ? "button" : "img")
       .attr("aria-label", (b) => `${span(b)}: ${fmt.int(b.claims)} ${label}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
       .style("cursor", onPick ? "pointer" : null)
       .on("pointerenter focus", (evt, b) => {
@@ -198,8 +200,8 @@ const Charts = (() => {
     if (!buckets.length || !buckets.some(total)) { el.appendChild(h("p", { class: "empty", text: `No ${label} in this window.` })); return; }
     const W = el.clientWidth || 600;
     const M = { t: 12, r: 8, b: 26, l: 44 };
-    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "img")
-      .attr("aria-label", `${label} per ${granularity}, by source type. The Table button lists every value.`);
+    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "group")
+      .attr("aria-label", `${label} per ${granularity}, by source type. Each column can be reached with Tab; the Table button lists every value.`);
     const x = d3.scaleBand(buckets.map((b) => b.t), [M.l, W - M.r]).paddingInner(buckets.length > 80 ? 0.1 : 0.2);
     const y = d3.scaleLinear([0, d3.max(buckets, total) || 1], [height - M.b, M.t]).nice(4);
     const g = svg.append("g").attr("class", "grid");
@@ -235,7 +237,7 @@ const Charts = (() => {
     };
     svg.append("g").selectAll("rect").data(buckets).join("rect").attr("class", "hit")
       .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
-      .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null).attr("role", onPick ? "button" : null)
+      .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null).attr("role", onPick ? "button" : "img")
       .attr("aria-label", (b) => `${span(b)}: ${fmt.int(total(b))} ${label}; ${series.filter((s) => b.by_type[s.key]).map((s) => `${fmt.int(b.by_type[s.key])} ${s.label}`).join(", ")}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
       .style("cursor", onPick ? "pointer" : null)
       .on("pointerenter focus", (evt, b) => {
@@ -272,7 +274,7 @@ const Charts = (() => {
     const rowH = 26, top = 22;
     const labW = Math.min(170, W * 0.28);
     const H = top + rows.length * rowH + 4;
-    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by actor and period`);
+    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "group").attr("aria-label", `${label} by actor and period`);
     const x = d3.scaleBand(columns, [labW, W]).paddingInner(0.08);
     const max = d3.max(rows, (r) => d3.max(r.cells)) || 1;
     const ramp = SEQ();

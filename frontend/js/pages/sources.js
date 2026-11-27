@@ -118,7 +118,7 @@ App.pages.sources = {
     const fbox = h("div", { class: "scroll" });
     pf.body.appendChild(fbox);
     Charts.renderTable(fbox, { rows: feeds.feeds, initialSort: { key: "kind", dir: 1 }, caption: "Configured web feeds and their last result", columns: [
-      { key: "title", label: "Feed", render: (f) => h("span", {}, f.homepage ? h("a", { href: f.homepage, target: "_blank", rel: "noopener", text: f.title }) : f.title,
+      { key: "title", label: "Feed", render: (f) => h("span", {}, f.homepage ? App.extLink(f.homepage, f.title) : f.title,
         f.queries?.length ? h("span", { class: "muted", text: ` (${f.queries.length} searches)` }) : null, f.enabled ? null : h("span", { class: "muted", text: " (disabled)" })) },
       { key: "kind", label: "Type", render: (f) => App.pages.news.typeChip(f.kind) },
       { key: "status", label: "Last read", render: (f) => { const [c, t] = fstat(f); return h("span", { class: c, text: f.last_fetch ? `${t}, ${fmt.ago(f.last_fetch)}` : t }); } },
@@ -138,7 +138,7 @@ App.pages.sources = {
     // sources table
     const ps = Charts.panel(grid, { title: "Sources", note: "Each source's license, when it was last retrieved, what was loaded, and the TAXII collection that serves it as STIX 2.1." });
     Charts.renderTable(ps.body, { sortable: false, rows: src.sources, columns: [
-      { key: "title", label: "Source", render: (s) => s.homepage ? h("a", { href: s.homepage, target: "_blank", rel: "noopener", text: s.title || s.name }) : (s.title || s.name) },
+      { key: "title", label: "Source", render: (s) => s.homepage ? App.extLink(s.homepage, s.title || s.name) : (s.title || s.name) },
       { key: "layer", label: "Kind" }, { key: "license", label: "License" },
       { key: "retrieved", label: "Retrieved", render: (s) => s.retrieved ? fmt.date(s.retrieved) : (s.kind === "api" ? "live" : "—") },
       { key: "records", label: "Loaded", render: (s) => Object.entries(s.records).map(([k, v]) => `${fmt.int(v)} ${k.replace("_", " ")}`).join(", ") || "—" },
@@ -163,6 +163,6 @@ async function showDocId(id) {
   p.append(d.text.slice(at));
   body.appendChild(p);
   if (d.source_tags) body.appendChild(h("p", { class: "note", text: `ThreatCluster's own tags: ${Object.entries(d.source_tags).filter(([, v]) => v && v.length).map(([k, v]) => `${k}: ${[].concat(v).slice(0, 8).join(", ")}`).join("; ")}` }));
-  if (d.url) body.appendChild(h("p", {}, h("a", { href: d.url, target: "_blank", rel: "noopener", text: "Original" })));
+  if (d.url) body.appendChild(h("p", {}, App.extLink(d.url, "Original", { label: `Original of ${d.title}` })));
   App.$("#dlg").showModal();
 }

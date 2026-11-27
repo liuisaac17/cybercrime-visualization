@@ -4,7 +4,7 @@
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
-  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
+  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
@@ -55,8 +55,12 @@ const App = (() => {
       if (s < 86400 * 2) return `${Math.round(s / 3600)} h ago`;
       return `${Math.round(s / 86400)} days ago`;
     },
+    // A change is a percentage only when the earlier figure is big enough for one to mean something: 2 -> 8 is
+    // "+300%", which reads as alarming and says little. Below MIN_BASE the earlier count is shown instead.
     change(now, before) {
-      if (before == null || before === 0) return null;
+      if (before == null) return null;
+      if (before === 0) return now ? { c: null, text: "new", cls: "muted" } : null;
+      if (before < 20) return { c: null, text: `was ${nf.format(before)}`, cls: "muted" };
       const c = (now - before) / before;
       return { c, text: `${c > 0 ? "+" : ""}${(c * 100).toFixed(0)}%`, cls: c > 0 ? "delta-up" : c < 0 ? "delta-down" : "" };
     },
@@ -99,6 +103,34 @@ const App = (() => {
     hide() { tipEl().style.display = "none"; },
   };
 
+  // ---------- external links: only http(s) (a "javascript:" or "data:" URL from a feed would run code when clicked),
+  // always in a new tab without access to this page, and a page the link checker found gone is text, not a link
+  function safeUrl(u) {
+    try { const x = new URL(String(u || ""), location.href); return x.protocol === "https:" || x.protocol === "http:" ? x.href : null; }
+    catch (e) { return null; }
+  }
+  function extLink(url, text, { dead = false, label } = {}) {
+    const href = safeUrl(url);
+    if (!href) return h("span", { text });
+    if (dead) return h("span", {}, h("span", { text }), h("span", { class: "dead-link", text: " (original page not found)" }));
+    return h("a", { href, target: "_blank", rel: "noopener noreferrer", text, "aria-label": `${label || text} (opens in a new tab)` });
+  }
+
+  // ---------- a scrolling box must be reachable by keyboard (WCAG 2.1.1): focusable, named, a region
+  function scrollable(el, label) {
+    if (!el || el.hasAttribute("tabindex")) return;
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("role", "region");
+    el.setAttribute("aria-label", `${label} (scrolls)`);
+  }
+  function markScrollables(root) {
+    root.querySelectorAll(".scroll, .evlist").forEach((el) => {
+      const sec = el.closest("section");
+      const name = sec?.querySelector("h2")?.textContent?.trim() || "List";
+      scrollable(el, name);
+    });
+  }
+
   // ---------- routing
   function parse() {
     const raw = location.hash.replace(/^#\/?/, "");
@@ -136,6 +168,15 @@ const App = (() => {
     const r = await fetch(`/api${path}${qs.toString() ? "?" + qs : ""}`, { signal: ctrl?.signal });
     if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
     return r.json();
+  }
+  // writes (the watchlist): JSON, so the server can tell them from cross-site form posts
+  async function send(method, path, body) {
+    const r = await fetch(`/api${path}`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) {
+      const j = await r.json().catch(() => null);
+      throw new Error((j && (typeof j.detail === "string" ? j.detail : j.detail?.[0]?.msg)) || `${r.status}`);
+    }
+    return r.status === 204 ? null : r.json();
   }
   const win = () => ({ start: state.start, end: state.end });
 
@@ -220,6 +261,7 @@ const App = (() => {
     const view = JSON.stringify([state.page, state.rest]);
     try {
       await page.render(main, state, ctrl.signal);
+      markScrollables(main);
       if (view !== lastView) { lastView = view; playEnter(main); }
       announce(`${PAGE_TITLE[state.page] || "Overview"} loaded, ${$("#window-span").textContent}.`);
     } catch (e) {
@@ -341,11 +383,17 @@ const App = (() => {
   async function fetchMeta() {
     try {
       const r = await fetch("/api/meta", { cache: "no-store" });
-      return r.ok ? widen(await r.json()) : "busy";
+      if (r.ok) return widen(await r.json());
+      if (r.status === 503) {                    // a setup problem the server can describe (e.g. no database)
+        const j = await r.json().catch(() => null);
+        if (j && j.problem) return { problem: j.detail };
+      }
+      return "busy";
     } catch (e) { return null; }
   }
   async function pollMeta() {
     const m = await fetchMeta();
+    if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; $("#fresh .dot").className = "dot off"; } return; }
     if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying…"; return; }
     if (!m) { if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; } return; }
     if (m.data_version !== meta.data_version) {
@@ -385,6 +433,17 @@ const App = (() => {
     // for about two minutes before saying it is down.
     for (let i = 0; i < 40; i++) {
       const m = await fetchMeta();
+      if (m && m.problem) {
+        $("#main").replaceChildren(h("h1", { class: "lede", text: "The database isn't available." }), h("p", { class: "sub", text: m.problem }));
+        if ($("#fresh-text")) { $("#fresh-text").textContent = "No database."; $("#fresh .dot").className = "dot off"; }
+        return;
+      }
+      if (m && m !== "busy" && !m.first) {        // answered, but there is no data to show (e.g. an empty database)
+        $("#main").replaceChildren(h("h1", { class: "lede", text: "The database has no data yet." }),
+          h("p", { class: "sub", text: "The server is running but found no leak-site claims to show. Close this window's server (Ctrl+C) and run start.bat again: it builds the database from the bundled datasets when it is missing or empty." }));
+        if ($("#fresh-text")) { $("#fresh-text").textContent = "No data in the database."; $("#fresh .dot").className = "dot off"; }
+        return;
+      }
       if (m && m !== "busy") { meta = m; break; }
       const busy = m === "busy";
       if ($("#fresh-text")) $("#fresh-text").textContent = busy ? "The local server is preparing data…" : "Waiting for the local server…";
@@ -409,6 +468,6 @@ const App = (() => {
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce,
+  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

@@ -254,9 +254,9 @@ def summarize(st: _Story) -> dict:
     cves = Counter()
     countries = Counter()
     for d in docs:
-        actors.update(set(d.actors))
-        cves.update(d.cves)
-        countries.update(set(d.countries))
+        actors.update(sorted(set(d.actors)))       # sorted: equal counts keep the same order on every run
+        cves.update(sorted(d.cves))                 # (a set's order changes with Python's hash seed)
+        countries.update(sorted(set(d.countries)))
     threat = max((d.meta.get("threat_score") or 0) for d in docs)
     score = (10 * math.log2(1 + len(outlets)) + 4 * math.log2(1 + len(docs)) + 3 * (len(kinds) - 1)
              + 2 * max((WEIGHT.get(c, 1) for c in cats), default=0) + threat / 10)

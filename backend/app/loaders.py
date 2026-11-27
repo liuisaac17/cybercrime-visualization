@@ -61,7 +61,7 @@ def source(s: Session, name: str, kind: str = "archive") -> Source:
 
 def dataset_sha(ds_dir: Path) -> str:
     """Version of a dataset = hash of its SOURCE.json file list (content hashes)."""
-    meta = json.loads((ds_dir / "SOURCE.json").read_text())
+    meta = json.loads((ds_dir / "SOURCE.json").read_text(encoding="utf-8"))
     return hashlib.sha256(json.dumps(sorted((f["path"], f["sha256"]) for f in meta["files"])).encode()).hexdigest()
 
 
@@ -146,7 +146,7 @@ def load_incidents(s: Session, raw: Path = RAW_DIR) -> int:
         cl = classify(r.get("title") or "", r.get("summary") or "", len(ents.get("ransomware_group") or []))
         s.add(Document(source_id=src.id, source_key=key, kind="incident-report",
                        title=(r.get("title") or "")[:500], body=r.get("summary"), published=_date(r.get("first_reported")),
-                       url=f"https://threatcluster.io/threats/{r['cluster_id']}",
+                       url=r.get("url") or f"https://threatcluster.io/cluster/{r['cluster_id']}",   # the dataset's own link
                        meta={"entities": ents, "keywords": r.get("keywords") or [],
                              "article_count": r.get("article_count"), "last_reported": _date(r.get("last_reported")),
                              "threat_score": r.get("threat_score"), "severity_score": r.get("severity_score"),
@@ -206,7 +206,7 @@ def load_stix_ioc_bundles(s: Session, name: str, raw: Path = RAW_DIR) -> dict:
         return {}
     src = source(s, name)
     _clear_reports(s, src)
-    meta = json.loads((d / "SOURCE.json").read_text())
+    meta = json.loads((d / "SOURCE.json").read_text(encoding="utf-8"))
     n_rep = n_ind = 0
     for f in meta["files"]:
         bundle = json.loads((d / f["path"]).read_text(encoding="utf-8"))
@@ -273,7 +273,7 @@ def load_eset(s: Session, raw: Path = RAW_DIR) -> dict:
         return {}
     src = source(s, "eset-iocs")
     _clear_reports(s, src)
-    meta = json.loads((d / "SOURCE.json").read_text())
+    meta = json.loads((d / "SOURCE.json").read_text(encoding="utf-8"))
     folders = sorted({f["path"].split("/")[0] for f in meta["files"]})
     n_rep = n_ind = 0
     for fo in folders:
@@ -298,7 +298,7 @@ def load_eset(s: Session, raw: Path = RAW_DIR) -> dict:
                         rows_out.append((t, norm_indicator(t, v), (desc or "")[:300] or None, _date(cell.get("first seen"))))
         sha_file = d / fo / "samples.sha256"
         if sha_file.exists():
-            for line in sha_file.read_text().splitlines():
+            for line in sha_file.read_text(encoding="utf-8").splitlines():
                 h = line.strip().split()[0] if line.strip() else ""
                 if re.fullmatch(r"[0-9a-fA-F]{64}", h):
                     rows_out.append(("sha256", h.lower(), None, None))
@@ -340,7 +340,7 @@ def load_attack(s: Session, raw: Path = RAW_DIR) -> dict:
         return {}
     src = source(s, "mitre-attack")
     _clear_records(s, src)
-    objs = json.loads(f.read_text())["objects"]
+    objs = json.loads(f.read_text(encoding="utf-8"))["objects"]
     by_id = {o["id"]: o for o in objs}
     rec_by_stix = {}
     for o in objs:
