@@ -65,7 +65,9 @@ def main() -> int:
     DIST.mkdir(exist_ok=True)
     gz = DIST / ASSET
     print(f"packing {DB} ({DB.stat().st_size / 1e6:.0f} MB) ...")
-    with open(DB, "rb") as src, gzip.open(gz, "wb", compresslevel=6) as dst:
+    # mtime=0 and no file name in the header: the same database always packs to the same bytes (and hash)
+    with open(DB, "rb") as src, open(gz, "wb") as raw, gzip.GzipFile(filename="", mode="wb", compresslevel=6,
+                                                                       fileobj=raw, mtime=0) as dst:
         shutil.copyfileobj(src, dst, 1 << 20)
     slug = repo_slug()
     m = {"tag": a.tag, "url": f"https://github.com/{slug}/releases/download/{a.tag}/{ASSET}",

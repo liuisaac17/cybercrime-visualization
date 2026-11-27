@@ -29,6 +29,8 @@ graphify-out/.graphify_detect.json
 graphify-out/.graphify_analysis.json
 graphify-out/cache/
 
+# the database is published as a GitHub Release (db/DATABASE.json says which); app.dbsetup downloads it
+db/cti.sqlite
 # published database: packed copies and leftovers of a download or update
 dist/
 db/*.old
