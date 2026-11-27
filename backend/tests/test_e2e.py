@@ -134,3 +134,17 @@ def test_no_accessibility_violations(base_url, browser, viewport):
             found.setdefault(f"{target}: {v['id']} ({v['impact']})", [n["target"] for n in v["nodes"]][:3])
     ctx.close()
     assert not found, found
+
+
+def test_a_story_opens_what_was_extracted(base_url, browser):
+    """The News story page opens the extraction viewer defined in sources.js (the scripts share one global scope);
+    ESLint can't see across files, so this checks it works in the page."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    story = httpx.get(f"{base_url}/api/news/stories", params={"limit": 1}).json()["rows"][0]["id"]
+    _open(page, f"{base_url}/#/news/{story}")
+    page.get_by_role("button", name="Show what was extracted from").first.click()
+    page.wait_for_selector("#dlg[open] #dlg-title", timeout=15_000)
+    assert page.inner_text("#dlg-title") and not errors, errors
+    page.close()

@@ -16,6 +16,7 @@ export default [
       globals: {
         ...globals.browser,
         App: "writable", Charts: "readonly", Timebar: "readonly", d3: "readonly", topojson: "readonly",
+        showDocId: "readonly",       // sources.js: the extraction viewer, also opened from a story on the News page
       },
     },
     rules: {
