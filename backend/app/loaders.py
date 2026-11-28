@@ -42,7 +42,12 @@ SOURCE_META = {
     "ransomware-tool-matrix": ("Ransomware Tool Matrix", "knowledge", "https://github.com/BushidoUK/Ransomware-Tool-Matrix", "CC BY 4.0"),
     "ransomware-vuln-matrix": ("Ransomware Vulnerability Matrix", "knowledge", "https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix", "CC BY 4.0"),
     "cisa-kev": ("CISA Known Exploited Vulnerabilities", "knowledge", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", "CC0 1.0"),
-    "ransomwhere": ("Ransomwhere payments", "ledger", "https://ransomwhe.re", "see ransomwhe.re"),
+    "ransomwhere": ("Ransomwhere payments", "ledger", "https://ransomwhe.re", "MIT (code); crowd-sourced data"),
+    "hhs-ocr-breaches": ("HHS OCR health-data breach portal", "statistics", "https://ocrportal.hhs.gov/ocr/breach/breach_report_hip.jsf", "Public domain (US government work)"),
+    "hibp-breaches": ("Have I Been Pwned breaches", "statistics", "https://haveibeenpwned.com", "CC BY 4.0 (Have I Been Pwned)"),
+    "fbi-ic3": ("FBI IC3 annual reports", "statistics", "https://www.ic3.gov/AnnualReport/Reports", "Public domain (US government work)"),
+    "jpcert-phishurl": ("JPCERT/CC phishing URL list (counts)", "statistics", "https://github.com/JPCERTCC/phishurl-list", "No licence stated: counts only"),
+    "vcdb": ("VERIS Community Database", "statistics", "https://github.com/vz-risk/VCDB", "CC BY-SA 4.0"),
     "ransomlook-crypto": ("RansomLook wallets", "ledger", "https://www.ransomlook.io", "CC BY 4.0"),
     "ledger-btc": ("Bitcoin ledger (Esplora / mempool.space)", "ledger", "https://mempool.space", "public blockchain"),
 }
@@ -549,4 +554,6 @@ def load_all(s: Session, raw: Path = RAW_DIR) -> dict:
     stats["ransomware-tool-matrix"] = load_tool_matrix(s, raw)
     stats["ransomware-vuln-matrix"] = load_vuln_matrix(s, raw)
     stats["cisa-kev"] = load_kev(s, raw)
+    from . import crimedata                      # crime statistics (HHS, HIBP, IC3, JPCERT, VCDB); imported here to avoid a cycle
+    stats["crimedata"] = crimedata.load_all(s, raw)
     return stats

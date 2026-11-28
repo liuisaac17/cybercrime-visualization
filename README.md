@@ -101,17 +101,21 @@ Every page follows one **time window**, set at the top: preset buttons (30 days 
 | [MITRE ATT&CK](https://attack.mitre.org) | actor knowledge | ransomware software and the groups that use it, with techniques | ATT&CK Terms of Use |
 | [MISP galaxy](https://github.com/MISP/misp-galaxy) | actor knowledge, wallets | ransomware families and aliases; 17 validated wallets | CC0 / BSD-2 |
 | [Ransomware Tool](https://github.com/BushidoUK/Ransomware-Tool-Matrix) and [Vulnerability](https://github.com/BushidoUK/Ransomware-Vulnerability-Matrix) Matrices | actor knowledge | tools and CVEs per group | CC BY 4.0 |
-| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | vulnerabilities | 1,748 CVEs with the ransomware-use flag | CC0 |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | vulnerabilities | 1,808 CVEs with the ransomware-use flag | CC0 |
 | BTC-USD daily close | ledger | for valuing payments | public market data |
 | **Live, via update.bat** | | | |
 | [RansomLook](https://www.ransomlook.io) | leak-site posts, wallets | new posts since the newest stored one; Bitcoin wallets | CC BY 4.0 |
 | [Ransomware.live](https://www.ransomware.live) | leak-site posts | new posts, with country and sector; only with a free `RANSOMWARELIVE_API_KEY` from https://my.ransomware.live (the keyless API was retired) | CC BY 4.0 |
-| [Ransomwhere](https://ransomwhe.re) | wallets, payments | crowd-sourced ransom addresses with transactions | see site |
+| [Ransomwhere](https://ransomwhe.re) | wallets, payments | crowd-sourced ransom addresses with transactions | MIT (code); crowd-sourced data |
 | Bitcoin ledger ([mempool.space](https://mempool.space) API) | payments | incoming payments into known wallets, valued in USD | public blockchain |
 | [ThreatFox](https://threatfox.abuse.ch) | IoCs | only with a free `ABUSECH_AUTH_KEY` | CC0 |
 | **News feeds** (26 enabled in `news_feeds.json`) | unstructured text | BleepingComputer, The Record, The Hacker News, Krebs, Dark Reading, SecurityWeek, Help Net Security, CyberScoop, The Register, Infosecurity, DataBreaches.net, Google News searches; Talos, Unit 42, ESET, Sophos, Microsoft, Check Point, Securelist, DFIR Report, Malwarebytes, SANS ISC, CISA advisories; infosec.exchange hashtags, r/cybersecurity; LinkedIn articles and posts found by Bing search | each publisher's; headlines and short excerpts only, linked to the original |
 
-The bundled database has no Ransomwhere, RansomLook or ledger data (they can only be fetched live), so the payments lane is empty until you run update.bat. Sophos IoCs are not included because that repository has no license.
+The bundled database has Ransomwhere addresses and payments (11,203 wallets, 19,261 transactions), but no RansomLook or ledger data (they can only be fetched live), so the ledger-checked payments stay empty until you run update.bat. Sophos IoCs are not included because that repository has no license.
+
+### Crime statistics
+
+Besides leak-site claims, five real-world datasets cover other kinds of cybercrime: the HHS OCR health-data breach portal, Have I Been Pwned breaches, the FBI IC3 annual reports (complaints and losses by crime type, 2018 to 2025), JPCERT/CC phishing URL counts per month and brand, and the VERIS Community Database of coded incidents. They are partial views, not crime counts. `docs/datasets.md` says for each one what it is, what it is not, its licence, row counts and caveats, plus a table of which source covers which crime type and the datasets that were checked and rejected. From `backend/`: `python -m app.crimedata fetch` downloads them into `data/raw/<id>/` with a `SOURCE.json` (upstream URL, licence, SHA-256), `python -m app.crimedata load` fills the tables, `python -m app.crimedata status` shows rows and dates; `update.bat` does fetch and load as the `crimedata` stage (`--skip crimedata` to leave it out). After changing `taxonomy.py`, `python -m app.news reclassify` recomputes the news categories and stories.
 
 ## News, blogs, social and LinkedIn posts
 

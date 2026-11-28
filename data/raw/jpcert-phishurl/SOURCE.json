@@ -1,0 +1,771 @@
+{
+  "id": "jpcert-phishurl",
+  "title": "JPCERT/CC phishing URL list: counts per month and spoofed brand",
+  "publisher": "JPCERT/CC (Japan Computer Emergency Response Team Coordination Center)",
+  "homepage": "https://github.com/JPCERTCC/phishurl-list",
+  "license": "No licence stated by the publisher: only aggregate counts are stored, never the URLs",
+  "license_url": "https://github.com/JPCERTCC/phishurl-list",
+  "what_it_is": "How many phishing URLs, and on how many distinct host names, JPCERT/CC confirmed each month for each spoofed brand.",
+  "caveats": [
+    "These are URLs JPCERT/CC confirmed, mostly targeting Japan: not phishing worldwide.",
+    "Counts reflect JPCERT/CC's collection effort, not all phishing; a change in a month may be a change in effort.",
+    "One campaign can register many URLs, so URL counts overstate the number of campaigns (hosts is closer).",
+    "The repository states no licence, so the URLs themselves are not stored or shown, only counts."
+  ],
+  "repo": "JPCERTCC/phishurl-list",
+  "branch": "main",
+  "files": [
+    {
+      "path": "phishing_monthly.csv",
+      "bytes": 169706,
+      "sha256": "a735c55d515190bae9da8ba568d48e945a7d9ce39cfc9391ba78d5b2389a0014",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list",
+      "filter": "aggregated from the 93 monthly files below: URLs per month and brand, and distinct host names; the URLs themselves are not kept"
+    },
+    {
+      "path": "2019/201901.csv",
+      "bytes": 26142,
+      "sha256": "98fb48b3be5cc04b083e44f5288221bac66b4966c98bc7135e6a2271197252c3",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201901.csv",
+      "upstream_sha256": "98fb48b3be5cc04b083e44f5288221bac66b4966c98bc7135e6a2271197252c3",
+      "stored": false
+    },
+    {
+      "path": "2019/201902.csv",
+      "bytes": 32347,
+      "sha256": "e9f4eca11147640c44d9752bb485a57049c87198313957b5df208f07f7133373",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201902.csv",
+      "upstream_sha256": "e9f4eca11147640c44d9752bb485a57049c87198313957b5df208f07f7133373",
+      "stored": false
+    },
+    {
+      "path": "2019/201903.csv",
+      "bytes": 46287,
+      "sha256": "e418147cd89390e8a2986d9598f2a507d4ab136499f35e47fce9b06343504e24",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201903.csv",
+      "upstream_sha256": "e418147cd89390e8a2986d9598f2a507d4ab136499f35e47fce9b06343504e24",
+      "stored": false
+    },
+    {
+      "path": "2019/201904.csv",
+      "bytes": 30850,
+      "sha256": "2928487e6351a7eb135c10a38ca4066459953113718d6642715d69667c4065df",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201904.csv",
+      "upstream_sha256": "2928487e6351a7eb135c10a38ca4066459953113718d6642715d69667c4065df",
+      "stored": false
+    },
+    {
+      "path": "2019/201905.csv",
+      "bytes": 40604,
+      "sha256": "01252325db148f51a2b2f2f033f218b76776a106073823663beecee0cb5a0f07",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201905.csv",
+      "upstream_sha256": "01252325db148f51a2b2f2f033f218b76776a106073823663beecee0cb5a0f07",
+      "stored": false
+    },
+    {
+      "path": "2019/201906.csv",
+      "bytes": 34964,
+      "sha256": "d95de512f47ebcd39025be462f3e11e8a700a97193abd884996a6d7264cf7556",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201906.csv",
+      "upstream_sha256": "d95de512f47ebcd39025be462f3e11e8a700a97193abd884996a6d7264cf7556",
+      "stored": false
+    },
+    {
+      "path": "2019/201907.csv",
+      "bytes": 58679,
+      "sha256": "7fd1cb02ba88fbec62503afcf9c2574312e52522edf25d985b2dac0863237b35",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201907.csv",
+      "upstream_sha256": "7fd1cb02ba88fbec62503afcf9c2574312e52522edf25d985b2dac0863237b35",
+      "stored": false
+    },
+    {
+      "path": "2019/201908.csv",
+      "bytes": 52188,
+      "sha256": "6d91bf27987a666b684e719efad0867c81325fb8ed7b58f697996c7996325072",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201908.csv",
+      "upstream_sha256": "6d91bf27987a666b684e719efad0867c81325fb8ed7b58f697996c7996325072",
+      "stored": false
+    },
+    {
+      "path": "2019/201909.csv",
+      "bytes": 49166,
+      "sha256": "7b2a38743a6d4942143e64960db317157b465ffd5a41e6e5dd81833bc254a21f",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201909.csv",
+      "upstream_sha256": "7b2a38743a6d4942143e64960db317157b465ffd5a41e6e5dd81833bc254a21f",
+      "stored": false
+    },
+    {
+      "path": "2019/201910.csv",
+      "bytes": 45638,
+      "sha256": "51f72ca8dab948b3d48a4b99ee942488983a39d31a28daedb9f6c23d2ebcc218",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201910.csv",
+      "upstream_sha256": "51f72ca8dab948b3d48a4b99ee942488983a39d31a28daedb9f6c23d2ebcc218",
+      "stored": false
+    },
+    {
+      "path": "2019/201911.csv",
+      "bytes": 40169,
+      "sha256": "68f4b69a79a2693b360bb575612059cd91bc6f77f17dca146ffee9b8fedcba48",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201911.csv",
+      "upstream_sha256": "68f4b69a79a2693b360bb575612059cd91bc6f77f17dca146ffee9b8fedcba48",
+      "stored": false
+    },
+    {
+      "path": "2019/201912.csv",
+      "bytes": 51369,
+      "sha256": "e2a01d988e830bff6a555b08182b3a4bd3b803da3a9b9b6fc64b6d6d5a3ce662",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2019/201912.csv",
+      "upstream_sha256": "e2a01d988e830bff6a555b08182b3a4bd3b803da3a9b9b6fc64b6d6d5a3ce662",
+      "stored": false
+    },
+    {
+      "path": "2020/202001.csv",
+      "bytes": 56654,
+      "sha256": "935de963c13f45312ff54226730448717e76e49d6c760370aff0f306117d400e",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202001.csv",
+      "upstream_sha256": "935de963c13f45312ff54226730448717e76e49d6c760370aff0f306117d400e",
+      "stored": false
+    },
+    {
+      "path": "2020/202002.csv",
+      "bytes": 69849,
+      "sha256": "c7f0168dced4c0f2c4e2f7baff1ab3fc3d07313dbc5f329cd89760394fa5fa7c",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202002.csv",
+      "upstream_sha256": "c7f0168dced4c0f2c4e2f7baff1ab3fc3d07313dbc5f329cd89760394fa5fa7c",
+      "stored": false
+    },
+    {
+      "path": "2020/202003.csv",
+      "bytes": 101259,
+      "sha256": "f35f8214315732887d285ef7e295bc4ce6989b472f45ad1cf0701b365ca6d103",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202003.csv",
+      "upstream_sha256": "f35f8214315732887d285ef7e295bc4ce6989b472f45ad1cf0701b365ca6d103",
+      "stored": false
+    },
+    {
+      "path": "2020/202004.csv",
+      "bytes": 81929,
+      "sha256": "272c99abdcceec239a97f3b01f09db879979dde64abe9c2fb748f6adc3b8adef",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202004.csv",
+      "upstream_sha256": "272c99abdcceec239a97f3b01f09db879979dde64abe9c2fb748f6adc3b8adef",
+      "stored": false
+    },
+    {
+      "path": "2020/202005.csv",
+      "bytes": 56605,
+      "sha256": "50bebc2e96d65a79db3921e15c388645f910cf3a8a7b432a55be800e5f82927c",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202005.csv",
+      "upstream_sha256": "50bebc2e96d65a79db3921e15c388645f910cf3a8a7b432a55be800e5f82927c",
+      "stored": false
+    },
+    {
+      "path": "2020/202006.csv",
+      "bytes": 82644,
+      "sha256": "6ce07f892830f1ff4095c90c186b868f5e54419e7fb8bc2d9534dc842371d104",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202006.csv",
+      "upstream_sha256": "6ce07f892830f1ff4095c90c186b868f5e54419e7fb8bc2d9534dc842371d104",
+      "stored": false
+    },
+    {
+      "path": "2020/202007.csv",
+      "bytes": 84729,
+      "sha256": "fc296ff24ac3d2da1a28c1489ea6f3ed2ef54ea72627535ac425b9fbe935cec9",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202007.csv",
+      "upstream_sha256": "fc296ff24ac3d2da1a28c1489ea6f3ed2ef54ea72627535ac425b9fbe935cec9",
+      "stored": false
+    },
+    {
+      "path": "2020/202008.csv",
+      "bytes": 88422,
+      "sha256": "4c1f01dc15879e6f9ce8dabb6aa636a8279dc9231192511b928f6fa9dd4c8a99",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202008.csv",
+      "upstream_sha256": "4c1f01dc15879e6f9ce8dabb6aa636a8279dc9231192511b928f6fa9dd4c8a99",
+      "stored": false
+    },
+    {
+      "path": "2020/202009.csv",
+      "bytes": 88342,
+      "sha256": "59795210a7fd415f6b5081a172cce98bc945626e05441823968df0ade3735b37",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202009.csv",
+      "upstream_sha256": "59795210a7fd415f6b5081a172cce98bc945626e05441823968df0ade3735b37",
+      "stored": false
+    },
+    {
+      "path": "2020/202010.csv",
+      "bytes": 92021,
+      "sha256": "893889fce36ebe1edb6427f3f0301bc04ffb2d86393f89e29f0c222e174fd837",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202010.csv",
+      "upstream_sha256": "893889fce36ebe1edb6427f3f0301bc04ffb2d86393f89e29f0c222e174fd837",
+      "stored": false
+    },
+    {
+      "path": "2020/202011.csv",
+      "bytes": 63820,
+      "sha256": "4dd1dba35489f9fc766a69646129d9b63fde7167315e633506890c467c08a65e",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202011.csv",
+      "upstream_sha256": "4dd1dba35489f9fc766a69646129d9b63fde7167315e633506890c467c08a65e",
+      "stored": false
+    },
+    {
+      "path": "2020/202012.csv",
+      "bytes": 97313,
+      "sha256": "56375f0fa85806439f22682fa80086f4316578236640580a2b795b08133572f3",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2020/202012.csv",
+      "upstream_sha256": "56375f0fa85806439f22682fa80086f4316578236640580a2b795b08133572f3",
+      "stored": false
+    },
+    {
+      "path": "2021/202101.csv",
+      "bytes": 79366,
+      "sha256": "dcdeed8790e3307d990571fec50ddaa661668093654f203a97a68c888a5608fe",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202101.csv",
+      "upstream_sha256": "dcdeed8790e3307d990571fec50ddaa661668093654f203a97a68c888a5608fe",
+      "stored": false
+    },
+    {
+      "path": "2021/202102.csv",
+      "bytes": 74086,
+      "sha256": "aa0703ad7bc72b9a761e42e0f62381bcd220873d6bb06df13d9080013d0155cd",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202102.csv",
+      "upstream_sha256": "aa0703ad7bc72b9a761e42e0f62381bcd220873d6bb06df13d9080013d0155cd",
+      "stored": false
+    },
+    {
+      "path": "2021/202103.csv",
+      "bytes": 77877,
+      "sha256": "684d65f8d891ec92caaaaf9b9480caeb0833207a1cff3fa244da1d2ae6c0211b",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202103.csv",
+      "upstream_sha256": "684d65f8d891ec92caaaaf9b9480caeb0833207a1cff3fa244da1d2ae6c0211b",
+      "stored": false
+    },
+    {
+      "path": "2021/202104.csv",
+      "bytes": 100486,
+      "sha256": "64f2253a188a378e2205c0174c393487cc6357dce74cf3890afaa0f5652548b0",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202104.csv",
+      "upstream_sha256": "64f2253a188a378e2205c0174c393487cc6357dce74cf3890afaa0f5652548b0",
+      "stored": false
+    },
+    {
+      "path": "2021/202105.csv",
+      "bytes": 105691,
+      "sha256": "d75675a3644803971fb7c54ff110d787779321fc926758e21060ded48e001526",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202105.csv",
+      "upstream_sha256": "d75675a3644803971fb7c54ff110d787779321fc926758e21060ded48e001526",
+      "stored": false
+    },
+    {
+      "path": "2021/202106.csv",
+      "bytes": 114206,
+      "sha256": "6f1d732dd8c451cb796f8c4bcf89962b052bc7846f4013879d67dc8c23d1517a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202106.csv",
+      "upstream_sha256": "6f1d732dd8c451cb796f8c4bcf89962b052bc7846f4013879d67dc8c23d1517a",
+      "stored": false
+    },
+    {
+      "path": "2021/202107.csv",
+      "bytes": 132768,
+      "sha256": "a56a91d1696d3ae5357233dbee104130143ccdb67da066c86215d1aa89979ff2",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202107.csv",
+      "upstream_sha256": "a56a91d1696d3ae5357233dbee104130143ccdb67da066c86215d1aa89979ff2",
+      "stored": false
+    },
+    {
+      "path": "2021/202108.csv",
+      "bytes": 252016,
+      "sha256": "2fd58b6d24ea7bcff0c1c63369676f72ae10669b305fe9b5eb123e685d44c88c",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202108.csv",
+      "upstream_sha256": "2fd58b6d24ea7bcff0c1c63369676f72ae10669b305fe9b5eb123e685d44c88c",
+      "stored": false
+    },
+    {
+      "path": "2021/202109.csv",
+      "bytes": 176405,
+      "sha256": "258bbf7512f9509ccf4e18c7fa7213b7b42d7cf1b2e0cc38ef9e6641c39edf34",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202109.csv",
+      "upstream_sha256": "258bbf7512f9509ccf4e18c7fa7213b7b42d7cf1b2e0cc38ef9e6641c39edf34",
+      "stored": false
+    },
+    {
+      "path": "2021/202110.csv",
+      "bytes": 237413,
+      "sha256": "a2b190192d03c7566f87f00a2df1851ea2c0c0736a6c3b40d6ddd0da1f3b7d2c",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202110.csv",
+      "upstream_sha256": "a2b190192d03c7566f87f00a2df1851ea2c0c0736a6c3b40d6ddd0da1f3b7d2c",
+      "stored": false
+    },
+    {
+      "path": "2021/202111.csv",
+      "bytes": 265981,
+      "sha256": "dbc72f21792f37ec651753ed30fc603f1f12c22f0af62d99113b1784fc0c26a2",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202111.csv",
+      "upstream_sha256": "dbc72f21792f37ec651753ed30fc603f1f12c22f0af62d99113b1784fc0c26a2",
+      "stored": false
+    },
+    {
+      "path": "2021/202112.csv",
+      "bytes": 252658,
+      "sha256": "c0d97a98cae42bc9c9e384b54dbd63faf914ae910c04a556540b0ce86f7f0211",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2021/202112.csv",
+      "upstream_sha256": "c0d97a98cae42bc9c9e384b54dbd63faf914ae910c04a556540b0ce86f7f0211",
+      "stored": false
+    },
+    {
+      "path": "2022/202201.csv",
+      "bytes": 214075,
+      "sha256": "f03e79b5308480f825e16f3ebec000af3d8c4c326fda0bf6aec993c53846c616",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202201.csv",
+      "upstream_sha256": "f03e79b5308480f825e16f3ebec000af3d8c4c326fda0bf6aec993c53846c616",
+      "stored": false
+    },
+    {
+      "path": "2022/202202.csv",
+      "bytes": 311811,
+      "sha256": "a536e78e44e2ec54278ba6e54401b6e4e4b9a256147aeafac8c10caf905b131a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202202.csv",
+      "upstream_sha256": "a536e78e44e2ec54278ba6e54401b6e4e4b9a256147aeafac8c10caf905b131a",
+      "stored": false
+    },
+    {
+      "path": "2022/202203.csv",
+      "bytes": 421963,
+      "sha256": "16cc8cfbf9c4f669e4901c897d6d9c20733714ad7623c9fbc2ce175b8138199f",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202203.csv",
+      "upstream_sha256": "16cc8cfbf9c4f669e4901c897d6d9c20733714ad7623c9fbc2ce175b8138199f",
+      "stored": false
+    },
+    {
+      "path": "2022/202204.csv",
+      "bytes": 369944,
+      "sha256": "9c2c6d4cf57fcfbae809ea0478a12bbbc5b1639a7ad00e8cecabba33794e2db8",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202204.csv",
+      "upstream_sha256": "9c2c6d4cf57fcfbae809ea0478a12bbbc5b1639a7ad00e8cecabba33794e2db8",
+      "stored": false
+    },
+    {
+      "path": "2022/202205.csv",
+      "bytes": 435144,
+      "sha256": "d86c8e8226ca06693404ec63a0afc11d19e3684a1ac1b665c5f7be47b08c7911",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202205.csv",
+      "upstream_sha256": "d86c8e8226ca06693404ec63a0afc11d19e3684a1ac1b665c5f7be47b08c7911",
+      "stored": false
+    },
+    {
+      "path": "2022/202206.csv",
+      "bytes": 499815,
+      "sha256": "d88dabae1bf539fe8ed381c2e0e79de5715572f16d60d2c5b532477c01f9ea20",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202206.csv",
+      "upstream_sha256": "d88dabae1bf539fe8ed381c2e0e79de5715572f16d60d2c5b532477c01f9ea20",
+      "stored": false
+    },
+    {
+      "path": "2022/202207.csv",
+      "bytes": 501777,
+      "sha256": "a3df6a3d4345e459f43875547a6c5a78dacbb2101d4c5437ed28dde727f499b9",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202207.csv",
+      "upstream_sha256": "a3df6a3d4345e459f43875547a6c5a78dacbb2101d4c5437ed28dde727f499b9",
+      "stored": false
+    },
+    {
+      "path": "2022/202208.csv",
+      "bytes": 379609,
+      "sha256": "5a317e52d127e1358ba2f749f053ca6e3af34f51810d2b2e1c52ae7ee8e920eb",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202208.csv",
+      "upstream_sha256": "5a317e52d127e1358ba2f749f053ca6e3af34f51810d2b2e1c52ae7ee8e920eb",
+      "stored": false
+    },
+    {
+      "path": "2022/202209.csv",
+      "bytes": 355031,
+      "sha256": "f8cc90b019ca7f12bda032bd7f2092a9ce4477570ecb95b082db3d0dc0f802f5",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202209.csv",
+      "upstream_sha256": "f8cc90b019ca7f12bda032bd7f2092a9ce4477570ecb95b082db3d0dc0f802f5",
+      "stored": false
+    },
+    {
+      "path": "2022/202210.csv",
+      "bytes": 379934,
+      "sha256": "322cdfe480dc27b829f293b563a970f46c15cf88a2631a86ef77b3e20b208189",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202210.csv",
+      "upstream_sha256": "322cdfe480dc27b829f293b563a970f46c15cf88a2631a86ef77b3e20b208189",
+      "stored": false
+    },
+    {
+      "path": "2022/202211.csv",
+      "bytes": 163450,
+      "sha256": "60292372d1291497600ae7b28c4148187371520fcf823928d96cbb1140dc3fef",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202211.csv",
+      "upstream_sha256": "60292372d1291497600ae7b28c4148187371520fcf823928d96cbb1140dc3fef",
+      "stored": false
+    },
+    {
+      "path": "2022/202212.csv",
+      "bytes": 220480,
+      "sha256": "09f8dbe319e38ba4dd022f5f7c549649b3b0884641508c3aadaff715acc43f0d",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2022/202212.csv",
+      "upstream_sha256": "09f8dbe319e38ba4dd022f5f7c549649b3b0884641508c3aadaff715acc43f0d",
+      "stored": false
+    },
+    {
+      "path": "2023/202301.csv",
+      "bytes": 136327,
+      "sha256": "41589b8b9c4dfb509386c4ae7ecb93c3e9665df9637aecc6b5dbef7cc36162f9",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202301.csv",
+      "upstream_sha256": "41589b8b9c4dfb509386c4ae7ecb93c3e9665df9637aecc6b5dbef7cc36162f9",
+      "stored": false
+    },
+    {
+      "path": "2023/202302.csv",
+      "bytes": 157753,
+      "sha256": "cf422ba65b4d3982c12eb78c81fa0093d9d5687fbebd35e87d8cfa0bc8d718a1",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202302.csv",
+      "upstream_sha256": "cf422ba65b4d3982c12eb78c81fa0093d9d5687fbebd35e87d8cfa0bc8d718a1",
+      "stored": false
+    },
+    {
+      "path": "2023/202303.csv",
+      "bytes": 296911,
+      "sha256": "3b602626063d519dee8095f7bc8a35e55e15da89de498e5fe937e02ddffa34c4",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202303.csv",
+      "upstream_sha256": "3b602626063d519dee8095f7bc8a35e55e15da89de498e5fe937e02ddffa34c4",
+      "stored": false
+    },
+    {
+      "path": "2023/202304.csv",
+      "bytes": 302824,
+      "sha256": "d3d568207b81bd3586101af118976ab7760d0f2b7f172b66fe39530192735677",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202304.csv",
+      "upstream_sha256": "d3d568207b81bd3586101af118976ab7760d0f2b7f172b66fe39530192735677",
+      "stored": false
+    },
+    {
+      "path": "2023/202305.csv",
+      "bytes": 515049,
+      "sha256": "36aceafce706c0fa6378568ad8dd1becef2235dcef00d4bf39acea9c5b47c747",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202305.csv",
+      "upstream_sha256": "36aceafce706c0fa6378568ad8dd1becef2235dcef00d4bf39acea9c5b47c747",
+      "stored": false
+    },
+    {
+      "path": "2023/202306.csv",
+      "bytes": 694739,
+      "sha256": "ef01b4ac32444ac3d57e5d7b561599d5cb2a8d73145611551d15954c46397405",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202306.csv",
+      "upstream_sha256": "ef01b4ac32444ac3d57e5d7b561599d5cb2a8d73145611551d15954c46397405",
+      "stored": false
+    },
+    {
+      "path": "2023/202307.csv",
+      "bytes": 373045,
+      "sha256": "d939e502e526beababcbb15e2f60f9482314d9327d61a64105b951359f1a726e",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202307.csv",
+      "upstream_sha256": "d939e502e526beababcbb15e2f60f9482314d9327d61a64105b951359f1a726e",
+      "stored": false
+    },
+    {
+      "path": "2023/202308.csv",
+      "bytes": 411706,
+      "sha256": "7e48e07923a0c18cdb2792c277a16dc888143e50ad72006b31d5f7762b6b1f52",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202308.csv",
+      "upstream_sha256": "7e48e07923a0c18cdb2792c277a16dc888143e50ad72006b31d5f7762b6b1f52",
+      "stored": false
+    },
+    {
+      "path": "2023/202309.csv",
+      "bytes": 316962,
+      "sha256": "737bf705d05429faf0370ef793a2fb9682b6850a956aa95e89516d4d9741865b",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202309.csv",
+      "upstream_sha256": "737bf705d05429faf0370ef793a2fb9682b6850a956aa95e89516d4d9741865b",
+      "stored": false
+    },
+    {
+      "path": "2023/202310.csv",
+      "bytes": 282193,
+      "sha256": "18df761c488af89e99cdeedf9bc062c79fba58dd2503bdc2c10d6a9208032e83",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202310.csv",
+      "upstream_sha256": "18df761c488af89e99cdeedf9bc062c79fba58dd2503bdc2c10d6a9208032e83",
+      "stored": false
+    },
+    {
+      "path": "2023/202311.csv",
+      "bytes": 297317,
+      "sha256": "443229ec9ad8a3b854df58d9eb787a0405be1ed713245ff297ea1d813835e66a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202311.csv",
+      "upstream_sha256": "443229ec9ad8a3b854df58d9eb787a0405be1ed713245ff297ea1d813835e66a",
+      "stored": false
+    },
+    {
+      "path": "2023/202312.csv",
+      "bytes": 416192,
+      "sha256": "4f36d723d13bcc41da0e8477884e9495777e3da2f3a33fea052f8130197c3833",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2023/202312.csv",
+      "upstream_sha256": "4f36d723d13bcc41da0e8477884e9495777e3da2f3a33fea052f8130197c3833",
+      "stored": false
+    },
+    {
+      "path": "2024/202401.csv",
+      "bytes": 379289,
+      "sha256": "00bd16cb459df6d27672c8cfa25b202743f275d71568365cdf9e6eb56febdbe3",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202401.csv",
+      "upstream_sha256": "00bd16cb459df6d27672c8cfa25b202743f275d71568365cdf9e6eb56febdbe3",
+      "stored": false
+    },
+    {
+      "path": "2024/202402.csv",
+      "bytes": 555569,
+      "sha256": "a4df493eccd6754bfdfcd0e7df3ac9d41dc9bb055dd653eda715d829ec11280b",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202402.csv",
+      "upstream_sha256": "a4df493eccd6754bfdfcd0e7df3ac9d41dc9bb055dd653eda715d829ec11280b",
+      "stored": false
+    },
+    {
+      "path": "2024/202403.csv",
+      "bytes": 396446,
+      "sha256": "6adcc7222a872ffa501810ad2cf4ecebd1c3fe0a183e165b615bea8fbed127b2",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202403.csv",
+      "upstream_sha256": "6adcc7222a872ffa501810ad2cf4ecebd1c3fe0a183e165b615bea8fbed127b2",
+      "stored": false
+    },
+    {
+      "path": "2024/202404.csv",
+      "bytes": 456799,
+      "sha256": "644482a9af576f70235ae622f6c9f34b072d94260bffb0c61e304bc638ba471b",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202404.csv",
+      "upstream_sha256": "644482a9af576f70235ae622f6c9f34b072d94260bffb0c61e304bc638ba471b",
+      "stored": false
+    },
+    {
+      "path": "2024/202405.csv",
+      "bytes": 334081,
+      "sha256": "a3769972cb335cdb4677bd8a49ee2115d9982e016ad2cd70c5a20c2610db0ed9",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202405.csv",
+      "upstream_sha256": "a3769972cb335cdb4677bd8a49ee2115d9982e016ad2cd70c5a20c2610db0ed9",
+      "stored": false
+    },
+    {
+      "path": "2024/202406.csv",
+      "bytes": 263243,
+      "sha256": "d4a1d90964df9092aebc270e685110b7fb382a9ccca389d85deb75f7de76acdf",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202406.csv",
+      "upstream_sha256": "d4a1d90964df9092aebc270e685110b7fb382a9ccca389d85deb75f7de76acdf",
+      "stored": false
+    },
+    {
+      "path": "2024/202407.csv",
+      "bytes": 240691,
+      "sha256": "b28da7903579e96869f40903583ada2065b5f73caa94df366306c08f546b0cab",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202407.csv",
+      "upstream_sha256": "b28da7903579e96869f40903583ada2065b5f73caa94df366306c08f546b0cab",
+      "stored": false
+    },
+    {
+      "path": "2024/202408.csv",
+      "bytes": 268861,
+      "sha256": "2d36b9290fdae5191c2cdec5c29a151ed6ada692795eed1acab074a8c5bea61f",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202408.csv",
+      "upstream_sha256": "2d36b9290fdae5191c2cdec5c29a151ed6ada692795eed1acab074a8c5bea61f",
+      "stored": false
+    },
+    {
+      "path": "2024/202409.csv",
+      "bytes": 166287,
+      "sha256": "2efb29c727b96f597d5bbcf4d80bb7394c7f7d5452a57f52fada6a685a7da9d9",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202409.csv",
+      "upstream_sha256": "2efb29c727b96f597d5bbcf4d80bb7394c7f7d5452a57f52fada6a685a7da9d9",
+      "stored": false
+    },
+    {
+      "path": "2024/202410.csv",
+      "bytes": 317502,
+      "sha256": "1e39779c528bcdab6efb948987b7780b6d27b3d68a972e679875a72dccf0bd9f",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202410.csv",
+      "upstream_sha256": "1e39779c528bcdab6efb948987b7780b6d27b3d68a972e679875a72dccf0bd9f",
+      "stored": false
+    },
+    {
+      "path": "2024/202411.csv",
+      "bytes": 214064,
+      "sha256": "2dafc29513016013eeff1446d95442e6bd530614807d2cdfe5e8be590ed713c7",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202411.csv",
+      "upstream_sha256": "2dafc29513016013eeff1446d95442e6bd530614807d2cdfe5e8be590ed713c7",
+      "stored": false
+    },
+    {
+      "path": "2024/202412.csv",
+      "bytes": 191228,
+      "sha256": "09c51cf3a169f3a8a8debfc62f366b3101532932fa03b7ea25768842af104cb4",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2024/202412.csv",
+      "upstream_sha256": "09c51cf3a169f3a8a8debfc62f366b3101532932fa03b7ea25768842af104cb4",
+      "stored": false
+    },
+    {
+      "path": "2025/202501.csv",
+      "bytes": 192812,
+      "sha256": "5cb5f3224c3a9d9f8e5ad96b05006e08f0e5b2b1743f36c27d5c9be823c328f1",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202501.csv",
+      "upstream_sha256": "5cb5f3224c3a9d9f8e5ad96b05006e08f0e5b2b1743f36c27d5c9be823c328f1",
+      "stored": false
+    },
+    {
+      "path": "2025/202502.csv",
+      "bytes": 136115,
+      "sha256": "026647ed12de569f98874811e4c3a99dbe0f3d90143a2562456b382af2c63d3c",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202502.csv",
+      "upstream_sha256": "026647ed12de569f98874811e4c3a99dbe0f3d90143a2562456b382af2c63d3c",
+      "stored": false
+    },
+    {
+      "path": "2025/202503.csv",
+      "bytes": 164100,
+      "sha256": "7b52adb3adc3f3cfe531faab6ab85af576502b487d673dfc6c6e4d44ebbde93e",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202503.csv",
+      "upstream_sha256": "7b52adb3adc3f3cfe531faab6ab85af576502b487d673dfc6c6e4d44ebbde93e",
+      "stored": false
+    },
+    {
+      "path": "2025/202504.csv",
+      "bytes": 145441,
+      "sha256": "0e0736aaf4afe8923b1c2f39201cbc7b2d84de310b9fece4ae50b0d1a1e25e51",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202504.csv",
+      "upstream_sha256": "0e0736aaf4afe8923b1c2f39201cbc7b2d84de310b9fece4ae50b0d1a1e25e51",
+      "stored": false
+    },
+    {
+      "path": "2025/202505.csv",
+      "bytes": 179669,
+      "sha256": "c3db2f9cd58f62e14a9423aaac9f49bf2996515380dd5e1ff5ba2c472fd8fdb3",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202505.csv",
+      "upstream_sha256": "c3db2f9cd58f62e14a9423aaac9f49bf2996515380dd5e1ff5ba2c472fd8fdb3",
+      "stored": false
+    },
+    {
+      "path": "2025/202506.csv",
+      "bytes": 265662,
+      "sha256": "15a5b568cbd51a0e03bd8fa4683021ca80f6f83d6aa74ab5a79609280362539a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202506.csv",
+      "upstream_sha256": "15a5b568cbd51a0e03bd8fa4683021ca80f6f83d6aa74ab5a79609280362539a",
+      "stored": false
+    },
+    {
+      "path": "2025/202507.csv",
+      "bytes": 372482,
+      "sha256": "e4ddc30e62b0bca574484787844379ec0f225964ae8b41b31cd551d713ccf198",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202507.csv",
+      "upstream_sha256": "e4ddc30e62b0bca574484787844379ec0f225964ae8b41b31cd551d713ccf198",
+      "stored": false
+    },
+    {
+      "path": "2025/202508.csv",
+      "bytes": 232869,
+      "sha256": "102159b1e0fb2169c407950c2eb225612c9c2d778eecbe9e56a0b6e53997f1e4",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202508.csv",
+      "upstream_sha256": "102159b1e0fb2169c407950c2eb225612c9c2d778eecbe9e56a0b6e53997f1e4",
+      "stored": false
+    },
+    {
+      "path": "2025/202509.csv",
+      "bytes": 213930,
+      "sha256": "e63520165e6de352c97d2782337cbfb6dc3ca3490dc261f5ca55c4d7aadabd8a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202509.csv",
+      "upstream_sha256": "e63520165e6de352c97d2782337cbfb6dc3ca3490dc261f5ca55c4d7aadabd8a",
+      "stored": false
+    },
+    {
+      "path": "2025/202510.csv",
+      "bytes": 441394,
+      "sha256": "3d79e71b3283ff74364b78b1e7dd14b2f340bfd654f6f6b29f4178e4feb5bd67",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202510.csv",
+      "upstream_sha256": "3d79e71b3283ff74364b78b1e7dd14b2f340bfd654f6f6b29f4178e4feb5bd67",
+      "stored": false
+    },
+    {
+      "path": "2025/202511.csv",
+      "bytes": 484951,
+      "sha256": "b61e8e1486e7282cbf546bee011974f9aee0f634e5981d97ca4e797e9bd704f0",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202511.csv",
+      "upstream_sha256": "b61e8e1486e7282cbf546bee011974f9aee0f634e5981d97ca4e797e9bd704f0",
+      "stored": false
+    },
+    {
+      "path": "2025/202512.csv",
+      "bytes": 325553,
+      "sha256": "a8d9a99f946d507c68c94589de64f7e96e0ca640e13a04c4741cb774bf050fda",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2025/202512.csv",
+      "upstream_sha256": "a8d9a99f946d507c68c94589de64f7e96e0ca640e13a04c4741cb774bf050fda",
+      "stored": false
+    },
+    {
+      "path": "2026/202601.csv",
+      "bytes": 226944,
+      "sha256": "4f32ac3f1f0a371a8578d2420984360d71f909ee921fb4d0ec653ff7ddcee368",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202601.csv",
+      "upstream_sha256": "4f32ac3f1f0a371a8578d2420984360d71f909ee921fb4d0ec653ff7ddcee368",
+      "stored": false
+    },
+    {
+      "path": "2026/202602.csv",
+      "bytes": 117010,
+      "sha256": "299164dac6f76c8a0753422f384f2fd96cd99c3c9107f2edb71d1a1a1ca70261",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202602.csv",
+      "upstream_sha256": "299164dac6f76c8a0753422f384f2fd96cd99c3c9107f2edb71d1a1a1ca70261",
+      "stored": false
+    },
+    {
+      "path": "2026/202603.csv",
+      "bytes": 218611,
+      "sha256": "c37986295627a6988c6b4fadb53a962c79e290b9788e78fec98b533c2d0cbc8a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202603.csv",
+      "upstream_sha256": "c37986295627a6988c6b4fadb53a962c79e290b9788e78fec98b533c2d0cbc8a",
+      "stored": false
+    },
+    {
+      "path": "2026/202604.csv",
+      "bytes": 268751,
+      "sha256": "8ac88a336c2704070e4df6d109df4d642b36c4aa1a38ff4a65c4acdf5a6b3576",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202604.csv",
+      "upstream_sha256": "8ac88a336c2704070e4df6d109df4d642b36c4aa1a38ff4a65c4acdf5a6b3576",
+      "stored": false
+    },
+    {
+      "path": "2026/202605.csv",
+      "bytes": 139119,
+      "sha256": "55f3fd40476f53316e2f527ca3e1ffaf4c11b55caa026ca80dcb0fa30758d7b6",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202605.csv",
+      "upstream_sha256": "55f3fd40476f53316e2f527ca3e1ffaf4c11b55caa026ca80dcb0fa30758d7b6",
+      "stored": false
+    },
+    {
+      "path": "2026/202606.csv",
+      "bytes": 146840,
+      "sha256": "7b86662546bd7b61a256dcedba056888dca01f8fa6d6fe1aabf78cb954b6b24a",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202606.csv",
+      "upstream_sha256": "7b86662546bd7b61a256dcedba056888dca01f8fa6d6fe1aabf78cb954b6b24a",
+      "stored": false
+    },
+    {
+      "path": "2026/202607.csv",
+      "bytes": 138599,
+      "sha256": "4e591f6c63626a18af8c070f8645dae0d8e55f9c29a1ebe2126c739119f0c389",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202607.csv",
+      "upstream_sha256": "4e591f6c63626a18af8c070f8645dae0d8e55f9c29a1ebe2126c739119f0c389",
+      "stored": false
+    },
+    {
+      "path": "2026/202608.csv",
+      "bytes": 874717,
+      "sha256": "e1f7a5b556c36acfcc8c345135c59956d2d3b9a6f1f71c7b96e7537f73a71927",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202608.csv",
+      "upstream_sha256": "e1f7a5b556c36acfcc8c345135c59956d2d3b9a6f1f71c7b96e7537f73a71927",
+      "stored": false
+    },
+    {
+      "path": "2026/202609.csv",
+      "bytes": 385968,
+      "sha256": "fb80ba55d20d9c17b976757f2fa9361327b15c19d05680c94ae33450e3164959",
+      "upstream_url": "https://github.com/JPCERTCC/phishurl-list/blob/main/2026/202609.csv",
+      "upstream_sha256": "fb80ba55d20d9c17b976757f2fa9361327b15c19d05680c94ae33450e3164959",
+      "stored": false
+    }
+  ],
+  "retrieved_at": "2026-11-28T06:48:39+00:00"
+}

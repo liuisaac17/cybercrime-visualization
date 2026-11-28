@@ -1,0 +1,36 @@
+{
+  "id": "vcdb",
+  "title": "VERIS Community Database (VCDB): publicly reported security incidents, coded in VERIS",
+  "publisher": "VERIS Community / Verizon (vz-risk)",
+  "homepage": "https://github.com/vz-risk/VCDB",
+  "license": "CC BY-SA 4.0 (LICENSE.txt in the repository; GitHub's licence detector reports 'Other')",
+  "license_url": "https://github.com/vz-risk/VCDB/blob/master/LICENSE.txt",
+  "what_it_is": "Incidents reported publicly (news, regulators, breach notices) and coded in the VERIS schema by volunteers: who did what to whom and what was lost.",
+  "caveats": [
+    "Incidents are coded from public reports, not measured; coding quality varies.",
+    "Not a random sample: healthcare incidents (sub_source 'phidbr') and 'priority' incidents were selected on purpose.",
+    "Counts by year reflect coding effort and what was reported, not crime trends.",
+    "vcdb_reduced.csv is an adaptation (a subset of columns, summaries cut to 600 characters) of the CC BY-SA 4.0 original and carries the same licence.",
+    "The upstream file reuses some incident_id values for many incidents; duplicates are kept and given a -2, -3 suffix."
+  ],
+  "repo": "vz-risk/VCDB",
+  "branch": "master",
+  "files": [
+    {
+      "path": "vcdb_reduced.csv",
+      "bytes": 5652030,
+      "sha256": "7ed2e2bd601443e70b9047f9b3545f633199c53638f937754ede169a66b92f40",
+      "upstream_url": "https://github.com/vz-risk/VCDB/blob/master/data/csv/vcdb.csv.zip",
+      "filter": "one row per incident with the columns the dashboard uses; families derived from the VERIS action/variety columns (see app/crimedata.py veris_families)"
+    },
+    {
+      "path": "vcdb.csv.zip",
+      "bytes": 16352934,
+      "sha256": "eb4eb8a017d1ac51ccfce07f0f476a2340ae0f9549979161b233705b9bb305cb",
+      "upstream_url": "https://github.com/vz-risk/VCDB/blob/master/data/csv/vcdb.csv.zip",
+      "upstream_sha256": "eb4eb8a017d1ac51ccfce07f0f476a2340ae0f9549979161b233705b9bb305cb",
+      "stored": false
+    }
+  ],
+  "retrieved_at": "2026-11-28T06:48:49+00:00"
+}

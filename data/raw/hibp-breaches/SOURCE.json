@@ -1,0 +1,24 @@
+{
+  "id": "hibp-breaches",
+  "title": "Have I Been Pwned: breaches",
+  "publisher": "Have I Been Pwned (Troy Hunt)",
+  "homepage": "https://haveibeenpwned.com",
+  "license": "CC BY 4.0 (attribution: Have I Been Pwned)",
+  "license_url": "https://haveibeenpwned.com/API/v3#License",
+  "what_it_is": "Every data breach loaded into Have I Been Pwned, with the number of accounts, the kinds of data exposed and the breach date.",
+  "caveats": [
+    "Counts are accounts (usually email addresses), not people: one person can be in a breach many times.",
+    "The breach date is when it happened, often years before the data was loaded; the added date is when HIBP loaded it.",
+    "Fabricated breaches and spam lists are flagged (is_fabricated, is_spam_list), not removed.",
+    "Only breaches that reached HIBP are listed: this is not a count of all breaches."
+  ],
+  "files": [
+    {
+      "path": "breaches.json",
+      "bytes": 1137511,
+      "sha256": "0398ae7281acd03436019bf3fa10a325845de18e55f96d8ba37efa6dfffc5efd",
+      "upstream_url": "https://haveibeenpwned.com/api/v3/breaches"
+    }
+  ],
+  "retrieved_at": "2026-11-28T06:47:52+00:00"
+}

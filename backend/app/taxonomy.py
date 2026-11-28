@@ -37,8 +37,17 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
     ]),
     "fraud": ("Fraud & scams", [
         r"scam(?:s|mers?|med)?\b", r"fraud(?:ulent|sters?)?", r"business email compromise", r"\bbec\b", r"pig[- ]butchering",
-        r"money mules?", r"romance scam", r"investment scam", r"tech support scam", r"identity theft", r"carding", r"card skimm",
-        r"skimmer", r"magecart", r"account takeover", r"sim[- ]swap",
+        r"money mules?", r"romance scam", r"investment scam", r"tech support scam", r"carding", r"card skimm",
+        r"skimmer", r"magecart",
+    ]),
+    "identity-theft": ("Identity theft & account takeover", [
+        r"identity theft", r"identity fraud", r"stolen identit(?:y|ies)", r"synthetic identit(?:y|ies)",
+        r"account takeovers?", r"sim[- ]swap(?:ping|s)?", r"credential stuffing",
+    ]),
+    "harassment": ("Cyberstalking & harassment", [
+        r"cyberstalk(?:ing|ers?)?", r"stalkerware", r"online harassment", r"harass(?:ment|ed|ing)", r"doxx?(?:ing|ed)?",
+        r"swatting", r"sextortion", r"revenge porn", r"non-consensual intimate (?:image|imagery|images)",
+        r"deepfake (?:porn|nudes?)", r"nudify", r"cyberbully(?:ing)?",
     ]),
     "malware": ("Malware & botnets", [
         r"malware", r"infostealers?", r"(?:info|password|credential) stealer", r"\bstealer\b", r"trojan", r"botnets?", r"\bloader\b",
@@ -82,12 +91,12 @@ CONTEXT_ONLY = {"exploitation", "state-linked"}           # never make a text re
 LABELS = {k: v[0] for k, v in CATEGORIES.items()}
 # How serious a category is when ranking stories (not a severity scale; a tie-breaker between equally covered stories)
 WEIGHT = {"ransomware": 3, "extortion": 3, "data-breach": 2.5, "crypto": 2.5, "law-enforcement": 2, "malware": 2,
-          "fraud": 2, "phishing": 1.5, "intrusion": 1.5, "ddos": 1.5, "underground": 1.5, "exploitation": 1.5, "state-linked": 1}
+          "fraud": 2, "identity-theft": 2, "harassment": 2, "phishing": 1.5, "intrusion": 1.5, "ddos": 1.5, "underground": 1.5, "exploitation": 1.5, "state-linked": 1}
 
 _RX = {k: [re.compile(r"(?<![\w-])" + p + (r"" if p.endswith((r"\b", "?")) else r"(?![\w])"), re.I) for p in pats]
        for k, (_, pats) in CATEGORIES.items()}
 # Words that alone mean an arrest/charge story is about cybercrime rather than ordinary crime
-CYBER_CONTEXT = re.compile(r"hack|cyber|ransom|malware|phish|scam|fraud|crypto|botnet|dark ?web|breach|stealer|ddos|online", re.I)
+CYBER_CONTEXT = re.compile(r"hack|cyber|ransom|malware|phish|scam|fraud|crypto|botnet|dark ?web|breach|stealer|ddos|online|stalkerware|sextort|deepfake", re.I)
 
 
 @dataclass
@@ -116,6 +125,8 @@ def classify(title: str, body: str = "", actors: int = 0) -> Classified:
             scores[k] = n
     if "law-enforcement" in scores and not CYBER_CONTEXT.search(text):
         del scores["law-enforcement"]                     # a burglary arrest is not cybercrime news
+    if "harassment" in scores and not CYBER_CONTEXT.search(text):
+        del scores["harassment"]                          # a workplace harassment lawsuit is not cybercrime news
     # one passing body mention ("patched before attackers could...") is not what the text is about: a category makes the
     # text relevant only from the title or from two different phrases in the body
     crime = {k: v for k, v in scores.items() if k not in CONTEXT_ONLY and v >= 2}

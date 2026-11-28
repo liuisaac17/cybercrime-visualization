@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from . import extract, graph, live, loaders, news, resolve, stix_layer, stories
+from . import crimedata, extract, graph, live, loaders, news, resolve, stix_layer, stories
 from .config import settings
 from .models import Base, Document, PipelineRun
 
@@ -104,6 +104,12 @@ def update(s: Session, opendata: bool = True, skip: set[str] = frozenset()) -> d
             except Exception as e:
                 res[d.id] = f"failed: {e.__class__.__name__}: {str(e)[:120]}"
         out["opendata"] = _stage(s, "opendata", lambda: res)
+    # crime statistics: each dataset is fetched and loaded on its own, so one failing source stops nothing
+    if "crimedata" not in skip:
+        try:
+            out["crimedata"] = _stage(s, "crimedata", crimedata.update, s)
+        except Exception as e:
+            out["crimedata"] = {"failed": str(e)[:200]}
     out["load"] = _stage(s, "load", loaders.load_all, s)
     for name, fn in (("ransomlook", live.pull_ransomlook_posts), ("ransomwarelive", live.pull_ransomwarelive_posts),
                      ("ransomwhere", live.pull_ransomwhere), ("ransomlook-crypto", live.pull_ransomlook_crypto),
@@ -146,7 +152,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["build", "derive", "update", "graph-sync"])
     ap.add_argument("--no-opendata", action="store_true", help="don't re-download the GitHub datasets")
-    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwhere, news, ...)")
+    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwhere, news, crimedata, ...)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "neo4j"):
