@@ -9,15 +9,23 @@
 param([switch]$NoRefresh, [switch]$Background)
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "scripts\runtime.ps1")
 
-function Test-Dashboard([string]$u) {
+# Is anything listening on 127.0.0.1:<port>? A plain connection, capped at 300 ms. Asking with a web request instead
+# costs about 2 s when nothing listens (Windows retries a refused connection before giving up), on every start.
+function Test-Port([int]$p) {
+    $c = New-Object System.Net.Sockets.TcpClient
+    try { return $c.ConnectAsync("127.0.0.1", $p).Wait(300) } catch { return $false } finally { $c.Close() }
+}
+
+function Test-Dashboard([int]$p) {
+    if (-not (Test-Port $p)) { return $false }
     try {
-        $r = Invoke-WebRequest -UseBasicParsing -Uri "$u/api/meta" -TimeoutSec 2
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$p/api/meta" -TimeoutSec 2
         return ($r.StatusCode -eq 200 -and $r.Content -match '"claims"')
     } catch { return $false }
 }
 
 # Already running (a second double-click, or the sign-in task): open it instead of starting another copy.
-if (Test-Dashboard "http://127.0.0.1:8000") {
+if (Test-Dashboard 8000) {
     if (-not $Background) {
         Write-Host "The dashboard is already running: http://localhost:8000" -ForegroundColor Green
         Start-Process "http://localhost:8000"
@@ -56,14 +64,19 @@ if (-not $Background) {
     # Open the browser the moment the dashboard answers, instead of after a fixed wait (at most a minute). Ask
     # 127.0.0.1, where the server listens: on many PCs "localhost" means the IPv6 address ::1 first, and PowerShell
     # doesn't fall back to IPv4, so every check would time out. Browsers do fall back, so they open localhost.
+    # Until the server listens, a quick connection test (a web request to a closed port takes about 2 s to fail).
     Start-Job -ScriptBlock {
-        param($open, $probe)
+        param($open, $port)
         $until = (Get-Date).AddSeconds(60)
         while ((Get-Date) -lt $until) {
-            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "$probe/api/meta" -TimeoutSec 2).StatusCode -eq 200) { break } } catch {}
-            Start-Sleep -Milliseconds 250
+            $c = New-Object System.Net.Sockets.TcpClient
+            try { $listening = $c.ConnectAsync("127.0.0.1", $port).Wait(300) } catch { $listening = $false } finally { $c.Close() }
+            if ($listening) {
+                try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/meta" -TimeoutSec 5).StatusCode -eq 200) { break } } catch {}
+            }
+            Start-Sleep -Milliseconds 150
         }
         Start-Process $open
-    } -ArgumentList $url, "http://127.0.0.1:$port" | Out-Null
+    } -ArgumentList $url, $port | Out-Null
 }
 & $rt.Exe -m uvicorn app.api:app --host 127.0.0.1 --port $port
