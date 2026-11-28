@@ -53,14 +53,17 @@ if (-not $Background) {
     else { Write-Host "Live refresh: on (new posts every 10 min, news every 30 min; log in backend\refresh.log)." }
     Write-Host "Keep this window open while you use the dashboard. Press Ctrl+C to stop."
     Write-Host ""
-    # open the browser the moment the dashboard answers, instead of after a fixed wait
+    # Open the browser the moment the dashboard answers, instead of after a fixed wait (at most a minute). Ask
+    # 127.0.0.1, where the server listens: on many PCs "localhost" means the IPv6 address ::1 first, and PowerShell
+    # doesn't fall back to IPv4, so every check would time out. Browsers do fall back, so they open localhost.
     Start-Job -ScriptBlock {
-        param($u)
-        for ($i = 0; $i -lt 120; $i++) {
-            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "$u/api/meta" -TimeoutSec 2).StatusCode -eq 200) { break } } catch {}
+        param($open, $probe)
+        $until = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $until) {
+            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "$probe/api/meta" -TimeoutSec 2).StatusCode -eq 200) { break } } catch {}
             Start-Sleep -Milliseconds 250
         }
-        Start-Process $u
-    } -ArgumentList $url | Out-Null
+        Start-Process $open
+    } -ArgumentList $url, "http://127.0.0.1:$port" | Out-Null
 }
 & $rt.Exe -m uvicorn app.api:app --host 127.0.0.1 --port $port
