@@ -330,8 +330,9 @@ def test_harassment_category_needs_cyber_context():
 
 
 def test_every_shipped_source_file_names_its_upstream():
-    """api.py's /sources listing reads upstream_url from every file entry of every SOURCE.json."""
-    for ds in cd.DATASETS:
+    """api.py's /sources listing reads upstream_url from every file entry of every SOURCE.json. Opt-in datasets
+    (crimedata.OPT_IN) are never shipped: their raw folders are gitignored and absent from a fresh checkout."""
+    for ds in sorted(set(cd.DATASETS) - cd.OPT_IN):
         meta = json.loads((SHIPPED / ds / "SOURCE.json").read_text(encoding="utf-8"))
         assert meta["license"] and meta["caveats"] and meta["what_it_is"] and meta["publisher"]
         assert all(f.get("upstream_url") and f["sha256"] for f in meta["files"]), ds
