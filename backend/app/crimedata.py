@@ -1,4 +1,4 @@
-"""Crime statistics beyond leak-site claims: five datasets, fetched, kept with provenance, and loaded into tables.
+"""Crime statistics beyond leak-site claims: eleven datasets, fetched, kept with provenance, and loaded into tables.
 
   python -m app.crimedata fetch [--only ID ...] [--from-dir DIR]   # download into data/raw/<id>/ (+ SOURCE.json)
   python -m app.crimedata load [--only ID ...]                     # (re)load the tables from data/raw
@@ -9,6 +9,15 @@
   fbi-ic3           FBI Internet Crime Complaint Center annual reports: complaints and losses by type  -> crime_complaint_stats
   jpcert-phishurl   JPCERT/CC phishing URL list, counted per month and spoofed brand (no URLs kept)    -> crime_phishing_monthly
   vcdb              VERIS Community Database: publicly reported incidents coded in VERIS               -> crime_incidents
+  wa-ag-breaches    Washington Attorney General data breach notices (500+ residents)                   -> crime_state_breaches
+  sec-8k-105        SEC 8-K Item 1.05 material cybersecurity incident filings (set SEC_USER_AGENT)     -> crime_sec_disclosures
+  ofac-sdn-cyber    US Treasury OFAC cyber-related sanctions (CYBER2/3/4) and their crypto addresses   -> crime_sanctions, wallets
+  defillama-hacks   DeFiLlama crypto hacks (non-commercial terms)                                      -> crime_crypto_hacks
+  eurepoc           EuRepoC politically relevant cyber incidents (CC BY-NC 4.0)                        -> crime_political_incidents
+  cafc-fraud        Canadian Anti-Fraud Centre reports, aggregated per month/category/method/region    -> crime_fraud_reports
+
+After a load, `link_actors` (sanctions, political incidents, hacks, OFAC wallets) and `rebuild_org_matches` (HHS/WA/SEC
+records vs leak-site claims) run; both are leads, not confirmations. `python -m app.crimedata link` runs only these.
 
 `--from-dir DIR` reads files already downloaded into DIR (hhs/*.csv, open/hibp_breaches.json, open/vcdb.csv.zip,
 ic3/ic3_<year>.pdf) instead of using the network, where the dataset allows it. Raw files are written to a temporary
@@ -29,6 +38,7 @@ import importlib.util
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import sys
@@ -43,7 +53,8 @@ import httpx
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import CodedIncident, ComplaintStat, CredentialBreach, HealthBreach, PhishingMonthly
+from .models import (Actor, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, FraudReportStat, HealthBreach, OrgMatch,
+                     PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach)
 from .opendata import RAW_DIR
 
 log = logging.getLogger("crimedata")
@@ -576,6 +587,696 @@ def fetch_vcdb(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.
                           {"vcdb_reduced.csv": reduced})
 
 
+# ================================================================== batch 2: six more datasets
+UA_PLAIN = "cybercrime-research-dashboard/1.0"       # the only identity the new fetchers send (no browser impersonation)
+MORE_CHECK_DELAY = 1.0
+
+
+def _plain_client(ua: str | None = None) -> httpx.Client:
+    return httpx.Client(timeout=180, headers={"User-Agent": ua or UA_PLAIN}, follow_redirects=True)
+
+
+def _staged_glob(from_dir: Path | None, sub: str, pattern: str) -> Path | None:
+    """The newest file matching `pattern` in from_dir/sub or from_dir itself (names sort by date)."""
+    if not from_dir:
+        return None
+    for d in (from_dir / sub, from_dir):
+        found = sorted(p for p in d.glob(pattern) if p.is_file()) if d.is_dir() else []
+        if found:
+            return found[-1]
+    return None
+
+
+def _sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ------------------------------------------------------------------ 1) Washington State AG data breach notices
+WA_URL = "https://data.wa.gov/resource/sb4j-ca4h.json"
+WA_META = dict(
+    title="Washington State Attorney General: data breach notifications affecting Washington residents",
+    publisher="Washington State Office of the Attorney General (via data.wa.gov)",
+    homepage="https://data.wa.gov/d/sb4j-ca4h",
+    license="Washington State open data (data.wa.gov terms of use)",
+    license_url="https://data.wa.gov/api/views/sb4j-ca4h.json",
+    what_it_is="Every data breach notice an organisation filed with the Washington Attorney General because it affected 500 or more Washington residents, with the attack type, dates, industry and residents affected.",
+    caveats=[
+        "Only notices affecting 500 or more Washingtonians are filed; the residents counted are Washington residents only, not everyone affected.",
+        "The attack type is as reported by the organisation (Ransomware, Malware, Phishing, Skimmers, Other, Unclear/unknown, or blank when the cause was not a cyberattack).",
+        "The portal's own 'year' field is Washington's fiscal year (notices submitted from July 2026 say 2027): it is never used here, dates come from the submission date.",
+        "data.wa.gov's metadata names no licence; the data is Washington State open data published under the portal's terms of use.",
+    ])
+WA_FAMILY = {"Ransomware": "ransomware", "Phishing": "phishing", "Malware": "malware", "Skimmers": "fraud"}
+
+
+def check_wa(arr) -> int:
+    if not isinstance(arr, list) or len(arr) < 500 or not all("name" in r and "datesubmitted" in r for r in arr[:50]):
+        raise ValueError("Washington breach notices: unexpected response shape")
+    return len(arr)
+
+
+def fetch_wa(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged(from_dir, "wa/breaches.json", "wa_breaches_all.json")
+    if p:
+        data = p.read_bytes()
+    else:
+        c, page, rows, content = client or _plain_client(), 50000, [], b""
+        while True:
+            r = c.get(WA_URL, params={"$limit": page, "$offset": len(rows), "$order": "id"})
+            r.raise_for_status()
+            part = r.json()
+            rows += part
+            content = r.content
+            if len(part) < page:
+                break
+            time.sleep(0.5)
+        data = content if len(rows) == len(json.loads(content)) else json.dumps(rows, ensure_ascii=False).encode("utf-8")
+    check_wa(json.loads(data))
+    return commit_dataset(raw, "wa-ag-breaches", {**WA_META, "files": [file_entry("breaches.json", data, WA_URL + "?$limit=50000")]},
+                          {"breaches.json": data})
+
+
+def parse_wa(arr: list[dict]) -> list[dict]:
+    out, seen = [], set()
+    for x in arr:
+        rid, name = str(x.get("id") or "").strip(), (x.get("name") or "").strip()
+        if not rid or not name or rid in seen:
+            continue
+        seen.add(rid)
+        ind = " / ".join(v for v in ((x.get("industrytype") or "").strip(), (x.get("businesstype") or "").strip()) if v)
+        atk = (x.get("cyberattacktype") or "").strip() or None
+        fam = ["data-breach"]
+        if WA_FAMILY.get(atk) and WA_FAMILY[atk] not in fam:
+            fam.insert(0, WA_FAMILY[atk])
+        out.append({"id": f"WA:{rid}"[:40], "state": "WA", "organization": name[:300], "submitted": _day(x.get("datesubmitted")),
+                    "aware": _day(x.get("dateaware")), "started": _day(x.get("datestart")), "ended": _day(x.get("dateend")),
+                    "cause": (x.get("databreachcause") or "").strip()[:60] or None, "attack_type": atk and atk[:60],
+                    "residents": _int(x.get("washingtoniansaffected")), "industry": ind[:80] or None,
+                    "days_to_identify": _int(x.get("daystoidentifybreach")), "days_to_notify": _int(x.get("dayselapsedbeforenotification")),
+                    "families": fam})
+    return out
+
+
+# ------------------------------------------------------------------ 2) SEC 8-K Item 1.05
+SEC_URL = "https://efts.sec.gov/LATEST/search-index"
+SEC_QUERIES = ('"Item 1.05"', '"material cybersecurity incident"')
+SEC_FORMS = ("8-K", "8-K/A")
+SEC_START = "2023-12-18"
+SEC_DELAY = 0.25                                      # at most 4 requests per second (SEC allows 10)
+SEC_META = dict(
+    title="SEC Form 8-K Item 1.05 (Material Cybersecurity Incidents) filings",
+    publisher="U.S. Securities and Exchange Commission (EDGAR full-text search)",
+    homepage="https://www.sec.gov/search-filings",
+    license="Public domain (US federal government work)",
+    license_url="https://www.sec.gov/privacy.htm#copyright",
+    what_it_is="Form 8-K and 8-K/A filings that declare Item 1.05, the disclosure a listed US company must file within four business days of deciding a cybersecurity incident is material (required since 18 December 2023).",
+    caveats=[
+        "Only incidents the company judged material, or filed under Item 1.05 voluntarily, appear: most incidents are never disclosed this way.",
+        "An 8-K/A amends or updates an earlier filing about the same incident, so filings are not incidents.",
+        "Found with EDGAR full-text search (queries: the phrase \"Item 1.05\" and the phrase \"material cybersecurity incident\", forms 8-K and 8-K/A, since 2023-12-18), keeping hits whose Items list contains 1.05; the search index may miss a filing.",
+        "The filing text is not stored: only the company, dates, items and the link to the filing on sec.gov.",
+    ])
+
+
+def sec_user_agent() -> str:
+    """SEC's fair-access policy asks automated clients to say who they are: the user's SEC_USER_AGENT
+    ("Your Lab Name your-email@domain"), else the plain dashboard name. No contact is ever invented."""
+    return (os.environ.get("SEC_USER_AGENT") or "").strip() or UA_PLAIN
+
+
+def _sec_hits(obj) -> list[dict]:
+    h = obj.get("hits") if isinstance(obj, dict) else obj
+    if isinstance(h, dict):
+        h = h.get("hits")
+    if not isinstance(h, list):
+        raise ValueError("SEC full-text search: unexpected response shape")
+    return h
+
+
+def _slim_sec(hit: dict) -> dict:
+    s = hit.get("_source") or {}
+    return {"_id": hit.get("_id"), "_source": {k: s.get(k) for k in ("adsh", "display_names", "ciks", "file_date", "form", "items")}}
+
+
+def sec_search(client: httpx.Client, q: str, form: str, start: str, end: str, delay: float = SEC_DELAY) -> list[dict]:
+    hits, frm = [], 0
+    while True:
+        r = client.get(SEC_URL, params={"q": q, "forms": form, "dateRange": "custom", "startdt": start, "enddt": end, "from": frm})
+        if r.status_code in (401, 403, 429):
+            raise RuntimeError(f"SEC refused the request (HTTP {r.status_code}): set the SEC_USER_AGENT environment variable to "
+                               "'Your Lab Name your-email@domain' as SEC's fair-access policy asks, or pass a downloaded sec_all.json with --from-dir")
+        r.raise_for_status()
+        j = r.json()
+        part = _sec_hits(j)
+        hits += part
+        frm += len(part)
+        if not part or frm >= j["hits"]["total"]["value"] or frm >= 10000:
+            return hits
+        time.sleep(delay)
+
+
+def fetch_sec(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None,
+              delay: float = SEC_DELAY, today: str | None = None) -> dict:
+    p = _staged(from_dir, "sec/filings.json", "sec_all.json")
+    queries = list(SEC_QUERIES)
+    if p:
+        hits = _sec_hits(json.loads(p.read_bytes()))
+        queries = ["(staged file; queries unknown)"]
+    else:
+        c = client or _plain_client(sec_user_agent())
+        end = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        hits = []
+        for q in SEC_QUERIES:
+            for form in SEC_FORMS:
+                hits += sec_search(c, q, form, SEC_START, end, delay)
+                time.sleep(delay)
+    keep: dict[str, dict] = {}
+    for h in hits:
+        slim = _slim_sec(h)
+        src = slim["_source"]
+        if "1.05" in (src.get("items") or []) and src.get("adsh") and ":" in (slim["_id"] or ""):
+            keep.setdefault(src["adsh"], slim)
+    if not keep:
+        raise ValueError("SEC full-text search returned no Item 1.05 filings")
+    doc = {"queries": queries, "forms": list(SEC_FORMS), "since": SEC_START,
+           "hits": sorted(keep.values(), key=lambda x: (x["_source"]["file_date"] or "", x["_source"]["adsh"]))}
+    data = json.dumps(doc, ensure_ascii=False, indent=1).encode("utf-8")
+    return commit_dataset(raw, "sec-8k-105", {**SEC_META, "files": [file_entry(
+        "filings.json", data, SEC_URL, filter="EDGAR full-text hits whose items list contains 1.05, de-duplicated by accession number; "
+        "only the fields used are kept")]}, {"filings.json": data})
+
+
+_CIK = re.compile(r"\(CIK\s*(\d+)\)")
+_TICKER = re.compile(r"\(([A-Z0-9][A-Z0-9.\-, ]*)\)")
+
+
+def split_display_name(name: str) -> tuple[str, str | None, str | None]:
+    """'BRANDYWINE REALTY TRUST  (BDN)  (CIK 0000790816)' -> (company, ticker, cik)."""
+    m = _CIK.search(name)
+    cik = m.group(1) if m else None
+    rest = _CIK.sub("", name)
+    t = _TICKER.search(rest)
+    ticker = t.group(1).split(",")[0].strip() or None if t else None
+    if t:
+        rest = rest[:t.start()] + rest[t.end():]
+    return re.sub(r"\s+", " ", rest).strip(" ,"), ticker, cik
+
+
+def parse_sec(doc: dict) -> list[dict]:
+    out, seen = [], set()
+    for h in doc.get("hits") or []:
+        s = h.get("_source") or {}
+        adsh, items = s.get("adsh"), s.get("items") or []
+        if not adsh or adsh in seen or "1.05" not in items or ":" not in (h.get("_id") or ""):
+            continue
+        seen.add(adsh)
+        names = s.get("display_names") or []
+        company, ticker, cik = split_display_name(names[0]) if names else ("", None, None)
+        cik = cik or ((s.get("ciks") or [None])[0])
+        if not company or not cik or not s.get("file_date"):
+            continue
+        fname = h["_id"].split(":", 1)[1]
+        out.append({"accession": adsh, "company": company[:300], "ticker": ticker and ticker[:20], "cik": cik[:12],
+                    "form": (s.get("form") or "8-K")[:12], "filed": s["file_date"][:10], "items": items,
+                    "url": f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{adsh.replace('-', '')}/{fname}"})
+    return out
+
+
+# ------------------------------------------------------------------ 3) OFAC SDN list, cyber programmes
+OFAC_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/{}.CSV"
+CYBER_TAGS = {"CYBER2", "CYBER3", "CYBER4"}
+OFAC_COLS = {"SDN": ["ent_num", "sdn_name", "sdn_type", "program", "title", "call_sign", "vess_type", "tonnage", "grt", "vess_flag",
+                     "vess_owner", "remarks"],
+             "ALT": ["ent_num", "alt_num", "alt_type", "alt_name", "alt_remarks"],
+             "ADD": ["ent_num", "add_num", "address", "city_state_zip", "country", "add_remarks"]}
+OFAC_META = dict(
+    title="US Treasury OFAC Specially Designated Nationals list: cyber-related sanctions (CYBER2, CYBER3, CYBER4)",
+    publisher="U.S. Department of the Treasury, Office of Foreign Assets Control (OFAC)",
+    homepage="https://ofac.treasury.gov/specially-designated-nationals-and-blocked-persons-list-sdn-human-readable-lists",
+    license="Public domain (US federal government work)",
+    license_url="https://ofac.treasury.gov/faqs/topic/1646",
+    what_it_is="People and organisations the US Treasury designated under its cyber-related sanctions programmes (malicious cyber-enabled activity, election interference), with aliases, nationality, linked entities and the digital-currency addresses OFAC listed.",
+    caveats=[
+        "A designation is a legal and policy action by the US government, not a conviction or a court finding.",
+        "Only current designations are in the list: someone removed from it is not shown.",
+        "Only entries carrying a CYBER2, CYBER3 or CYBER4 programme tag are kept (about 370 of some 18,000); an entry designated mainly under another programme is kept only if it also has one of these tags.",
+        "The three source files (SDN.CSV, ALT.CSV, ADD.CSV) are not stored whole: sdn_cyber.csv, alt_cyber.csv and add_cyber.csv hold only the rows of the kept entries.",
+        "Digital-currency addresses are as OFAC lists them in the remarks; they are not checked against any blockchain.",
+    ])
+
+
+def ofac_rows(data: bytes) -> list[list[str]]:
+    """OFAC's CSVs are Windows-1252, unquoted headers absent; '-0-' stands for empty."""
+    return [r for r in csv.reader(io.StringIO(data.decode("cp1252", errors="replace"))) if r]
+
+
+def _z(v) -> str:
+    v = (v or "").strip()
+    return "" if v == "-0-" else v
+
+
+def program_tags(p: str | None) -> list[str]:
+    return [t.strip(" []") for t in re.split(r"\]\s*\[", _z(p)) if t.strip(" []")]
+
+
+def filter_ofac(sdn: list[list[str]], alt: list[list[str]], add: list[list[str]]) -> dict[str, list[list[str]]]:
+    keep = {r[0].strip() for r in sdn if len(r) >= 12 and CYBER_TAGS & set(program_tags(r[3]))}
+    return {"SDN": [r for r in sdn if len(r) >= 12 and r[0].strip() in keep],
+            "ALT": [r for r in alt if r and r[0].strip() in keep], "ADD": [r for r in add if r and r[0].strip() in keep]}
+
+
+def _csv_bytes(header: list[str], rows: list[list[str]]) -> bytes:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(header)
+    for r in rows:
+        w.writerow([c.strip() for c in r])
+    return buf.getvalue().encode("utf-8")
+
+
+def fetch_ofac(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    full: dict[str, bytes] = {}
+    for i, kind in enumerate(("SDN", "ALT", "ADD")):
+        p = _staged(from_dir, f"ofac/{kind.lower()}.csv", f"ofac_{kind.lower()}.csv", f"{kind}.CSV")
+        if p:
+            full[kind] = p.read_bytes()
+        else:
+            if i:
+                time.sleep(MORE_CHECK_DELAY)
+            r = (client or _plain_client()).get(OFAC_URL.format(kind))
+            r.raise_for_status()
+            full[kind] = r.content
+    sdn = ofac_rows(full["SDN"])
+    if len(sdn) < 5000 or any(len(r) != 12 for r in sdn[:200]):
+        raise ValueError("OFAC SDN.CSV: unexpected layout")
+    kept = filter_ofac(sdn, ofac_rows(full["ALT"]), ofac_rows(full["ADD"]))
+    if len(kept["SDN"]) < 100:
+        raise ValueError(f"OFAC SDN.CSV: only {len(kept['SDN'])} cyber-programme entries; the file layout may have changed")
+    files, out = [], {}
+    for kind in ("SDN", "ALT", "ADD"):
+        b = _csv_bytes(OFAC_COLS[kind], kept[kind])
+        out[f"{kind.lower()}_cyber.csv"] = b
+        files.append(file_entry(f"{kind.lower()}_cyber.csv", b, OFAC_URL.format(kind), sha256_bytes(full[kind]),
+                                filter="rows of the entries whose program field has a CYBER2, CYBER3 or CYBER4 tag" if kind == "SDN"
+                                else "rows of the entries kept in sdn_cyber.csv"))
+    return commit_dataset(raw, "ofac-sdn-cyber", {**OFAC_META, "files": files}, out)
+
+
+_COUNTRIES: dict[str, str] | None = None
+_COUNTRY_EXTRA = {"korea, north": "KP", "korea, south": "KR", "burma": "MM", "russia": "RU", "iran": "IR", "syria": "SY",
+                  "venezuela": "VE", "vietnam": "VN", "taiwan": "TW", "laos": "LA", "moldova": "MD", "bolivia": "BO",
+                  "tanzania": "TZ", "brunei": "BN", "czech republic": "CZ", "united states": "US", "united kingdom": "GB",
+                  "uk": "GB", "usa": "US", "uae": "AE", "hong kong": "HK", "macau": "MO", "cote d'ivoire": "CI",
+                  "turkey": "TR", "turkiye": "TR", "ukraine": "UA", "belarus": "BY", "china": "CN", "cuba": "CU"}
+
+
+def country_iso(name: str | None) -> str | None:
+    global _COUNTRIES
+    if _COUNTRIES is None:
+        data = json.loads((Path(__file__).parent / "data" / "countries.json").read_text(encoding="utf-8"))
+        _COUNTRIES = {}
+        for c in data:
+            for n in [c["name"], *(c.get("alt") or [])]:
+                _COUNTRIES.setdefault(n.lower(), c["a2"])
+    k = (name or "").strip().lower().rstrip(".")
+    return _COUNTRIES.get(k) or _COUNTRY_EXTRA.get(k)
+
+
+_CRYPTO = re.compile(r"Digital Currency Address\s*-\s*([A-Z0-9]{2,8})\s+([A-Za-z0-9]+)")
+_NATIONAL = re.compile(r"^\s*(?:alt\.\s*)?(?:nationality|citizen)\s+(?:of\s+)?(.+?)\.?\s*$", re.I)
+
+
+def parse_ofac_remarks(remarks: str) -> dict:
+    segs = [x.strip() for x in remarks.split(";")]
+    linked, countries = [], []
+    for seg in segs:
+        m = re.match(r"^(?:alt\.\s*)?Linked To:\s*(.+?)\.?\s*$", seg, re.I)
+        if m and m.group(1) not in linked:
+            linked.append(m.group(1))
+        m = _NATIONAL.match(seg)
+        iso = country_iso(m.group(1)) if m else None
+        if iso and iso not in countries:
+            countries.append(iso)
+    crypto = []
+    for cur, addr in _CRYPTO.findall(remarks):
+        item = {"currency": cur, "address": addr}
+        if item not in crypto:
+            crypto.append(item)
+    return {"linked_to": linked, "countries": countries, "crypto_addresses": crypto}
+
+
+def parse_ofac(sdn_csv: bytes, alt_csv: bytes, add_csv: bytes) -> list[dict]:
+    """Rows from the three filtered files fetch_ofac writes (utf-8, with a header row)."""
+    rd = lambda b: list(csv.DictReader(io.StringIO(b.decode("utf-8-sig"))))
+    aliases: dict[str, list[str]] = defaultdict(list)
+    for r in rd(alt_csv):
+        n = _z(r.get("alt_name"))
+        if n and n not in aliases[r["ent_num"]]:
+            aliases[r["ent_num"]].append(n)
+    addr_countries: dict[str, list[str]] = defaultdict(list)
+    for r in rd(add_csv):
+        iso = country_iso(_z(r.get("country")))
+        if iso and iso not in addr_countries[r["ent_num"]]:
+            addr_countries[r["ent_num"]].append(iso)
+    out = []
+    for r in rd(sdn_csv):
+        tags = program_tags(r["program"])
+        if not CYBER_TAGS & set(tags):
+            continue
+        remarks = _z(r.get("remarks"))
+        info = parse_ofac_remarks(remarks)
+        name = _z(r["sdn_name"])
+        al = list(aliases.get(r["ent_num"], []))
+        for m in re.findall(r"a\.k\.a\.\s*'([^']+)'", remarks):
+            if m not in al:
+                al.append(m)
+        al = [a for a in al if a.lower() != name.lower()]
+        countries = list(info["countries"])
+        countries += [c for c in addr_countries.get(r["ent_num"], []) if c not in countries]
+        out.append({"uid": int(r["ent_num"]), "name": name[:300], "kind": _z(r["sdn_type"]).lower() or "entity", "programs": tags,
+                    "aliases": al, "linked_to": info["linked_to"], "crypto_addresses": info["crypto_addresses"],
+                    "countries": sorted(countries), "remarks": remarks or None})
+    return out
+
+
+# ------------------------------------------------------------------ 4) DeFiLlama hacks
+LLAMA_URL = "https://api.llama.fi/hacks"
+LLAMA_META = dict(
+    title="DeFiLlama hacks: exploits of crypto protocols, bridges and exchanges",
+    publisher="DeFiLlama",
+    homepage="https://defillama.com/hacks",
+    license="DeFiLlama terms of use: personal/non-commercial, no republishing",
+    license_url="https://defillama.com/terms",
+    what_it_is="Hacks and exploits of crypto protocols, bridges and exchanges since 2011: date, amount, chains, the weakness exploited and a short description.",
+    caveats=[
+        "Amounts are US dollars at the time of the hack as estimated by DeFiLlama.",
+        "Funds returned are partial and often unknown (blank means not recorded, not zero).",
+        "DeFi-protocol coverage is better than coverage of centralised exchanges, and losses that were never made public are missing.",
+        "DeFiLlama's terms (https://defillama.com/terms, 24 June 2025) allow its official public API to be used programmatically and grant a personal, non-commercial licence; they forbid republishing the data in any form without permission. No open licence is stated, so check with DeFiLlama before showing this dataset publicly or commercially.",
+    ])
+_RUG = re.compile(r"rug|exit scam|\bscam\b", re.I)
+
+
+def check_llama(arr) -> int:
+    if not isinstance(arr, list) or len(arr) < 200 or not all("name" in h and "date" in h for h in arr[:50]):
+        raise ValueError("DeFiLlama hacks: unexpected response shape")
+    return len(arr)
+
+
+def fetch_llama(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged(from_dir, "defillama/hacks.json", "defillama_hacks.json")
+    if p:
+        data = p.read_bytes()
+    else:
+        r = (client or _plain_client()).get(LLAMA_URL)
+        r.raise_for_status()
+        data = r.content
+    check_llama(json.loads(data))
+    return commit_dataset(raw, "defillama-hacks", {**LLAMA_META, "files": [file_entry("hacks.json", data, LLAMA_URL)]},
+                          {"hacks.json": data})
+
+
+def slug(name: str) -> str:
+    from .resolve import ascii_lower
+    return re.sub(r"[^a-z0-9]+", "-", ascii_lower(name)).strip("-") or "unknown"
+
+
+def parse_llama(arr: list[dict]) -> list[dict]:
+    rows = []
+    for h in arr:
+        ts, name = h.get("date"), (h.get("name") or "").strip()
+        if not isinstance(ts, (int, float)) or not name:
+            continue
+        rows.append((datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d"), name, h))
+    rows.sort(key=lambda t: (t[0], t[1], str(t[2].get("defillamaId") or "")))
+    out, used = [], Counter()
+    for date, name, h in rows:
+        base = f"{date}:{slug(name)}"
+        used[base] += 1
+        hid = base if used[base] == 1 else f"{base}-{used[base]}"
+        cls, tech = (h.get("classification") or "").strip(), (h.get("technique") or "").strip()
+        chains = h.get("chain")
+        chains = [chains] if isinstance(chains, str) else [c for c in (chains or []) if isinstance(c, str)]
+        ref = (h.get("source") or "").strip()
+        num = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        out.append({"id": hid[:80], "date": date, "name": name[:200], "classification": cls[:80] or None, "technique": tech[:120] or None,
+                    "amount_usd": num(h.get("amount")), "returned_usd": num(h.get("returnedFunds")), "chains": chains,
+                    "bridge": bool(h.get("bridgeHack")), "target_type": (h.get("targetType") or "")[:60] or None,
+                    "reference": ref[:500] if re.match(r"https?://", ref, re.I) else None,
+                    "description": (h.get("description") or "").strip() or None,
+                    "families": ["fraud"] if (cls == "Rugpull" or _RUG.search(tech)) else []})
+    return out
+
+
+# ------------------------------------------------------------------ 5) EuRepoC
+EUREPOC_FILE = "eurepoc_global_dataset_1_3.csv"
+EUREPOC_URL = "https://zenodo.org/records/14965395/files/{}?download=1"
+EUREPOC_META = dict(
+    title="EuRepoC Global Dataset of Cyber Incidents 1.3: politically relevant cyber incidents",
+    publisher="European Repository of Cyber Incidents (EuRepoC): Zettl-Schabath, K., Bund, J., Müller, M., Borrett, C., Hemmelskamp, J., Alibegovic, A., Bajra, E., Jazxhi, A., Kellenter, E., Sachs, A., Shelley, C.",
+    homepage="https://zenodo.org/records/14965395",
+    license="CC BY-NC 4.0: non-commercial use only (attribution required)",
+    license_url="https://creativecommons.org/licenses/by-nc/4.0/",
+    citation="Zettl-Schabath, K., Bund, J., Müller, M., Borrett, C., Hemmelskamp, J., Alibegovic, A., Bajra, E., Jazxhi, A., Kellenter, E., Sachs, A., Shelley, C. (2025). Global Dataset of Cyber Incidents, version 1.3.2. EuRepoC. Zenodo. https://doi.org/10.5281/zenodo.14965395",
+    what_it_is="Cyber incidents with political relevance (state-linked operations, hacktivism, DDoS, disruptive and data-theft attacks, ransomware against critical targets), coded by researchers from public sources: dates, targets, attributed initiators, incident types.",
+    caveats=[
+        "NON-COMMERCIAL: the data is CC BY-NC 4.0 (the licence was changed to non-commercial on 2 April 2025). Do not use this dataset in a commercial product or service; cite the authors.",
+        "Only politically relevant incidents are coded, so this is not a count of cyber incidents or of crime.",
+        "Attribution is as coded from public sources and is often contested or unknown; 'attributed' means someone attributed the incident, not that the attribution is right.",
+        "Coverage runs to the release date given in this file's 'coverage' entry: the last months are incomplete.",
+        "eurepoc_incidents.csv is an adaptation (one row per incident, a subset of columns, descriptions cut to 500 characters, families derived from incident type and the MITRE impact column) and carries the same licence.",
+    ])
+EU_COLUMNS = ["incident_id", "name", "start_date", "end_date", "incident_types", "receiver_countries", "receiver_categories",
+              "initiator_names", "initiator_countries", "initiator_categories", "attributed", "families", "description"]
+_EU_EMPTY = {"", "not available", "unknown", "#n/a", "n/a", "not attributed"}
+
+
+def _eu_date(v: str | None) -> str | None:
+    try:
+        return datetime.strptime((v or "").strip(), "%d.%m.%Y").strftime("%Y-%m-%d")
+    except ValueError:
+        return _day(v)
+
+
+def _eu_list(v: str | None, strip_paren: bool = False) -> list[str]:
+    out = []
+    for x in (v or "").split(";"):
+        x = re.sub(r"\s*\(.*?\)", "", x).strip() if strip_paren else x.strip()
+        if x.lower() in _EU_EMPTY or x in out:
+            continue
+        out.append(x)
+    return out
+
+
+def eurepoc_families(types: list[str], impact: list[str]) -> list[str]:
+    f = []
+    if "Ransomware" in types:
+        f.append("ransomware")
+    if any("Denial of Service" in i for i in impact):
+        f.append("dos")
+    if any(t.startswith("Data theft") for t in types):
+        f.append("data-breach")
+    if any(i in ("Data Destruction", "Disk Wipe", "Firmware Corruption") for i in impact):
+        f.append("malware")
+    return [k for k in FAMILIES if k in f]
+
+
+def reduce_eurepoc(data: bytes) -> bytes:
+    """Global dataset -> eurepoc_incidents.csv: one row per incident_id (repeated rows are merged, lists unioned)."""
+    csv.field_size_limit(1 << 24)
+    groups: dict[str, list[dict]] = {}
+    rd = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="replace"), newline=""))
+    for need in ("incident_id", "name", "start_date", "incident_type", "initiator_name", "mitre_impact"):
+        if need not in (rd.fieldnames or []):
+            raise ValueError(f"EuRepoC: column {need!r} missing; the layout changed")
+    for r in rd:
+        if (r.get("incident_id") or "").strip():
+            groups.setdefault(r["incident_id"].strip(), []).append(r)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, EU_COLUMNS, lineterminator="\n")
+    w.writeheader()
+
+    def union(rows, col, strip_paren=False):
+        out = []
+        for r in rows:
+            out += [x for x in _eu_list(r.get(col), strip_paren) if x not in out]
+        return out
+
+    for iid, rows in sorted(groups.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        r0 = rows[0]
+        types, impact = union(rows, "incident_type"), union(rows, "mitre_impact")
+        raw_names = [n.strip() for r in rows for n in (r.get("initiator_name") or "").split(";") if n.strip()]
+        starts = sorted(d for d in (_eu_date(r.get("start_date")) for r in rows) if d)
+        ends = sorted(d for d in (_eu_date(r.get("end_date")) for r in rows) if d)
+        w.writerow({
+            "incident_id": iid, "name": re.sub(r"\s+", " ", r0.get("name") or "").strip()[:400],
+            "start_date": starts[0] if starts else "", "end_date": ends[-1] if ends else "",
+            "incident_types": "|".join(types), "receiver_countries": "|".join(x for x in union(rows, "receiver_country_alpha_2_code") if len(x) == 2),
+            "receiver_categories": "|".join(union(rows, "receiver_category", True)),
+            "initiator_names": "|".join(union(rows, "initiator_name")),
+            "initiator_countries": "|".join(x for x in union(rows, "initiator_alpha_2") if len(x) == 2),
+            "initiator_categories": "|".join(union(rows, "initiator_category")),
+            "attributed": "1" if any(n.lower() not in ("not attributed", "not available") for n in raw_names) else "0",
+            "families": "|".join(eurepoc_families(types, impact)),
+            "description": re.sub(r"\s+", " ", r0.get("description") or "").strip()[:500]})
+    return buf.getvalue().encode("utf-8")
+
+
+def fetch_eurepoc(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged(from_dir, f"eurepoc/{EUREPOC_FILE}", EUREPOC_FILE)
+    if p:
+        src = p.read_bytes()
+    else:
+        r = (client or _plain_client()).get(EUREPOC_URL.format(EUREPOC_FILE), timeout=300)
+        r.raise_for_status()
+        src = r.content
+    reduced = reduce_eurepoc(src)
+    rows = list(csv.DictReader(io.StringIO(reduced.decode("utf-8"))))
+    if len(rows) < 1000:
+        raise ValueError(f"EuRepoC: only {len(rows)} incidents")
+    if len(reduced) > 4_000_000:
+        raise ValueError("EuRepoC: reduced file over 4 MB")
+    dates = sorted(r["start_date"] for r in rows if r["start_date"])
+    cov = {"release": "Global Dataset 1.3 (Zenodo version 1.3.2, 2025-03-04)", "first_start_date": dates[0], "last_start_date": dates[-1]}
+    return commit_dataset(raw, "eurepoc", {**EUREPOC_META, "coverage": cov, "files": [file_entry(
+        "eurepoc_incidents.csv", reduced, EUREPOC_URL.format(EUREPOC_FILE), sha256_bytes(src),
+        filter="one row per incident id with 13 of the 80 columns; description cut to 500 characters; families derived (see app/crimedata.py)")]},
+        {"eurepoc_incidents.csv": reduced})
+
+
+# ------------------------------------------------------------------ 6) Canadian Anti-Fraud Centre
+CAFC_PAGE = "https://open.canada.ca/data/en/dataset/6a09c998-cddb-4a22-beff-4dca67ab892f"
+CAFC_API = "https://open.canada.ca/data/api/action/package_show?id=6a09c998-cddb-4a22-beff-4dca67ab892f"
+CAFC_MAX_ROWS = 150_000
+CAFC_META = dict(
+    title="Canadian Anti-Fraud Centre: fraud and cybercrime reports, monthly counts and losses",
+    publisher="Canadian Anti-Fraud Centre (Royal Canadian Mounted Police, Competition Bureau, Ontario Provincial Police) via open.canada.ca",
+    homepage=CAFC_PAGE,
+    license="Open Government Licence - Canada",
+    license_url="https://open.canada.ca/en/open-government-licence-canada",
+    what_it_is="Reports of fraud and cybercrime made to the Canadian Anti-Fraud Centre since 2021, counted per month, thematic category, solicitation method, Canadian province (or outside Canada) and whether the person was a victim, with victims and dollar losses.",
+    caveats=[
+        "Only reported fraud is counted: CAFC estimates that 5 to 10 percent of fraud is reported, so these are reports, not crimes.",
+        "The latest months are incomplete: reports arrive late, so the last months look lower than they are.",
+        "Categories are assigned by CAFC (and can be reassigned); a person can report an attempt without a loss (complaint type Attempt).",
+        "Losses are in Canadian dollars as reported by the victim.",
+        "The per-report file (75 MB) is not stored: cafc_monthly.csv holds counts aggregated by month, category, method, province and complaint type, with no report-level rows.",
+    ])
+CAFC_NEED = ("Date Received", "Country", "Province/State", "Fraud and Cybercrime Thematic Categories", "Solicitation Method",
+             "Complaint Type", "Number of Victims", "Dollar Loss")
+CAFC_COLUMNS = ["month", "category", "method", "region", "complaint_type", "reports", "victims", "loss_cad"]
+
+
+def cafc_family(category: str) -> str:
+    c = category.strip().lower()
+    if c in ("identity fraud", "personal info", "personal information"):
+        return "identity-theft"
+    if c == "phishing":
+        return "phishing"
+    if c == "extortion":
+        return "extortion"
+    return "fraud"
+
+
+def _cents(v: str | None) -> int:
+    t = re.sub(r"[^0-9.\-]", "", v or "")
+    try:
+        return round(float(t) * 100) if t not in ("", "-", ".") else 0
+    except ValueError:
+        return 0
+
+
+def aggregate_cafc(lines, max_rows: int = CAFC_MAX_ROWS) -> tuple[bytes, dict]:
+    """Per-report CSV (an iterable of text lines) -> cafc_monthly.csv bytes and a small stats dict. The English half of
+    each bilingual header is used."""
+    rd = csv.reader(lines)
+    hdr = next(rd, [])
+    col = {re.split(r"\s+/", h.lstrip("﻿"), maxsplit=1)[0].strip(): i for i, h in enumerate(hdr)}
+    miss = [n for n in CAFC_NEED if n not in col]
+    if miss:
+        raise ValueError(f"CAFC: columns {miss} missing; the file layout changed")
+    ix = [col[n] for n in CAFC_NEED]
+    agg: dict[tuple, list[int]] = {}
+    n_in = 0
+    for row in rd:
+        if len(row) <= max(ix):
+            continue
+        date, country, prov, cat, meth, ctype, vic, loss = (row[i].strip() for i in ix)
+        if not re.match(r"\d{4}-\d{2}", date):
+            continue
+        n_in += 1
+        ct = ctype.title() if ctype.lower() in ("victim", "attempt") else "Other"
+        region = (prov or "Not specified") if country.lower() == "canada" else "Outside Canada"
+        key = (date[:7], cat or "Not specified", meth or "Not specified", region, ct)
+        a = agg.setdefault(key, [0, 0, 0])
+        a[0] += 1
+        a[1] += _int(vic) or 0
+        a[2] += _cents(loss)
+    dropped = False
+    if len(agg) > max_rows:                                  # keep the file small: attempts do not need the method
+        merged: dict[tuple, list[int]] = {}
+        for k, v in agg.items():
+            k2 = k if k[4] != "Attempt" else (k[0], k[1], "(not kept for attempts)", k[3], k[4])
+            m = merged.setdefault(k2, [0, 0, 0])
+            for j in range(3):
+                m[j] += v[j]
+        agg, dropped = merged, True
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CAFC_COLUMNS)
+    for k in sorted(agg):
+        v = agg[k]
+        w.writerow([*k, v[0], v[1], f"{v[2] // 100}.{v[2] % 100:02d}"])
+    months = sorted({k[0] for k in agg})
+    return buf.getvalue().encode("utf-8"), {"reports": n_in, "rows": len(agg), "method_dropped_for_attempts": dropped,
+                                           "first_month": months[0] if months else None, "last_month": months[-1] if months else None}
+
+
+def cafc_refused(url: str) -> RuntimeError:
+    return RuntimeError(f"download {url} in your browser and run: python -m app.crimedata fetch --only cafc-fraud --from-dir <folder>")
+
+
+def cafc_resource_url(client: httpx.Client) -> str:
+    r = client.get(CAFC_API)
+    r.raise_for_status()
+    res = [x for x in r.json()["result"]["resources"] if str(x.get("url", "")).lower().endswith(".csv")
+           and "cafc" in str(x.get("url", "")).lower()]
+    if not res:
+        raise ValueError("CAFC: no CSV resource in the dataset")
+    return sorted(res, key=lambda x: (re.findall(r"\d{4}-\d{2}-\d{2}", x["url"])[-1:] or [""], x.get("last_modified") or ""))[-1]["url"]
+
+
+def fetch_cafc(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged_glob(from_dir, "cafc", "*cafc*.csv")
+    url = CAFC_PAGE
+    if p:
+        with p.open(encoding="utf-8-sig", newline="") as f:
+            data, stats = aggregate_cafc(f)
+        up_sha, name = _sha256_file(p), p.name
+    else:
+        c = client or _plain_client()
+        try:
+            url = cafc_resource_url(c)
+            r = c.get(url)
+        except httpx.HTTPError as e:
+            raise cafc_refused(CAFC_PAGE) from e
+        if r.status_code != 200:
+            raise cafc_refused(url)
+        data, stats = aggregate_cafc(io.StringIO(r.content.decode("utf-8-sig"), newline=""))
+        up_sha, name = sha256_bytes(r.content), url.rsplit("/", 1)[-1]
+    if stats["rows"] < 1000:
+        raise ValueError(f"CAFC: only {stats['rows']} aggregate rows")
+    note = (f"aggregated from {name} ({stats['reports']:,} reports) by month, category, method, region and complaint type"
+            + ("; the solicitation method is not kept for Attempt rows to keep the file small" if stats["method_dropped_for_attempts"] else ""))
+    cov = {"first_month": stats["first_month"], "last_month": stats["last_month"], "source_file": name, "reports": stats["reports"]}
+    return commit_dataset(raw, "cafc-fraud", {**CAFC_META, "coverage": cov, "files": [file_entry(
+        "cafc_monthly.csv", data, url, up_sha, filter=note)]}, {"cafc_monthly.csv": data})
+
+
 # ================================================================== loaders
 def _loaders():
     from . import loaders
@@ -694,6 +1395,333 @@ def load_vcdb(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
     return n
 
 
+def load_wa(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "wa-ag-breaches", StateBreach, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(StateBreach))
+    rows = parse_wa(json.loads((d / "breaches.json").read_text(encoding="utf-8")))
+    for r in rows:
+        s.add(StateBreach(source_id=src.id, **r))
+    _finish(s, src, d)
+    return len(rows)
+
+
+def load_sec(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "sec-8k-105", SecDisclosure, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(SecDisclosure))
+    rows = parse_sec(json.loads((d / "filings.json").read_text(encoding="utf-8")))
+    for r in rows:
+        s.add(SecDisclosure(source_id=src.id, **r))
+    _finish(s, src, d)
+    return len(rows)
+
+
+OFAC_CHAIN = {"XBT": "btc", "ETH": "eth", "XMR": "xmr"}
+
+
+def load_ofac(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "ofac-sdn-cyber", Sanction, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(Sanction))
+    rows = parse_ofac(*((d / f"{k}_cyber.csv").read_bytes() for k in ("sdn", "alt", "add")))
+    for r in rows:
+        s.add(Sanction(source_id=src.id, **r))
+    s.flush()
+    add_ofac_wallets(s, src.id, rows)
+    _finish(s, src, d)
+    return len(rows)
+
+
+def add_ofac_wallets(s: Session, src_id: int, rows: list[dict]) -> int:
+    """The digital-currency addresses OFAC lists go into the wallets table (bitcoin, ether, monero: what it supports)."""
+    from . import live
+    from .models import Wallet
+    s.execute(delete(Wallet).where(Wallet.source_id == src_id))
+    n = 0
+    for r in rows:
+        for c in r["crypto_addresses"]:
+            chain = OFAC_CHAIN.get(c["currency"])
+            if chain:
+                w = live._add_wallet(s, src_id, chain, c["address"], r["name"][:120], None,
+                                     f"address listed by OFAC for {r['name']} ({', '.join(r['programs'])})"[:300])
+                n += w is not None
+    return n
+
+
+def load_llama(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "defillama-hacks", CryptoHack, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(CryptoHack))
+    rows = parse_llama(json.loads((d / "hacks.json").read_text(encoding="utf-8")))
+    for r in rows:
+        s.add(CryptoHack(source_id=src.id, **{k: v for k, v in r.items() if k != "families"}))
+    _finish(s, src, d)
+    return len(rows)
+
+
+def load_eurepoc(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "eurepoc", PoliticalIncident, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(PoliticalIncident))
+    split = lambda v: [x for x in (v or "").split("|") if x]
+    n = 0
+    for r in csv.DictReader((d / "eurepoc_incidents.csv").open(encoding="utf-8", newline="")):
+        s.add(PoliticalIncident(
+            id=r["incident_id"][:40], name=r["name"], start_date=r["start_date"] or None, end_date=r["end_date"] or None,
+            incident_types=split(r["incident_types"]), receiver_countries=split(r["receiver_countries"]),
+            receiver_categories=split(r["receiver_categories"]), initiator_countries=split(r["initiator_countries"]),
+            initiator_categories=split(r["initiator_categories"]), attributed=r["attributed"] == "1",
+            families=split(r["families"]), description=r["description"] or None, source_id=src.id))
+        n += 1
+    _finish(s, src, d)
+    return n
+
+
+def load_cafc(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    b = _begin(s, raw, "cafc-fraud", FraudReportStat, force)
+    if not b:
+        return 0
+    src, d = b
+    s.execute(delete(FraudReportStat))
+    n = 0
+    for r in csv.DictReader((d / "cafc_monthly.csv").open(encoding="utf-8", newline="")):
+        s.add(FraudReportStat(month=r["month"], category=r["category"][:80], family=cafc_family(r["category"]),
+                              method=r["method"][:60], region=r["region"][:60], complaint_type=r["complaint_type"],
+                              reports=int(r["reports"]), victims=int(r["victims"]), loss_cad=float(r["loss_cad"]), source_id=src.id))
+        n += 1
+        if n % 20000 == 0:
+            s.flush()
+    _finish(s, src, d)
+    return n
+
+
+# ================================================================== linking
+# 1) names -> dashboard actors (exact alias-key matches only)
+MIN_KEY = 4
+
+
+def actor_key_index(s: Session) -> dict[str, str | None]:
+    """name key (resolve.name_keys of an actor's name or alias) -> actor id; None where two actors share the key."""
+    from .resolve import name_keys
+    idx: dict[str, str | None] = {}
+    for a in s.scalars(select(Actor)):
+        for nm in [a.name, *(a.aliases or [])]:
+            for k in name_keys(nm or ""):
+                if len(k) >= MIN_KEY:
+                    idx[k] = a.id if idx.get(k, a.id) == a.id else None
+    return idx
+
+
+def match_actor(s: Session, *names: str | None, index: dict | None = None) -> str | None:
+    """The dashboard actor all the given names point at, or None. Exact key matches only (the keys resolve.py uses to
+    say two names are the same actor, at least 4 characters long): no prefix or fuzzy matching. If the names point at
+    two actors, or a key is shared by two actors, the answer is None."""
+    from .resolve import name_keys
+    idx = actor_key_index(s) if index is None else index
+    hits = {idx[k] for n in names if n for k in name_keys(n) if idx.get(k)}
+    return next(iter(hits)) if len(hits) == 1 else None
+
+
+def _eu_name_parts(name: str) -> list[str]:
+    """An EuRepoC initiator is 'Name/alias/alias fka old (unit) < parent': the group itself is what precedes '<'."""
+    head = name.split("<")[0]
+    return [p.strip() for p in re.split(r"/| fka |\(|\)", head) if p.strip()]
+
+
+def _word_index(s: Session, kinds=("threat-group",), min_len: int = 5) -> tuple[dict[tuple, set], int]:
+    from .resolve import ascii_lower
+    idx: dict[tuple, set] = defaultdict(set)
+    longest = 1
+    for a in s.scalars(select(Actor).where(Actor.kind.in_(kinds))):
+        for nm in [a.name, *(a.aliases or [])]:
+            nm = (nm or "").strip()
+            words = tuple(re.findall(r"[a-z0-9]+", ascii_lower(nm)))
+            if len(nm) >= min_len and words:
+                idx[words].add(a.id)
+                longest = max(longest, len(words))
+    return idx, longest
+
+
+def actors_named_in(text: str, widx: dict, longest: int) -> set[str]:
+    from .resolve import ascii_lower
+    words = re.findall(r"[a-z0-9]+", ascii_lower(text))
+    hits = set()
+    for n in range(1, longest + 1):
+        for i in range(len(words) - n + 1):
+            ids = widx.get(tuple(words[i:i + n]))
+            if ids and len(ids) == 1:
+                hits |= ids
+    return hits
+
+
+LAST_LINKS: dict = {}
+# Exact alias keys can still join two different things that share a name. Checked by hand and refused:
+# HYDRA MARKET (a Russian darknet market, OFAC CYBER2) is not the BianLian ransomware group, which carries "Hydra" as an alias.
+NOT_LINKED = {("HYDRA MARKET", "actor:bianlian")}
+
+
+def link_actors(s: Session, raw: Path = RAW_DIR) -> dict:
+    """Fill actor_id on sanctions (name, aliases, 'Linked To'), political incidents (initiator names, read from the
+    reduced EuRepoC file) and crypto hacks (an actor named as a whole word in the description), and on the wallets
+    OFAC lists. Reruns on every load because the actors table is rebuilt by the pipeline."""
+    idx = actor_key_index(s)
+    out = {"sanctions": {}, "political": {}, "hacks": {}}
+    for r in s.scalars(select(Sanction)):
+        r.actor_id = match_actor(s, r.name, *(r.aliases or []), *(r.linked_to or []), index=idx)
+        if (r.name.upper(), r.actor_id) in NOT_LINKED:
+            r.actor_id = None
+        if r.actor_id:
+            out["sanctions"][r.name] = r.actor_id
+    names: dict[str, list[str]] = {}
+    f = raw / "eurepoc" / "eurepoc_incidents.csv"
+    if f.exists():
+        for r in csv.DictReader(f.open(encoding="utf-8", newline="")):
+            names[r["incident_id"]] = [p for n in (r["initiator_names"] or "").split("|") for p in _eu_name_parts(n)]
+    for r in s.scalars(select(PoliticalIncident)):
+        r.actor_id = match_actor(s, *names.get(r.id, []), index=idx) if r.id in names else r.actor_id
+        if r.actor_id:
+            out["political"].setdefault(r.actor_id, 0)
+            out["political"][r.actor_id] += 1
+    widx, longest = _word_index(s)
+    for r in s.scalars(select(CryptoHack)):
+        ids = actors_named_in(r.description or "", widx, longest)
+        r.actor_id = next(iter(ids)) if len(ids) == 1 else None
+        if r.actor_id:
+            out["hacks"][r.name] = r.actor_id
+    from .models import Wallet
+    osrc = s.scalar(select(Source.id).where(Source.name == "ofac-sdn-cyber"))
+    if osrc:
+        by_name = {r.name[:120]: r.actor_id for r in s.scalars(select(Sanction)) if r.actor_id}
+        for w in s.scalars(select(Wallet).where(Wallet.source_id == osrc)):
+            w.actor_id = by_name.get(w.family_raw)
+    s.commit()
+    LAST_LINKS["actors"] = out
+    return out
+
+
+# 2) official breach records <-> leak-site claims naming the same organisation
+ORG_WINDOW_DAYS = 365
+ORG_MIN_KEY = 6
+ORG_STOP_KEYS = {"medicalcenter", "healthsystem", "healthcenter", "healthcare", "healthservices", "dentalgroup", "dentalcare",
+                 "dentalassociates", "familydental", "familymedicine", "medicalgroup", "medicalassociates", "communityhospital",
+                 "communityhealth", "schooldistrict", "publicschools", "cityof", "countyof", "townof", "villageof", "stateof",
+                 "countygovernment", "cityhall", "universityof", "collegeof", "regionalmedicalcenter", "urgentcare", "physicians",
+                 "pediatrics", "orthopedics", "cardiology", "pharmacy", "homehealth", "behavioralhealth", "mentalhealth"}
+ORG_GENERIC_WORDS = {"the", "of", "and", "a", "an", "for", "in", "at", "medical", "center", "centre", "health", "healthcare", "dental",
+                     "hospital", "hospitals", "county", "city", "town", "village", "state", "school", "schools", "district", "public",
+                     "community", "family", "group", "services", "service", "clinic", "clinics", "care", "associates", "association",
+                     "university", "college", "regional", "physicians", "physician", "pharmacy", "system", "systems", "network",
+                     "partners", "management", "solutions", "holdings", "company", "foundation", "institute", "department",
+                     "american", "national", "united", "first", "general", "new", "north", "south", "east", "west", "central"}
+ORG_DATASETS = {"hhs-ocr-breaches": "US only", "wa-ag-breaches": "US only", "sec-8k-105": "any"}
+
+
+def org_key_of(name: str | None) -> str | None:
+    """The key resolve_victims gives a victim title: normalize_title, then org_compact; None for generic or short names."""
+    from .normalize import normalize_title
+    from .resolve import ascii_lower, org_compact
+    if not name or not name.strip():
+        return None
+    norm, kind = normalize_title(name)
+    key = org_compact(norm, kind)
+    if not key or len(key) < ORG_MIN_KEY or key in ORG_STOP_KEYS:
+        return None
+    if kind != "domain" and all(w in ORG_GENERIC_WORDS for w in re.findall(r"[a-z0-9]+", ascii_lower(norm))):
+        return None
+    return key
+
+
+def _victim_claim_date(published: str | None, discovered) -> str | None:
+    if published and re.match(r"\d{4}-\d{2}-\d{2}$", published):
+        return published
+    return discovered.strftime("%Y-%m-%d") if discovered else None
+
+
+def rebuild_org_matches(s: Session, window_days: int = ORG_WINDOW_DAYS) -> dict:
+    """Rebuild crime_org_matches: HHS, Washington and SEC records whose organisation key equals a leak-site victim's
+    org_key and whose dates are within `window_days`. Leads, not confirmations. Also sets SecDisclosure.actor_id from
+    the closest match. Returns {dataset: rows}."""
+    from .models import Victim
+    victims: dict[str, list] = defaultdict(list)
+    for vid, title, key, pub, disc, country, aid in s.execute(
+            select(Victim.id, Victim.title, Victim.org_key, Victim.published, Victim.discovered, Victim.country, Victim.actor_id)
+            .where(Victim.org_key.is_not(None))):
+        victims[key].append((vid, title, _victim_claim_date(pub, disc), country, aid))
+    s.execute(delete(OrgMatch))
+    sources = (("hhs-ocr-breaches", select(HealthBreach.id, HealthBreach.entity, HealthBreach.submitted)),
+               ("wa-ag-breaches", select(StateBreach.id, StateBreach.organization, StateBreach.submitted)),
+               ("sec-8k-105", select(SecDisclosure.accession, SecDisclosure.company, SecDisclosure.filed)))
+    counts, closest = {}, {}
+    for ds, q in sources:
+        n = 0
+        for ref, name, rdate in s.execute(q):
+            key = org_key_of(name)
+            if not key or not rdate or f"org:{key}" not in victims:
+                continue
+            r_day = datetime.strptime(rdate, "%Y-%m-%d").date()
+            for vid, title, cdate, country, aid in victims[f"org:{key}"]:
+                if not cdate or (ds != "sec-8k-105" and country not in (None, "US")):
+                    continue
+                days = (datetime.strptime(cdate, "%Y-%m-%d").date() - r_day).days
+                if abs(days) > window_days:
+                    continue
+                s.add(OrgMatch(dataset=ds, record_ref=str(ref), record_name=name[:300], record_date=rdate, victim_id=vid,
+                               victim_title=title[:512], claim_date=cdate, actor_id=aid, org_key=f"org:{key}", days_apart=days))
+                n += 1
+                if ds == "sec-8k-105" and aid and (ref not in closest or abs(days) < closest[ref][0]):
+                    closest[ref] = (abs(days), aid)
+        counts[ds] = n
+    for r in s.scalars(select(SecDisclosure)):
+        r.actor_id = closest[r.accession][1] if r.accession in closest else None
+    s.commit()
+    LAST_LINKS["org_matches"] = counts
+    return counts
+
+
+# 3) FBI IC3: crime-type names that overlap in a year (a type that contains another one is not summed with it)
+SUPERSEDED: dict[str, tuple[str, ...]] = {
+    "Phishing": ("Phishing/Spoofing",),
+    "Spoofing": ("Phishing/Spoofing",),
+    "Phishing/Vishing/Smishing/Pharming": ("Phishing/Spoofing", "Phishing"),
+    "Corporate Data Breach": ("Data Breach",),
+    "Credit Card Fraud": ("Credit Card/Check Fraud",),
+    "Harassment/Threats of Violence": ("Harassment/Stalking",),
+    # 2019-2020: this type is Harassment/Threats of Violence plus the (unassigned) Terrorism type, printed side by side
+    "Terrorism/Threats of Violence": ("Harassment/Threats of Violence",),
+}
+
+
+def complaint_family_series(s: Session) -> dict:
+    """IC3 complaints and losses per family and year with overlapping crime types counted once: a type listed in
+    SUPERSEDED is dropped in a year when a type that contains it is also printed that year. Each value has
+    `types`, the crime types actually summed. None when no included type has a figure."""
+    rows = list(s.scalars(select(ComplaintStat)))
+    present: dict[int, set[str]] = defaultdict(set)
+    for r in rows:
+        present[r.year].add(r.crime_type)
+    fam: dict[str, dict[int, dict]] = {}
+    for r in sorted(rows, key=lambda r: (r.year, r.crime_type)):
+        if not r.family or any(x in present[r.year] for x in SUPERSEDED.get(r.crime_type, ())):
+            continue
+        cell = fam.setdefault(r.family, {}).setdefault(r.year, {"complaints": None, "losses_usd": None, "types": []})
+        for k, v in (("complaints", r.complaints), ("losses_usd", r.losses_usd)):
+            if v is not None:
+                cell[k] = (cell[k] or 0) + v
+        cell["types"].append(r.crime_type)
+    return {"years": sorted(present), "families": fam}
+
+
 # id -> (fetch, load, model, date column or None)
 DATASETS = {
     "hhs-ocr-breaches": (fetch_hhs, load_hhs, HealthBreach, HealthBreach.submitted),
@@ -701,6 +1729,12 @@ DATASETS = {
     "fbi-ic3": (fetch_ic3, load_ic3, ComplaintStat, ComplaintStat.year),
     "jpcert-phishurl": (fetch_jpcert, load_jpcert, PhishingMonthly, PhishingMonthly.month),
     "vcdb": (fetch_vcdb, load_vcdb, CodedIncident, CodedIncident.year),
+    "wa-ag-breaches": (fetch_wa, load_wa, StateBreach, StateBreach.submitted),
+    "sec-8k-105": (fetch_sec, load_sec, SecDisclosure, SecDisclosure.filed),
+    "ofac-sdn-cyber": (fetch_ofac, load_ofac, Sanction, None),
+    "defillama-hacks": (fetch_llama, load_llama, CryptoHack, CryptoHack.date),
+    "eurepoc": (fetch_eurepoc, load_eurepoc, PoliticalIncident, PoliticalIncident.start_date),
+    "cafc-fraud": (fetch_cafc, load_cafc, FraudReportStat, FraudReportStat.month),
 }
 
 
@@ -717,10 +1751,23 @@ def load_all(s: Session, raw: Path = RAW_DIR, only: set[str] | None = None, forc
             s.rollback()
             log.error("%s: load failed: %s", ds_id, e)
             out[ds_id] = f"failed: {e.__class__.__name__}: {str(e)[:160]}"
+    if not only or only & set(DATASETS):          # links are derived from the tables: rebuilt on every load, cheap
+        for name, fn in (("actor links", lambda: link_actors(s, raw)), ("org matches", lambda: rebuild_org_matches(s))):
+            try:
+                fn()
+            except Exception as e:
+                s.rollback()
+                log.error("%s failed: %s", name, e)
     return out
 
 
-MAX_AGE_DAYS = {"fbi-ic3": 30, "vcdb": 7}      # published rarely and big: not re-downloaded on every refresh
+# Datasets whose terms don't allow redistribution: never fetched unless asked for by name (`fetch --only ID`), and
+# their raw files are kept out of git (.gitignore) and out of the published database. DeFiLlama's terms grant a
+# personal, non-commercial licence and forbid republishing the data, so each user fetches it for themselves.
+OPT_IN = {"defillama-hacks"}
+
+MAX_AGE_DAYS = {"fbi-ic3": 30, "vcdb": 7, "cafc-fraud": 7, "eurepoc": 30,
+                "wa-ag-breaches": 1, "sec-8k-105": 1, "ofac-sdn-cyber": 1, "defillama-hacks": 1}   # rarely changing or big: not re-downloaded on every refresh
 
 
 def _age_days(raw: Path, ds_id: str) -> float | None:
@@ -737,7 +1784,7 @@ def fetch_all(raw: Path = RAW_DIR, only: set[str] | None = None, from_dir: Path 
     (the scheduled refresh) the rarely changing datasets are only re-fetched after MAX_AGE_DAYS."""
     out = {}
     for ds_id, (fetch, _, _, _) in DATASETS.items():
-        if only and ds_id not in only:
+        if (only and ds_id not in only) or (ds_id in OPT_IN and not (only and ds_id in only and not respect_age)):
             continue
         age = _age_days(raw, ds_id) if respect_age and not from_dir else None
         if age is not None and age < MAX_AGE_DAYS.get(ds_id, 0):
@@ -761,7 +1808,7 @@ def status(s: Session, raw: Path = RAW_DIR) -> list[dict]:
     rows = []
     for ds_id, (_, _, model, datecol) in DATASETS.items():
         n = s.scalar(select(func.count()).select_from(model))
-        lo, hi = s.execute(select(func.min(datecol), func.max(datecol))).one() if n else (None, None)
+        lo, hi = s.execute(select(func.min(datecol), func.max(datecol))).one() if n and datecol is not None else (None, None)
         meta = {}
         f = raw / ds_id / "SOURCE.json"
         if f.exists():
@@ -773,7 +1820,7 @@ def status(s: Session, raw: Path = RAW_DIR) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Crime statistics datasets: fetch, load, status.")
-    ap.add_argument("cmd", choices=["fetch", "load", "status"])
+    ap.add_argument("cmd", choices=["fetch", "load", "status", "link"])
     ap.add_argument("--only", action="append", choices=list(DATASETS), help="dataset id (repeatable)")
     ap.add_argument("--from-dir", type=Path, help="fetch: use files already downloaded into this directory")
     a = ap.parse_args(argv)
@@ -794,6 +1841,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "load":
             for k, v in load_all(s, RAW_DIR, only, force=True).items():
                 print(f"{k:18} {v} rows" if isinstance(v, int) else f"{k:18} {v}")
+            print("org matches:", LAST_LINKS.get("org_matches"))
+        elif a.cmd == "link":
+            print(link_actors(s, RAW_DIR))
+            print(rebuild_org_matches(s))
         else:
             print(f"{'dataset':18} {'table':26} {'rows':>7}  {'from':10}  {'to':10}  retrieved_at")
             for r in status(s):

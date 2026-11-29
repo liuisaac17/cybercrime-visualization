@@ -596,3 +596,21 @@ class FraudReportStat(Base):
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     __table_args__ = (UniqueConstraint("month", "category", "method", "region", "complaint_type"),)
 
+
+class OrgMatch(Base):
+    """A POSSIBLE match between an official breach record (HHS OCR, a state AG notice, an SEC 8-K Item 1.05 filing)
+    and a leak-site claim naming the same organisation: same resolver org_key (resolve.org_compact) and dates close
+    together. A lead to check, not a confirmation: names collide, and leak sites post claims."""
+    __tablename__ = "crime_org_matches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(40), index=True)       # hhs-ocr-breaches | wa-ag-breaches | sec-8k-105
+    record_ref: Mapped[str] = mapped_column(String(80))                # HealthBreach.id / StateBreach.id / SecDisclosure.accession
+    record_name: Mapped[str] = mapped_column(String(300))
+    record_date: Mapped[str | None] = mapped_column(String(10))
+    victim_id: Mapped[int] = mapped_column(ForeignKey("victims.id"), index=True)
+    victim_title: Mapped[str] = mapped_column(String(512))
+    claim_date: Mapped[str | None] = mapped_column(String(10))
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    org_key: Mapped[str] = mapped_column(String(200), index=True)
+    days_apart: Mapped[int | None] = mapped_column(Integer)            # claim date minus record date
+

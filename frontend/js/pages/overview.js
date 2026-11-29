@@ -8,6 +8,7 @@ App.pages.overview = {
       api("/overview", w), api("/series", w), api("/actors/top", { ...w, limit: 15 }), api("/actors/matrix", { ...w, top: 12 }),
       api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null),
       api("/watchlist/matches", w).catch(() => null)]);
+    const crime = await api("/crime/summary", w).catch(() => null);      // one cheap call; the strip is left out if it fails
     main.replaceChildren();
 
     // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
@@ -48,6 +49,26 @@ App.pages.overview = {
         hits.slice(0, 4).map((t) => `${t.term} (${fmt.plural(t.claims_total, "claim")}, ${fmt.plural(t.news_total, "news document")})`).join("; ")
           + (hits.length > 4 ? `; and ${hits.length - 4} more` : "") + " in this window. "),
         h("a", { href: href("watchlist", "", {}), text: "See the matches" })));
+    }
+
+    // beyond leak sites: official records for the same window (each figure opens its Crime statistics tab)
+    const hd = crime && crime.headline;
+    if (hd) {
+      const items = [];
+      const fact = (v, text, tab) => items.push(h("div", {}, h("b", {}, h("a", { href: href("crime", tab, {}), text: v })), h("span", { text })));
+      const people = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : fmt.int(n));
+      if (hd.hhs) fact(fmt.int(hd.hhs.breaches), `health-data breaches reported to HHS, ${people(hd.hhs.individuals)} people affected`, "breaches");
+      if (hd.hibp) fact(people(hd.hibp.accounts), "accounts in breaches dated in the window (Have I Been Pwned)", "breaches");
+      if (hd.sec) fact(fmt.int(hd.sec.filings), "SEC 8-K cyber-incident filings", "breaches");
+      const last = (x) => (x && x.series.length ? x.series[x.series.length - 1] : null);
+      const idt = last(hd.ic3 && hd.ic3.identity_theft), har = last(hd.ic3 && hd.ic3.harassment);
+      if (idt) fact(fmt.int(idt.complaints), `identity-theft complaints to the FBI in ${idt.year}`, "phishing");
+      if (har) fact(fmt.int(har.complaints), `harassment and stalking complaints to the FBI in ${har.year}`, "phishing");
+      if (items.length) main.appendChild(h("section", { class: "beyond", "aria-labelledby": "beyond-h" },
+        h("h2", { id: "beyond-h", text: "Beyond leak sites" }),
+        h("p", { class: "note", text: "Leak sites show only ransomware and extortion claims. Official records for the same window:" }),
+        h("div", { class: "facts" }, items),
+        h("p", { class: "note" }, h("a", { href: href("crime", "", {}), text: "All crime statistics and what each source covers" }))));
     }
 
     const grid = h("div", { class: "grid" });
@@ -124,7 +145,7 @@ App.pages.overview = {
       box.replaceChildren();
       Charts.renderTable(box, { sortable: false, rows: res.rows, columns: [
         { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" },
-        { key: "victim", label: "Victim", render: (r) => h("span", { text: r.victim }) },
+        { key: "victim", label: "Victim", render: (r) => h("span", {}, r.victim, App.officialBadge(r.official)) },
         { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
         { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName[r.sector] || r.sector || "" },
         { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });

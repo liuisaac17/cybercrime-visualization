@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
-from . import news_api
+from . import crime_api, news_api
 from .scheduler import enable_wal, sqlite_path
 from . import queries as Q
 from .config import settings
@@ -317,7 +317,9 @@ def sectors(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)
 def claims(d=Depends(dates), actor: str | None = None, country: str | None = None, sector: str | None = None,
            q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
            s: Session = Depends(db)):
-    return Q.claims_list(Q.DATA.get(s), *d, actor=actor, country=country, sector=sector, q=q, limit=limit, offset=offset)
+    res = Q.claims_list(Q.DATA.get(s), *d, actor=actor, country=country, sector=sector, q=q, limit=limit, offset=offset)
+    crime_api.official_for_claims(s, res["rows"])           # "possible official record" badges (crime_org_matches)
+    return res
 
 
 @api.get("/coverage")
@@ -426,6 +428,8 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
                 shared[r[2]] += 1
     rows = [r for r in Q.window(snap, start, end) if r[2] == actor_id]
     all_rows = [r for r in snap.claims if r[2] == actor_id]
+    recent = Q.claims_list(snap, start, end, actor=actor_id, limit=25)["rows"]
+    crime_api.official_for_claims(s, recent)
     return {
         "id": a.id, "name": a.name, "kind": a.kind, "family": a.family, "review": a.review, "aliases": a.aliases or [],
         "family_root": {"id": root.id, "name": root.name} if root else None,
@@ -448,7 +452,8 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
                                   for n in sorted(ind, key=lambda n: n.first_seen or "", reverse=True)[:40]]},
         "reports": reports[:60], "wallets": wallets, "related": related,
         "shared_victims": [{"id": k, "name": snap.actors.get(k, {}).get("name", k), "orgs": n} for k, n in shared.most_common(10)],
-        "recent": Q.claims_list(snap, start, end, actor=actor_id, limit=25)["rows"],
+        "recent": recent,
+        "crime": crime_api.actor_extras(s, actor_id, start, end),
     }
 
 
@@ -519,9 +524,11 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
             ev["payments"].append({"date": dd, "label": f"{t.amount:.4f} BTC" + (f" (${t.usd:,.0f})" if t.usd else ""),
                                    "id": f"wallet:{t.chain}:{t.address}", "amount": t.amount, "usd": t.usd, "txid": t.txid,
                                    "url": f"https://mempool.space/tx/{t.txid}" if t.chain == "btc" else None, "source": "Bitcoin ledger"})
+    # official records: SEC 8-K Item 1.05 filings and the largest HHS breaches (crime statistics)
+    ev["official"] = crime_api.official_lane(s, s0, e0, actor)
     for k in ev:
         ev[k].sort(key=lambda x: x["date"])
-    lanes.update({k: ev.get(k, []) for k in ("news", "ioc_reports", "kev", "payments")})   # always every lane
+    lanes.update({k: ev.get(k, []) for k in ("news", "ioc_reports", "kev", "payments", "official")})   # always every lane
     return {"start": s0, "end": e0, "actor": actor, "lanes": lanes,
             "news_total": len(news_all), "news_buckets": news_buckets, "news_marks": NEWS_MARKS,
             "events": [e for e in Q.EVENTS if s0 <= e["date"] <= e0 and (not actor or e["actor"] == actor)]}
@@ -583,8 +590,12 @@ def sources(s: Session = Depends(db)):
                "ransomwhere": ["wallets"], "ransomlook-crypto": ["wallets"], "ledger-btc": ["wallets"],
                "web-news": ["web-text"], "web-research": ["web-text"], "web-social": ["web-text"], "web-linkedin": ["web-text"]}
     raw = Path(__file__).resolve().parents[2] / "data" / "raw"
+    crime_rows = crime_api.source_counts(s)          # the statistics layer: rows per dataset
     for src in s.scalars(select(Source).order_by(Source.layer, Source.name)):
         recs = {k: v[src.name] for k, v in counts.items() if src.name in v}
+        if src.name in crime_rows:
+            unit, n = crime_rows[src.name]
+            recs[unit] = n
         if src.name == "cisa-kev":
             recs["vulnerabilities"] = s.scalar(select(func.count()).select_from(Vulnerability))
         meta = None
@@ -594,8 +605,10 @@ def sources(s: Session = Depends(db)):
                 break
         out.append({"name": src.name, "title": src.title, "layer": src.layer, "license": src.license, "homepage": src.base_url,
                     "kind": src.kind, "records": recs, "retrieved": (meta or {}).get("retrieved_at"),
-                    "files": [{"path": f["path"], "upstream": f["upstream_url"], "sha256": f["sha256"], "filter": f.get("filter")}
-                              for f in (meta or {}).get("files", [])][:30],
+                    "files": [{"path": f.get("path"), "upstream": f.get("upstream_url"), "sha256": f.get("sha256"), "filter": f.get("filter"),
+                               "stored": f.get("stored", True)} for f in (meta or {}).get("files", [])][:30],
+                    "publisher": (meta or {}).get("publisher"), "what_it_is": (meta or {}).get("what_it_is"),
+                    "caveats": (meta or {}).get("caveats") or [],
                     "collections": [{"name": c, "id": collection_uuid(c), "objects": coll_counts.get(c, 0)}
                                     for c in coll_of.get(src.name, [])]})
     derived = [{"name": c, "id": collection_uuid(c), "objects": coll_counts.get(c, 0), "description": COLLECTIONS[c]}
@@ -719,6 +732,7 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
 
 app.include_router(api)
 app.include_router(news_api.make_router(db, cached))
+app.include_router(crime_api.make_router(db, cached))
 from . import watchlist  # noqa: E402
 app.include_router(watchlist.make_router(db))
 

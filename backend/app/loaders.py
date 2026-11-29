@@ -48,6 +48,12 @@ SOURCE_META = {
     "fbi-ic3": ("FBI IC3 annual reports", "statistics", "https://www.ic3.gov/AnnualReport/Reports", "Public domain (US government work)"),
     "jpcert-phishurl": ("JPCERT/CC phishing URL list (counts)", "statistics", "https://github.com/JPCERTCC/phishurl-list", "No licence stated: counts only"),
     "vcdb": ("VERIS Community Database", "statistics", "https://github.com/vz-risk/VCDB", "CC BY-SA 4.0"),
+    "wa-ag-breaches": ("Washington AG data breach notices", "statistics", "https://data.wa.gov/d/sb4j-ca4h", "Washington State open data (data.wa.gov terms of use)"),
+    "sec-8k-105": ("SEC 8-K Item 1.05 cybersecurity disclosures", "statistics", "https://www.sec.gov/search-filings", "Public domain (US government work)"),
+    "ofac-sdn-cyber": ("OFAC SDN list: cyber-related sanctions", "statistics", "https://ofac.treasury.gov/specially-designated-nationals-and-blocked-persons-list-sdn-human-readable-lists", "Public domain (US government work)"),
+    "defillama-hacks": ("DeFiLlama hacks", "statistics", "https://defillama.com/hacks", "DeFiLlama terms: non-commercial, no republishing"),
+    "eurepoc": ("EuRepoC Global Dataset of Cyber Incidents 1.3", "statistics", "https://zenodo.org/records/14965395", "CC BY-NC 4.0 (non-commercial)"),
+    "cafc-fraud": ("Canadian Anti-Fraud Centre reports", "statistics", "https://open.canada.ca/data/en/dataset/6a09c998-cddb-4a22-beff-4dca67ab892f", "Open Government Licence - Canada"),
     "ransomlook-crypto": ("RansomLook wallets", "ledger", "https://www.ransomlook.io", "CC BY 4.0"),
     "ledger-btc": ("Bitcoin ledger (Esplora / mempool.space)", "ledger", "https://mempool.space", "public blockchain"),
 }
@@ -554,6 +560,6 @@ def load_all(s: Session, raw: Path = RAW_DIR) -> dict:
     stats["ransomware-tool-matrix"] = load_tool_matrix(s, raw)
     stats["ransomware-vuln-matrix"] = load_vuln_matrix(s, raw)
     stats["cisa-kev"] = load_kev(s, raw)
-    from . import crimedata                      # crime statistics (HHS, HIBP, IC3, JPCERT, VCDB); imported here to avoid a cycle
+    from . import crimedata                      # crime statistics (HHS, HIBP, IC3, JPCERT, VCDB, WA, SEC, OFAC, DeFiLlama, EuRepoC, CAFC); imported here to avoid a cycle
     stats["crimedata"] = crimedata.load_all(s, raw)
     return stats
