@@ -405,6 +405,7 @@ ul.legend { padding: 0; }
 .btn.small { padding: 4px 10px; font-size: 13px; }
 .stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .grid > .stack > .panel { grid-column: auto; }
+.grid > .callout { grid-column: 1 / -1; }   /* a 'not loaded' note spans the row, not one column */
 /* ranked stories */
 ol.stories { list-style: none; margin: 4px 0 0; padding: 0; }
 .story { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 4px 12px; padding: 14px 0 16px; border-top: 1px solid var(--grid); }
