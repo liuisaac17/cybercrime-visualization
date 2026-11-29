@@ -472,3 +472,16 @@ def test_opt_in_dataset_is_fetched_only_when_named(tmp_path, monkeypatch):
 
 def test_hydra_market_is_not_bianlian():
     assert ("HYDRA MARKET", "actor:bianlian") in cd.NOT_LINKED
+
+
+def test_publish_db_leaves_out_every_opt_in_dataset():
+    """scripts/publish_db.py strips the opt-in datasets from a published database; its list must match crimedata's."""
+    import importlib.util
+    from pathlib import Path
+    from app.models import Base as ModelsBase
+    p = Path(__file__).resolve().parents[2] / "scripts" / "publish_db.py"
+    spec = importlib.util.spec_from_file_location("publish_db", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert set(mod.OPT_IN_TABLES) == cd.OPT_IN
+    assert all(t in ModelsBase.metadata.tables for t in mod.OPT_IN_TABLES.values())
