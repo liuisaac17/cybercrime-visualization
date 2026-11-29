@@ -416,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--full-first", action="store_true", help="run the full refresh immediately instead of after one interval")
     ap.add_argument("--once", choices=["posts", "news", "full"], help="run one tier once and exit (for cron / Task Scheduler)")
     ap.add_argument("--no-opendata", action="store_true", help="full refresh: don't re-download the GitHub datasets")
-    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc, news)")
+    ap.add_argument("--skip", action="append", default=[], help="skip a live step (ransomlook, ransomwarelive, ransomwhere, ransomlook-crypto, threatfox, ledger-btc, news, crimedata)")
     ap.add_argument("--status", default=settings.refresh_status_path, help="status file read by /api/meta")
     ap.add_argument("--log", help="also append log lines to this file")
     ap.add_argument("--exit-with-pid", type=int, default=0,

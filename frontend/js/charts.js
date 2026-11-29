@@ -124,8 +124,10 @@ const Charts = (() => {
   }
 
   // ---------- bars over time
+  // granularity: day | week | month | year. valueFmt / tickFmt format the values in tooltips and on the axis (dollars, compact
+  // numbers); the default is a plain count. A year bucket's t is "2024".
   function timeBars(el, buckets, { granularity, events = [], height = 220, end, color = "var(--ink-2)", label = "claims",
-                                   bySource = false, onPick, runs = [] } = {}) {
+                                   bySource = false, onPick, runs = [], valueFmt = fmt.int, tickFmt = fmt.int } = {}) {
     el.replaceChildren();
     if (!buckets.length) { el.appendChild(h("p", { class: "empty", text: "No data in this window." })); return; }
     const W = el.clientWidth || 600;
@@ -139,10 +141,11 @@ const Charts = (() => {
     for (const t of y.ticks(4).filter(Number.isInteger)) {
       g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(t)).attr("y2", y(t));
       svg.append("text").attr("x", M.l - 6).attr("y", y(t) + 4).attr("text-anchor", "end").attr("class", "tick-label")
-        .attr("fill", "var(--muted)").attr("font-size", 11).attr("font-family", "var(--mono)").text(fmt.int(t));
+        .attr("fill", "var(--muted)").attr("font-size", 11).attr("font-family", "var(--mono)").text(tickFmt(t));
     }
     svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
     const bucketEnd = (t) => {
+      if (t.length === 4) return `${t}-12-31`;
       const d = new Date(t + (t.length === 7 ? "-01" : "") + "T00:00:00Z");
       if (granularity === "month") d.setUTCMonth(d.getUTCMonth() + 1); else d.setUTCDate(d.getUTCDate() + (granularity === "week" ? 7 : 1));
       return new Date(d - 864e5).toISOString().slice(0, 10);
@@ -182,7 +185,7 @@ const Charts = (() => {
     }
     // labels: ~8 across
     const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
-    const lab = (t) => granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
+    const lab = (t) => granularity === "year" ? t : granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
     svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
       .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
       .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
@@ -198,19 +201,20 @@ const Charts = (() => {
       tx.attr("x", ex + 4 + w > W - M.r ? ex - 4 - w : ex + 4);
     });
     // hover/focus layer: the whole column is the target, and it carries its value for keyboard users
-    const span = (b) => granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
+    const span = (b) => granularity === "year" ? b.t : granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
+    const shown = (b) => `${valueFmt(b.claims)}${label ? " " + label : ""}`;
     svg.append("g").selectAll("rect").data(buckets).join("rect").attr("class", "hit")
       .attr("x", (b) => x(b.t) - (x.step() - bw) / 2).attr("width", x.step()).attr("y", M.t).attr("height", height - M.t - M.b)
       .attr("fill", "transparent").attr("tabindex", buckets.length < 120 ? 0 : null)
       .attr("role", onPick ? "button" : "img")
-      .attr("aria-label", (b) => `${span(b)}: ${b.no_data ? "no data (no crawler recorded anything)" : `${fmt.int(b.claims)} ${label}`}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
+      .attr("aria-label", (b) => `${span(b)}: ${b.no_data ? "no data (no crawler recorded anything)" : shown(b)}${onPick ? ". Press Enter to narrow the window to it" : ""}`)
       .style("cursor", onPick ? "pointer" : null)
       .on("pointerenter focus", (evt, b) => {
         const rows = [];
         if (bySource && b.by_source) for (const [k, v] of Object.entries(b.by_source)) if (v) rows.push({ text: `${fmt.int(v)} posts seen by ${k}` });
         if (partial(b)) rows.push({ text: "Partial: the window ends inside this period" });
         if (b.no_data) rows.push({ text: "No crawler recorded anything: missing data, not a quiet spell" });
-        tip.show(evt, span(b), b.no_data ? "No data" : `${fmt.int(b.claims)} ${label}`, rows);
+        tip.show(evt, span(b), b.no_data ? "No data" : shown(b), rows);
         d3.select(evt.currentTarget).attr("fill", "var(--well)").attr("fill-opacity", 0.5);
       })
       .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
@@ -220,7 +224,7 @@ const Charts = (() => {
 
   // ---------- stacked bars over time: one colour per series (fixed order, never by rank), a legend with totals above,
   // a 2px surface gap between segments, and a hover/focus target per column that lists every series.
-  function stackBars(el, buckets, { series, granularity, end, height = 220, label = "documents", onPick } = {}) {
+  function stackBars(el, buckets, { series, granularity, end, height = 220, label = "documents", onPick, by = "source type" } = {}) {
     el.replaceChildren();
     const total = (b) => series.reduce((a, s) => a + (b.by_type[s.key] || 0), 0);
     const sums = Object.fromEntries(series.map((s) => [s.key, buckets.reduce((a, b) => a + (b.by_type[s.key] || 0), 0)]));
@@ -230,7 +234,7 @@ const Charts = (() => {
     const W = el.clientWidth || 600;
     const M = { t: 12, r: 8, b: 26, l: 44 };
     const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${height}`).attr("role", "group")
-      .attr("aria-label", `${label} per ${granularity}, by source type. Each column can be reached with Tab; the Table button lists every value.`);
+      .attr("aria-label", `${label} per ${granularity}, by ${by}. Each column can be reached with Tab; the Table button lists every value.`);
     const x = d3.scaleBand(buckets.map((b) => b.t), [M.l, W - M.r]).paddingInner(buckets.length > 80 ? 0.1 : 0.2);
     const y = d3.scaleLinear([0, d3.max(buckets, total) || 1], [height - M.b, M.t]).nice(4);
     const g = svg.append("g").attr("class", "grid");
@@ -254,12 +258,13 @@ const Charts = (() => {
       .attr("fill", (d) => d.s.color).attr("stroke", "var(--surface)").attr("stroke-width", bw > 6 ? 1 : 0.5);
     svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
     const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
-    const lab = (t) => granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
+    const lab = (t) => granularity === "year" ? t : granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
     svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
       .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
       .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
-    const span = (b) => granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
+    const span = (b) => granularity === "year" ? b.t : granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
     const bucketEnd = (t) => {
+      if (t.length === 4) return `${t}-12-31`;
       const d = new Date(t + (t.length === 7 ? "-01" : "") + "T00:00:00Z");
       if (granularity === "month") d.setUTCMonth(d.getUTCMonth() + 1); else d.setUTCDate(d.getUTCDate() + (granularity === "week" ? 7 : 1));
       return new Date(d - 864e5).toISOString().slice(0, 10);
@@ -339,7 +344,7 @@ const Charts = (() => {
 
   // ---------- world map. Countries with no claims are hatched, so "none" is a pattern, not a paler colour.
   let world = null;
-  async function worldMap(el, rows, { label = "claims", onPick } = {}) {
+  async function worldMap(el, rows, { label = "claims", onPick, by = "victim country" } = {}) {
     el.replaceChildren();
     world = world || await fetch("vendor/countries-110m.json").then((r) => r.json());
     const W = el.clientWidth || 600, H = Math.round(W * 0.5);
@@ -360,7 +365,7 @@ const Charts = (() => {
     const bins = ramp.slice(ramp.length - edges.length - 1);           // the darkest colours for the top bins
     const thr = d3.scaleThreshold(edges, bins);
     const color = (lg) => thr(Math.round(10 ** lg - 1));
-    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by victim country`);
+    const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", `${label} by ${by}`);
     const pid = `hatch-${++seq}`;
     svg.append("defs").append("pattern").attr("id", pid).attr("width", 6).attr("height", 6).attr("patternUnits", "userSpaceOnUse")
       .attr("patternTransform", "rotate(45)").call((p) => {

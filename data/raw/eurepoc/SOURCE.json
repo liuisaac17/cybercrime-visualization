@@ -1,0 +1,33 @@
+{
+  "id": "eurepoc",
+  "title": "EuRepoC Global Dataset of Cyber Incidents 1.3: politically relevant cyber incidents",
+  "publisher": "European Repository of Cyber Incidents (EuRepoC): Zettl-Schabath, K., Bund, J., Müller, M., Borrett, C., Hemmelskamp, J., Alibegovic, A., Bajra, E., Jazxhi, A., Kellenter, E., Sachs, A., Shelley, C.",
+  "homepage": "https://zenodo.org/records/14965395",
+  "license": "CC BY-NC 4.0: non-commercial use only (attribution required)",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "citation": "Zettl-Schabath, K., Bund, J., Müller, M., Borrett, C., Hemmelskamp, J., Alibegovic, A., Bajra, E., Jazxhi, A., Kellenter, E., Sachs, A., Shelley, C. (2025). Global Dataset of Cyber Incidents, version 1.3.2. EuRepoC. Zenodo. https://doi.org/10.5281/zenodo.14965395",
+  "what_it_is": "Cyber incidents with political relevance (state-linked operations, hacktivism, DDoS, disruptive and data-theft attacks, ransomware against critical targets), coded by researchers from public sources: dates, targets, attributed initiators, incident types.",
+  "caveats": [
+    "NON-COMMERCIAL: the data is CC BY-NC 4.0 (the licence was changed to non-commercial on 2 April 2025). Do not use this dataset in a commercial product or service; cite the authors.",
+    "Only politically relevant incidents are coded, so this is not a count of cyber incidents or of crime.",
+    "Attribution is as coded from public sources and is often contested or unknown; 'attributed' means someone attributed the incident, not that the attribution is right.",
+    "Coverage runs to the release date given in this file's 'coverage' entry: the last months are incomplete.",
+    "eurepoc_incidents.csv is an adaptation (one row per incident, a subset of columns, descriptions cut to 500 characters, families derived from incident type and the MITRE impact column) and carries the same licence."
+  ],
+  "coverage": {
+    "release": "Global Dataset 1.3 (Zenodo version 1.3.2, 2025-03-04)",
+    "first_start_date": "2000-01-01",
+    "last_start_date": "2024-12-19"
+  },
+  "files": [
+    {
+      "path": "eurepoc_incidents.csv",
+      "bytes": 1949034,
+      "sha256": "881188ed0c0c222cd8353d7f3dd21b41a563f915ba0d452ec3df547ac4d03025",
+      "upstream_url": "https://zenodo.org/records/14965395/files/eurepoc_global_dataset_1_3.csv?download=1",
+      "upstream_sha256": "a88ae18a312d2877e70c37856c41e06096f93a13f1e9a306b4fae9eb1ad5c7ce",
+      "filter": "one row per incident id with 13 of the 80 columns; description cut to 500 characters; families derived (see app/crimedata.py)"
+    }
+  ],
+  "retrieved_at": "2026-11-28T07:02:59+00:00"
+}

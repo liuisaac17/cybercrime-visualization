@@ -20,7 +20,8 @@ import pytest
 pw = pytest.importorskip("playwright.sync_api")
 BACKEND = Path(__file__).resolve().parents[1]
 BUNDLED = BACKEND.parent / "db" / "cti.sqlite"
-PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "sources"]
+PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "crime", "sources"]
+CRIME_TABS = ["", "complaints", "breaches", "phishing", "attacks", "crypto", "matches", "sources"]
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +70,18 @@ def _targets(base_url):
     w = "?start=2025-11-28&end=2026-11-27"
     story = httpx.get(f"{base_url}/api/news/stories", params={"limit": 1}).json()["rows"][0]["id"]
     actor = httpx.get(f"{base_url}/api/actors/top", params={"limit": 1}).json()[0]["id"]
-    return [f"#/{p}{w}" for p in PAGES] + [f"#/actors/{actor}{w}", f"#/news/{story}{w}"]
+    return ([f"#/{p}{w}" for p in PAGES] + [f"#/crime/{t}{w}" for t in CRIME_TABS if t] + [f"#/actors/{actor}{w}", f"#/news/{story}{w}"]
+            + [f"#/actors/{_crime_actor(base_url)}{w}"])
+
+
+def _crime_actor(base_url):
+    """An actor whose profile has the crime-statistics sections (a sanction or an official-record match), else the top one."""
+    for table, col in (("sanctions", "actor_id"), ("matches", "actor_id")):
+        rows = httpx.get(f"{base_url}/api/crime/{table}", params={"start": "2000-01-01", "end": "2030-01-01"}).json().get("rows", [])
+        for r in rows:
+            if r.get(col):
+                return r[col]
+    return httpx.get(f"{base_url}/api/actors/top", params={"limit": 1}).json()[0]["id"]
 
 
 def _open(page, url):
@@ -147,4 +159,26 @@ def test_a_story_opens_what_was_extracted(base_url, browser):
     page.get_by_role("button", name="Show what was extracted from").first.click()
     page.wait_for_selector("#dlg[open] #dlg-title", timeout=15_000)
     assert page.inner_text("#dlg-title") and not errors, errors
+    page.close()
+
+
+def test_crime_statistics_page_strip_and_actor_sections(base_url, browser):
+    """The Crime statistics tabs draw their panels, the Overview shows the 'Beyond leak sites' strip, and an actor with
+    a sanction or an official-record match shows those sections."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = []
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    w = "?start=2025-11-28&end=2026-11-27"
+    _open(page, f"{base_url}/#/overview{w}")
+    assert "Beyond leak sites" in page.inner_text("#main")
+    for tab in CRIME_TABS:
+        _open(page, f"{base_url}/#/crime/{tab}{w}")
+        assert page.locator("nav.subnav a[aria-current='page']").count() == 1, tab
+        assert page.locator("#main section.panel").count() >= 1, tab
+        assert tab in ("sources",) or page.locator(".takeaway, .callout").count() >= 1, tab
+    _open(page, f"{base_url}/#/actors/{_crime_actor(base_url)}?start=2000-01-01&end=2030-01-01")
+    text = page.inner_text("#main")
+    assert "Sanctions (US Treasury OFAC)" in text or "Official breach records that may match" in text or "Crypto hacks (DeFiLlama)" in text
+    assert not errors, errors
     page.close()

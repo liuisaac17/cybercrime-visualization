@@ -151,6 +151,52 @@ App.pages.actors = {
       { key: "received_usd", label: "USD", align: "r", fmt: fmt.usd }] });
     else pw.body.appendChild(h("p", { class: "empty", text: "No wallets attributed yet. update.bat pulls Ransomwhere and RansomLook wallets and reads their payments from the Bitcoin ledger." }));
 
+    // crime statistics about this actor (official and community datasets); each panel appears only when there is something
+    const cr = a.crime || {};
+    const credit = (text) => h("p", { class: "source", text });
+    const money = (n) => (n == null ? "—" : n >= 1e9 ? `$${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)} million` : fmt.usd(n));
+    if (cr.payments_by_year && cr.payments_by_year.length) {
+      const py = Charts.panel(grid, { title: "Ransom payments by year", span: 7, note: "Payments into this actor's attributed wallets, valued at the day's closing price. A floor: only reported wallets.",
+        table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "payments", label: "Payments", align: "r", fmt: fmt.int }, { key: "usd", label: "USD", align: "r", fmt: fmt.usd }], rows: cr.payments_by_year }) });
+      Charts.timeBars(py.body, cr.payments_by_year.map((r) => ({ t: String(r.year), claims: r.usd })), { granularity: "year", height: 180, color: "var(--k-wallet)", label: "paid", valueFmt: money,
+        tickFmt: (n) => `$${d3.format("~s")(n).replace("G", "B")}` });
+      py.el.querySelector(".panel-inner").append(credit("Source: Ransomwhere."));
+    }
+    if (cr.sanctions && cr.sanctions.length) {
+      const ps2 = Charts.panel(grid, { title: "Sanctions (US Treasury OFAC)", span: 12, note: "A designation is a sanctions decision by the US Treasury, not a conviction." });
+      Charts.renderTable(ps2.body, { rows: cr.sanctions, sortable: false, columns: [{ key: "name", label: "Designated" }, { key: "kind", label: "Kind" },
+        { key: "programs", label: "Programmes", render: (r) => r.programs.join(", ") }, { key: "countries", label: "Countries", render: (r) => r.countries.join(", ") },
+        { key: "crypto_addresses", label: "Crypto addresses", align: "r", fmt: fmt.int }] });
+      ps2.el.querySelector(".panel-inner").append(credit("Source: US Treasury OFAC, Specially Designated Nationals list (public domain)."));
+    }
+    if (cr.political_incidents) {
+      const pp2 = Charts.panel(grid, { title: "Political cyber incidents (EuRepoC)", span: 12,
+        note: `${fmt.int(cr.political_incidents.total)} incidents attributed to it in all, ${fmt.int(cr.political_incidents.in_window)} in the window. Attribution is as coded by the repository.` });
+      Charts.renderTable(pp2.body, { rows: cr.political_incidents.rows, sortable: false, columns: [{ key: "start_date", label: "Started", fmt: fmt.date, cls: "nowrap" },
+        { key: "name", label: "Incident" }, { key: "incident_types", label: "Types", render: (r) => r.incident_types.join(", ") },
+        { key: "receiver_countries", label: "Targeted", render: (r) => r.receiver_countries.join(", ") }] });
+      pp2.el.querySelector(".panel-inner").append(credit("Source: European Repository of Cyber Incidents, CC BY-NC 4.0 (non-commercial use only)."));
+    }
+    if (cr.crypto_hacks) {
+      const ph2 = Charts.panel(grid, { title: "Crypto hacks (DeFiLlama)", span: 12,
+        note: `${fmt.int(cr.crypto_hacks.total)} hacks name this actor, ${money(cr.crypto_hacks.usd)} in all (${fmt.int(cr.crypto_hacks.in_window)} in the window). Named only where DeFiLlama's description names it.` });
+      Charts.renderTable(ph2.body, { rows: cr.crypto_hacks.rows, sortable: false, columns: [{ key: "date", label: "Date", fmt: fmt.date, cls: "nowrap" },
+        { key: "name", label: "Hack", render: (r) => (r.reference ? App.extLink(r.reference, r.name) : r.name) }, { key: "amount_usd", label: "Stolen", align: "r", fmt: money },
+        { key: "technique", label: "Technique" }] });
+      ph2.el.querySelector(".panel-inner").append(credit("Source: DeFiLlama hacks dataset."));
+    }
+    if ((cr.official_matches && cr.official_matches.length) || (cr.sec_filings && cr.sec_filings.length)) {
+      const pm = Charts.panel(grid, { title: "Official breach records that may match this group's claims", span: 12,
+        note: "Possible matches: the same organisation name and dates within a year. Check before relying on one; names collide and a claim is not a confirmed breach." });
+      if (cr.official_matches.length) Charts.renderTable(pm.body, { rows: cr.official_matches, initialSort: { key: "claim_date", dir: -1 }, columns: [
+        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${App.OFFICIAL_LABEL[r.dataset] || r.dataset}, ${fmt.date(r.record_date)}` })) },
+        { key: "victim_title", label: "Claim on the leak site" }, { key: "claim_date", label: "Claimed", fmt: fmt.date, cls: "nowrap" },
+        { key: "days_apart", label: "Days apart", align: "r", fmt: fmt.int }] });
+      if (cr.sec_filings.length) pm.body.appendChild(h("p", { class: "note" }, "SEC 8-K Item 1.05 filings by companies it claimed: ",
+        ...cr.sec_filings.flatMap((f, i) => [i ? "; " : "", f.url ? App.extLink(f.url, `${f.company}, ${fmt.date(f.filed)}`) : `${f.company}, ${fmt.date(f.filed)}`])));
+      pm.el.querySelector(".panel-inner").append(credit("Sources: HHS OCR breach portal, Washington attorney general, SEC EDGAR; leak-site claims."));
+    }
+
     const prel = Charts.panel(grid, { title: "Related actors", span: 5, note: "Other groups that claimed the same organisations, and links from ATT&CK (groups that use this ransomware) or from version names." });
     const relList = h("ul", { style: { margin: 0, paddingLeft: "18px" } });
     for (const r of a.related) relList.appendChild(h("li", {}, h("a", { href: href("actors", r.id), text: r.name }),
@@ -169,7 +215,7 @@ App.pages.actors = {
 
     const pcl = Charts.panel(grid, { title: "Latest claims", note: "In the window, newest first." });
     Charts.renderTable(pcl.body, { rows: a.recent, sortable: false, columns: [
-      { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" }, { key: "victim", label: "Victim" }, { key: "country", label: "Country" },
+      { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" }, { key: "victim", label: "Victim", render: (r) => h("span", {}, r.victim, App.officialBadge(r.official)) }, { key: "country", label: "Country" },
       { key: "sector", label: "Sector" }, { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
   },
 };

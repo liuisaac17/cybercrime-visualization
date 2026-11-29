@@ -1,0 +1,651 @@
+// Crime statistics: what official and community datasets show about the crime that leak sites don't cover.
+// Eight tabs (#/crime/<tab>), each backed by one /api/crime/<tab> call plus /api/crime/summary (the source cards the
+// panels cite). Every panel says what it shows in one sentence computed from its data, names its source, carries the
+// caveat that could mislead, has a table twin (the Table button) and an honest empty state. Charts show whole history;
+// panels marked "in your window" use the time window.
+App.pages.crime = (() => {
+  const { h, fmt } = App;
+  const NOT_LOADED = "Not loaded yet: run python -m app.crimedata fetch, then python -m app.crimedata load.";
+  const TABS = [
+    ["coverage", "Coverage", "Beyond leak sites: what the official records cover",
+      "Leak sites only show ransomware and extortion claims. These official and community datasets cover the rest."],
+    ["complaints", "Complaints & fraud", "Complaints and fraud reports",
+      "What victims told the FBI's Internet Crime Complaint Center and the Canadian Anti-Fraud Centre. Complaints are reports, not crimes."],
+    ["breaches", "Breaches", "Data breaches on the official record",
+      "Health-data breaches reported to HHS, Washington State notices, accounts in breaches found by Have I Been Pwned, and SEC cyber-incident filings."],
+    ["phishing", "Phishing & identity", "Phishing, identity theft and harassment",
+      "Phishing volume and brands in Japan, and what victims reported about phishing, identity theft and cyberstalking."],
+    ["attacks", "Attacks & state activity", "Attacks, DDoS and state-linked operations",
+      "Politically relevant incidents (EuRepoC) and publicly reported incidents coded by the VERIS Community Database."],
+    ["crypto", "Crypto & sanctions", "Crypto theft, ransom payments and sanctions",
+      "Hacks of crypto protocols, payments into ransomware wallets, and US Treasury cyber designations."],
+    ["matches", "Official records vs leak sites", "Official records that may match leak-site claims",
+      "Where an official breach record and a leak-site claim name the same organisation within a year of each other."],
+    ["sources", "Sources", "Where each dataset comes from", "Publisher, licence, what each dataset is and is not, and how much of it is loaded."],
+  ];
+  const SHORT = { "fbi-ic3": "FBI IC3", "cafc-fraud": "Canada CAFC", "hhs-ocr-breaches": "HHS OCR", "wa-ag-breaches": "Washington AG",
+    "sec-8k-105": "SEC 8-K", "hibp-breaches": "HIBP", "jpcert-phishurl": "JPCERT/CC", vcdb: "VCDB", eurepoc: "EuRepoC",
+    "defillama-hacks": "DeFiLlama", "ofac-sdn-cyber": "OFAC", "leak-sites": "Leak sites", news: "News", "cisa-kev": "CISA KEV", ransomwhere: "Ransomwhere" };
+  // categorical series colours (the dashboard's validated set first); "Other" is always grey
+  const PAL = ["--s-news", "--s-research", "--s-social", "--s-linkedin", "--s-digest", "--k-cve", "--k-tool", "--k-victim"].map((v) => `var(${v})`);
+  const OTHER = "var(--k-report)";
+  const STATES = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware",
+    DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas",
+    KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi",
+    MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+    NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina",
+    SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia",
+    WI: "Wisconsin", WY: "Wyoming", PR: "Puerto Rico", GU: "Guam", VI: "US Virgin Islands" };
+
+  // ---------- formatting
+  const money = (n, cur = "$") => (n == null ? "—" : n >= 1e9 ? `${cur}${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `${cur}${(n / 1e6).toFixed(1)} million`
+    : `${cur}${fmt.int(n)}`);
+  const people = (n) => (n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(2)} billion` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : fmt.int(n));
+  const compact = (n) => d3.format("~s")(n).replace("G", "B");
+  const looseDate = (s) => (!s ? "—" : s.length === 4 ? s : s.length === 7 ? fmt.month(s) : fmt.date(s));
+  const label = (s) => String(s).replace(/-/g, " ");
+  const plural = (n, a, b) => fmt.plural(n, a, b);
+  const bars = (rows, key) => rows.map((r) => ({ t: String(r.year), claims: r[key] ?? 0 }));
+  const seriesFor = (types) => types.map((k, i) => ({ key: k, label: k, color: k === "Other" ? OTHER : PAL[i % PAL.length] }));
+
+  // "rose from A in 2023 to B in 2025": two points of one series, in words
+  function trend(series, key, noun, { from, money: isMoney } = {}) {
+    const pts = series.filter((r) => r[key] != null);
+    if (pts.length < 2) return pts.length ? `${fmt.int(pts[0][key])} ${noun} in ${pts[0].year}.` : "";
+    const b = pts[pts.length - 1], a = (from && pts.find((r) => r.year === from)) || pts[Math.max(0, pts.length - 3)];
+    const v = (x) => (isMoney ? money(x) : fmt.int(x));
+    return `${noun[0].toUpperCase()}${noun.slice(1)} ${b[key] > a[key] ? "rose" : b[key] < a[key] ? "fell" : "held at"} ${b[key] === a[key] ? v(b[key]) : `from ${v(a[key])} in ${a.year} to ${v(b[key])} in ${b.year}`}.`;
+  }
+
+  // ---------- page furniture
+  function citation(cards, ids) {
+    const out = [];
+    for (const id of ids || []) {
+      const c = cards[id];
+      if (!c) continue;
+      out.push(h("span", {}, c.homepage ? App.extLink(c.homepage, c.title) : c.title,
+        c.license ? h("span", { class: "muted", text: ` (${c.license})` }) : null,
+        c.noncommercial ? h("span", { class: "tag", text: "non-commercial use only" }) : null));
+    }
+    if (!out.length) return null;
+    return h("p", { class: "source" }, "Source: ", ...out.flatMap((e, i) => (i ? ["; ", e] : [e])));
+  }
+
+  // One panel: its title, a one-line takeaway computed from the data, the caveat that could mislead, a table twin and
+  // the source line. `grid` is the page grid; draw into p.body.
+  function box(ctx, grid, o) {
+    const p = Charts.panel(grid, { title: o.title, span: o.span || 12, table: o.table, open: o.open });
+    p.note.textContent = o.take || "";
+    p.note.classList.add("takeaway");
+    if (o.caveat) p.note.after(h("p", { class: "caveat" }, h("b", { text: "Read with care: " }), o.caveat));
+    p.el.querySelector(".panel-inner").append(...[citation(ctx.cards, o.sources)].filter(Boolean));
+    return p;
+  }
+
+  const emptyIn = (p, text) => p.body.replaceChildren(h("p", { class: "empty", text }));
+  // why a window panel is empty: the dataset is not loaded, or it ends before the window starts
+  function whyEmpty(card, what = "records") {
+    if (!card || !card.loaded) return NOT_LOADED;
+    if (card.last && card.last < App.state.start) return `No ${what} in this window: ${card.title} runs only to ${looseDate(card.last)}. Widen the window to see its data.`;
+    return `No ${what} in this window.`;
+  }
+  const notLoaded = (grid, text) => grid.appendChild(h("div", { class: "callout", role: "note" }, h("span", { text: text || NOT_LOADED })));
+
+  function subnav(tab) {
+    return h("nav", { class: "subnav", "aria-label": "Crime statistics sections" },
+      TABS.map(([id, text]) => h("a", { href: App.href("crime", id === "coverage" ? "" : id, id === "breaches" ? { flagged: App.state.params.flagged } : {}),
+        "aria-current": id === tab ? "page" : "false", text })));
+  }
+
+  const link = (page, rest, params, text) => h("a", { href: App.href(page, rest, params), text });
+  const actorLink = (id, name) => (id ? h("a", { href: App.href("actors", id), text: name || id }) : "");
+  const refLink = (url, text) => (url ? App.extLink(url, text) : text);
+
+  // ---------- entry
+  return {
+    TABS,
+    async render(main, st) {
+      const { api, win } = App;
+      const id = TABS.some((t) => t[0] === st.rest) ? st.rest : "coverage";
+      const tab = TABS.find((t) => t[0] === id);
+      const w = win();
+      const params = id === "breaches" && st.params.flagged ? { include_flagged: "true" } : {};
+      const [sum, data] = await Promise.all([api("/crime/summary", w),
+        ["coverage", "sources"].includes(id) ? null : api(`/crime/${id === "matches" ? "matches" : id}`, { ...w, ...params })]);
+      const cards = Object.fromEntries(sum.cards.map((c) => [c.id, c]));
+      main.replaceChildren();
+      App.head(main, `Crime statistics · ${fmt.date(App.state.start)} to ${fmt.date(App.state.end)}`, tab[2], tab[3]);
+      main.appendChild(subnav(id));
+      const grid = h("div", { class: "grid" });
+      main.appendChild(grid);
+      const ctx = { cards, sum, data, w, st, grid };
+      await this[id](ctx);
+    },
+
+    // ================================================================ coverage
+    async coverage(ctx) {
+      const { sum, grid, cards } = ctx;
+      const hd = sum.headline, f = [];
+      const fact = (value, text, tab, params) => f.push(h("div", {}, h("b", {}, link("crime", tab, params || {}, value)), h("span", { text })));
+      const pick = (x) => (x && x.series.length ? x.series[x.series.length - 1] : null);
+      if (hd.ic3) {
+        const y = hd.ic3.latest_year;
+        for (const [k, noun, tab] of [["identity_theft", "identity-theft", "phishing"], ["harassment", "harassment and stalking", "phishing"],
+          ["phishing", "phishing and spoofing", "phishing"]]) {
+          const r = pick(hd.ic3[k]);
+          if (r && r.year === y) fact(fmt.int(r.complaints), `${noun} complaints to the FBI in ${y}, ${money(r.losses_usd)} lost`, tab);
+        }
+      }
+      if (hd.hhs) fact(fmt.int(hd.hhs.breaches), `health-data breaches in the window, ${people(hd.hhs.individuals)} people`, "breaches");
+      if (hd.hibp) fact(people(hd.hibp.accounts), `accounts in ${fmt.int(hd.hibp.breaches)} breaches dated in the window (Have I Been Pwned)`, "breaches");
+      if (hd.sec) fact(fmt.int(hd.sec.filings), "SEC 8-K Item 1.05 cyber-incident filings in the window", "breaches");
+      if (hd.crypto) fact(money(hd.crypto.usd), `stolen in ${fmt.int(hd.crypto.hacks)} crypto hacks in the window`, "crypto");
+      if (hd.kev) fact(fmt.int(hd.kev.added), `vulnerabilities added to CISA's exploited list in the window, ${fmt.int(hd.kev.ransomware_known)} with known ransomware use`, "exploited");
+      if (hd.matches) fact(fmt.int(hd.matches.matches), "possible matches between official records and leak-site claims in the window", "matches");
+      if (f.length) grid.appendChild(h("div", { class: "span-12" }, h("h2", { class: "sr-only", text: "Headline figures" }), h("div", { class: "facts nomargin" }, f)));
+
+      // the matrix: crime family x source
+      const cov = sum.coverage, srcs = cov.sources.filter((s) => s.loaded || s.tab);
+      const withData = cov.families.filter((fm) => Object.keys(cov.cells[fm.id] || {}).some((k) => k !== "leak-sites" && k !== "news"));
+      const leakOnly = cov.families.filter((fm) => (cov.cells[fm.id] || {})["leak-sites"]).length;
+      const p = box({ cards, sum }, grid, { title: "What covers what", sources: [],
+        take: `Leak sites speak to ${plural(leakOnly, "kind of crime", "kinds of crime")}; official and community datasets add data on ${withData.length} of ${cov.families.length}.`,
+        caveat: "A number is how many records the dataset holds for that kind of crime, in that dataset's own unit (breaches, notices, yearly figures, incidents); counts in different columns are not comparable and do not add up." });
+      const cell = (fm, s) => {
+        const n = (cov.cells[fm.id] || {})[s.id];
+        if (!n) return h("td", { class: "none" }, h("span", { "aria-hidden": "true", text: "–" }), h("span", { class: "sr-only", text: `no ${s.unit}` }));
+        const lv = n >= 1000 ? 3 : n >= 100 ? 2 : 1;
+        const text = n >= 10000 ? d3.format(".3~s")(n) : fmt.int(n);   // 45.7k, not 45.657k: the cell is narrow
+        const a = s.tab ? h("a", { href: App.href("crime", s.tab) }, text, h("span", { class: "sr-only", text: ` ${s.unit} for ${fm.label} in ${SHORT[s.id] || s.title}` }))
+          : h("span", { text });
+        return h("td", { class: `r lv${lv}` }, a);
+      };
+      const tbl = h("table", { class: "matrix" }, h("caption", { class: "sr-only", text: "Records per crime type and source" }),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Crime type" }), srcs.map((s) => h("th", { scope: "col", class: "r" },
+          h("span", { text: SHORT[s.id] || s.title }), h("small", { text: s.loaded ? s.unit : (cards[s.id] || {}).opt_in ? "opt-in" : "not loaded" }))))),
+        h("tbody", {}, cov.families.map((fm) => h("tr", {}, h("th", { scope: "row", text: fm.label }), srcs.map((s) => cell(fm, s))))));
+      const wrap = h("div", { class: "tablewrap" }, tbl);
+      p.body.append(wrap, h("p", { class: "note", text: "Darker = more records. A dash means the source has none for that crime type (or is not loaded yet). Each number opens the tab that shows it." }));
+      App.scrollable(wrap, "Coverage matrix");
+      const missing = srcs.filter((s) => !s.loaded && s.tab && s.id !== "leak-sites");
+      const optIn = missing.filter((s) => (cards[s.id] || {}).opt_in), plain = missing.filter((s) => !(cards[s.id] || {}).opt_in);
+      if (plain.length) p.body.appendChild(h("p", { class: "note", text: `Not loaded yet: ${plain.map((s) => SHORT[s.id] || s.title).join(", ")}. ${NOT_LOADED}` }));
+      for (const s of optIn) p.body.appendChild(h("p", { class: "note", text: `${SHORT[s.id] || s.title}: ${cards[s.id].opt_in_hint}` }));
+
+      const pn = box({ cards, sum }, grid, { title: "How to read these numbers", open: true, sources: [], collapsibleHint: true });
+      pn.body.appendChild(h("ul", { class: "plain" },
+        h("li", { text: "Official counts are reports and filings, not crimes. Most victims never report: every number is a floor." }),
+        h("li", { text: "Each dataset has its own definitions, dates and population (a state, a country, a sector, a licence). Compare shapes over time, not totals across datasets." }),
+        h("li", {}, "Possible matches between official records and leak-site claims are leads to check: ", link("crime", "matches", {}, "see them"), ".")));
+    },
+
+    // ================================================================ complaints & fraud
+    // small multiples: one bar chart per crime family, years on the x axis, a mark where the crime types changed
+    minis(ctx, p, fams, measure, only) {
+      p.body.replaceChildren();
+      const key = measure === "losses" ? "losses_usd" : "complaints";
+      const fm = measure === "losses" ? (n) => money(n) : fmt.int;
+      const list = fams.filter((f) => !only || only.includes(f.id));
+      const wrap = h("div", { class: "minis" });
+      p.body.appendChild(wrap);
+      for (const f of list) {
+        const fig = h("figure", { class: "mini" }, h("h3", { text: f.label }));
+        wrap.appendChild(fig);
+        const rows = f.series.filter((r) => r[key] != null);
+        const box = h("div", { class: "chart" });
+        fig.appendChild(box);
+        Charts.timeBars(box, bars(rows, key), { granularity: "year", height: 150, color: measure === "losses" ? "var(--k-wallet)" : "var(--k-actor)",
+          label: measure === "losses" ? "lost" : "complaints", valueFmt: fm, tickFmt: measure === "losses" ? (n) => `$${compact(n)}` : compact,
+          events: f.breaks.map((b, i) => ({ date: `${b.year}-01-01`, label: i ? "" : "type change" })) });
+        const last = f.series[f.series.length - 1];
+        fig.appendChild(h("figcaption", { class: "note" },
+          last ? `${last.year}: ${f.series.length ? fm(last[key]) : ""} (${last.types.join(", ")}).` : "",
+          f.breaks.length ? ` Crime types changed in ${f.breaks.map((b) => b.year).join(", ")}: not one continuous series.` : ""));
+      }
+      if (!list.length) emptyIn(p, "No families to show.");
+    },
+
+    async complaints(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      if (!d.loaded["fbi-ic3"]) notLoaded(grid, `FBI IC3 figures: ${NOT_LOADED}`);
+      else {
+        const fams = d.ic3.families;
+        const ident = fams.find((f) => f.id === "identity-theft");
+        let measure = "complaints";
+        const p = box(c, grid, { title: "IC3 complaints by family of crime", sources: ["fbi-ic3"],
+          take: (ident ? trend(ident.series, "complaints", "identity-theft and SIM-swap complaints to the FBI", { from: 2023 }) + " " : "") +
+            (fams.find((f) => f.id === "phishing") ? trend(fams.find((f) => f.id === "phishing").series, "complaints", "phishing complaints") : ""),
+          caveat: "Complaints are what victims chose to file; under-reporting is large. IC3 renamed and split crime types between report years, so each family is drawn per year with a mark where its crime types changed, and overlapping types are never added twice. Annual figures, so the time window does not apply.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "crime_type", label: "Crime type" }, { key: "family", label: "Family" },
+            { key: "complaints", label: "Complaints", align: "r", fmt: fmt.int }, { key: "losses_usd", label: "Reported losses", align: "r", fmt: fmt.usd }],
+          rows: d.ic3.types, initialSort: { key: "year", dir: -1 }, caption: "IC3 complaints and losses by crime type and year" }) });
+        const tog = h("div", { class: "seg", role: "group", "aria-label": "Measure" },
+          ...[["complaints", "Complaints"], ["losses", "Reported losses"]].map(([k, text]) => h("button", { type: "button", text, "aria-pressed": String(k === measure),
+            onclick: (e) => { measure = k; tog.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+              this.minis(ctx, hold, fams, measure); } })));
+        p.note.after(tog);
+        const hold = { body: h("div") };
+        p.body.appendChild(hold.body);
+        this.minis(ctx, hold, fams, measure);
+        // latest year, crime type by crime type (each listed alone, never summed across overlaps)
+        const ly = Math.max(...d.ic3.years), now = d.ic3.types.filter((t) => t.year === ly && t.complaints != null).sort((a, b) => b.complaints - a.complaints).slice(0, 14);
+        const p2 = box(c, grid, { title: `Crime types reported to IC3 in ${ly}`, span: 7, sources: ["fbi-ic3"],
+          take: now.length ? `${now[0].crime_type} was the most reported crime type in ${ly}: ${fmt.int(now[0].complaints)} complaints.` : "",
+          caveat: "Crime types are IC3's own categories and overlap in meaning (a phishing complaint can also be identity theft); each is shown on its own.",
+          table: () => ({ columns: [{ key: "crime_type", label: "Crime type" }, { key: "complaints", label: "Complaints", align: "r", fmt: fmt.int },
+            { key: "losses_usd", label: "Losses", align: "r", fmt: fmt.usd }], rows: now }) });
+        Charts.hbars(p2.body, now.map((t) => ({ name: t.crime_type, value: t.complaints, loss: t.losses_usd })), { kind: "victim",
+          sub: (r) => h("small", { text: money(r.loss) }) });
+        const lost = d.ic3.types.filter((t) => t.year === ly && t.losses_usd != null).sort((a, b) => b.losses_usd - a.losses_usd).slice(0, 12);
+        const p3 = box(c, grid, { title: `Largest reported losses in ${ly}`, span: 5, sources: ["fbi-ic3"],
+          take: lost.length ? `${lost[0].crime_type} caused the largest reported losses in ${ly}: ${money(lost[0].losses_usd)}.` : "",
+          caveat: "Losses are what complainants reported, in US dollars, and are not adjusted for inflation.",
+          table: () => ({ columns: [{ key: "crime_type", label: "Crime type" }, { key: "losses_usd", label: "Losses", align: "r", fmt: fmt.usd }], rows: lost }) });
+        Charts.hbars(p3.body, lost.map((t) => ({ name: t.crime_type, value: t.losses_usd })), { kind: "actor", sub: () => null });
+        p3.body.querySelectorAll(".v").forEach((el, i) => { el.textContent = money(lost[i].losses_usd); });
+      }
+      // Canadian Anti-Fraud Centre
+      if (!d.loaded["cafc-fraud"]) { notLoaded(grid, `Canadian Anti-Fraud Centre reports: ${NOT_LOADED}`); return; }
+      const cw = d.cafc.window, fam = Object.entries(d.cafc.monthly.reduce((a, m) => { for (const [k, v] of Object.entries(m.by_type)) a[k] = (a[k] || 0) + v; return a; }, {}))
+        .sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+      const famName = (k) => (k === "other" ? "Other / unclassified" : (sum.coverage.families.find((x) => x.id === k) || {}).label || k);
+      const monthly = d.cafc.monthly.map((m) => {
+        const bt = {};
+        for (const [k, v] of Object.entries(m.by_type)) bt[fam.includes(k) ? famName(k) : "Other"] = (bt[fam.includes(k) ? famName(k) : "Other"] || 0) + v;
+        return { t: m.t, by_type: bt };
+      });
+      const p4 = box(c, grid, { title: "Canadian fraud reports by month", sources: ["cafc-fraud"],
+        take: cw && cw.reports ? `${fmt.int(cw.reports)} reports in your window (${fmt.int(cw.victims)} victims), ${money(cw.loss_cad, "CA$")} lost.`
+          : `No reports in your window: this dataset runs ${looseDate(d.cafc.first)} to ${looseDate(d.cafc.last)}.`,
+        caveat: "CAFC counts reports (victims and attempts, mixed), not crimes; most frauds are never reported. Amounts are Canadian dollars. The families shown are this dashboard's mapping of CAFC's categories.",
+        table: () => ({ columns: [{ key: "t", label: "Month" }, ...[...new Set([...fam.map(famName), "Other"])].map((k) => ({ key: k, label: k, align: "r", fmt: fmt.int }))],
+          rows: monthly.map((m) => ({ t: m.t, ...m.by_type })), initialSort: { key: "t", dir: -1 } }) });
+      Charts.stackBars(p4.body, monthly, { series: seriesFor([...new Set([...fam.map(famName), "Other"])]), granularity: "month", label: "reports", by: "family of crime" });
+      const half = (title, rows, sub, kind) => {
+        const p = box(c, grid, { title, span: 6, sources: ["cafc-fraud"], take: rows.length ? `${rows[0].name} is the most reported (${fmt.int(rows[0].reports)} reports in your window).` : "",
+          table: () => ({ columns: [{ key: "name", label: "Name" }, { key: "reports", label: "Reports", align: "r", fmt: fmt.int }, { key: "victims", label: "Victims", align: "r", fmt: fmt.int },
+            { key: "loss_cad", label: "Losses (CA$)", align: "r", fmt: fmt.usd }], rows }) });
+        if (rows.length) Charts.hbars(p.body, rows.slice(0, 12).map((r) => ({ name: r.name, value: r.reports, loss: r.loss_cad })), { kind, sub });
+        else emptyIn(p, whyEmpty(cards["cafc-fraud"], "reports"));
+        return p;
+      };
+      half("Canadian reports by province (in your window)", cw ? cw.by_region : [], (r) => h("small", { text: money(r.loss, "CA$") }), "victim");
+      half("Canadian reports by how the victim was contacted (in your window)", cw ? cw.by_method : [], (r) => h("small", { text: money(r.loss, "CA$") }), "actor");
+      const pc = box(c, grid, { title: "Canadian reports by category (in your window)", sources: ["cafc-fraud"],
+        take: cw && cw.by_category.length ? `${cw.by_category[0].name} led with ${fmt.int(cw.by_category[0].reports)} reports.` : "" });
+      if (cw && cw.by_category.length) Charts.renderTable(pc.body, { rows: cw.by_category, columns: [{ key: "name", label: "Category" },
+        { key: "reports", label: "Reports", align: "r", fmt: fmt.int }, { key: "victims", label: "Victims", align: "r", fmt: fmt.int },
+        { key: "loss_cad", label: "Losses (CA$)", align: "r", fmt: fmt.usd }], initialSort: { key: "reports", dir: -1 } });
+      else emptyIn(pc, whyEmpty(cards["cafc-fraud"], "reports"));
+    },
+
+    // ================================================================ breaches
+    async breaches(ctx) {
+      const { data: d, grid, cards, sum, st } = ctx;
+      const c = { cards, sum };
+      const hh = d.hhs, wa = d.wa, hb = d.hibp, sc = d.sec;
+      // ---- HHS
+      if (!d.loaded["hhs-ocr-breaches"]) notLoaded(grid, `HHS health-data breaches: ${NOT_LOADED}`);
+      else {
+        const w = hh.window, yrs = hh.individuals_by_year;
+        const p1 = box(c, grid, { title: "Health-data breaches by year and type", span: 7, sources: ["hhs-ocr-breaches"],
+          take: w.breaches ? `${fmt.int(w.breaches)} breaches affecting ${people(w.individuals)} people were reported to HHS in your window.` : whyEmpty(cards["hhs-ocr-breaches"], "breaches"),
+          caveat: "Only breaches affecting 500 or more people are listed. The year is when the breach was reported to HHS, not when it happened. The window figure counts people per report, so someone in two breaches counts twice.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, ...hh.types.map((k) => ({ key: k, label: k, align: "r", fmt: fmt.int }))],
+            rows: hh.by_year_type.map((r) => ({ year: r.year, ...r.by_type })), initialSort: { key: "year", dir: -1 } }) });
+        Charts.stackBars(p1.body, hh.by_year_type.map((r) => ({ t: String(r.year), by_type: r.by_type })), { series: seriesFor(hh.types), granularity: "year", label: "breaches", by: "type of breach" });
+        const big = yrs.reduce((a, r) => (r.individuals > a.individuals ? r : a), yrs[0]);
+        const p2 = box(c, grid, { title: "People affected by year", span: 5, sources: ["hhs-ocr-breaches"],
+          take: `${people(big.individuals)} people were affected by breaches reported in ${big.year}, the most of any year.`,
+          caveat: "A single huge breach moves a year: see the largest cases below.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int },
+            { key: "individuals", label: "People affected", align: "r", fmt: fmt.int }], rows: yrs, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p2.body, bars(yrs, "individuals"), { granularity: "year", height: 200, color: "var(--k-victim)", label: "people", valueFmt: people, tickFmt: compact });
+        const states = w.by_state.slice(0, 15).map((r) => ({ name: STATES[r.state] || r.state, value: r.breaches, people: r.individuals }));
+        const p3 = box(c, grid, { title: "Health breaches by US state (in your window)", span: 4, sources: ["hhs-ocr-breaches"],
+          take: states.length ? `${states[0].name} had the most reported breaches in your window: ${fmt.int(states[0].value)}.` : "",
+          caveat: "State of the reporting organisation, not of the people affected.",
+          table: () => ({ columns: [{ key: "state", label: "State" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int },
+            { key: "individuals", label: "People", align: "r", fmt: fmt.int }], rows: w.by_state }) });
+        if (states.length) Charts.hbars(p3.body, states, { kind: "victim", sub: (r) => h("small", { text: people(r.people) }) }); else emptyIn(p3, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        const p4 = box(c, grid, { title: "Where the data was held (in your window)", span: 4, sources: ["hhs-ocr-breaches"],
+          take: w.by_location.length ? `${w.by_location[0].location} was named in ${fmt.int(w.by_location[0].breaches)} breaches.` : "",
+          caveat: "A breach can name several locations (email and a server), so these add up to more than the breaches.",
+          table: () => ({ columns: [{ key: "location", label: "Location" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: w.by_location }) });
+        if (w.by_location.length) Charts.hbars(p4.body, w.by_location.map((r) => ({ name: r.location, value: r.breaches })), { kind: "actor" }); else emptyIn(p4, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        const p5 = box(c, grid, { title: "Who was breached (in your window)", span: 4, sources: ["hhs-ocr-breaches"],
+          take: w.by_entity_type.length ? `${w.by_entity_type[0].entity_type} reported most: ${fmt.int(w.by_entity_type[0].breaches)} breaches.` : "",
+          caveat: "A business associate is a company handling health data for a provider or plan; a breach at one can touch many clients.",
+          table: () => ({ columns: [{ key: "entity_type", label: "Type of organisation" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: w.by_entity_type }) });
+        if (w.by_entity_type.length) Charts.hbars(p5.body, w.by_entity_type.map((r) => ({ name: r.entity_type, value: r.breaches })), { kind: "victim" }); else emptyIn(p5, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        const mFam = [...new Set(hh.mentions_by_year.flatMap((r) => Object.keys(r.by_type)))];
+        const lastM = hh.mentions_by_year[hh.mentions_by_year.length - 1];
+        const p6 = box(c, grid, { title: "Breaches whose description names an attack type, by year", sources: ["hhs-ocr-breaches"],
+          take: lastM ? `${fmt.int(lastM.by_type.ransomware || 0)} of the ${fmt.int(lastM.archived)} described breaches reported in ${lastM.year} mention ransomware.` : "",
+          caveat: "Only archived cases have a description, and it is OCR's short text: a missing mention does not mean the attack type was absent. Matched by keyword.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "archived", label: "Described breaches", align: "r", fmt: fmt.int },
+            ...mFam.map((k) => ({ key: k, label: `Mention ${label(k)}`, align: "r", fmt: fmt.int }))],
+          rows: hh.mentions_by_year.map((r) => ({ year: r.year, archived: r.archived, ...r.by_type })), initialSort: { key: "year", dir: -1 } }) });
+        Charts.stackBars(p6.body, hh.mentions_by_year.map((r) => ({ t: String(r.year), by_type: r.by_type })), { series: seriesFor(mFam).map((s) => ({ ...s, label: label(s.label) })),
+          granularity: "year", label: "mentions", by: "attack type named" });
+        const p7 = box(c, grid, { title: "Largest health breaches in your window", sources: ["hhs-ocr-breaches"],
+          take: hh.largest.length ? `${hh.largest[0].entity} was the largest: ${fmt.int(hh.largest[0].individuals)} people, reported ${fmt.date(hh.largest[0].submitted)}.` : "",
+          caveat: "The number is what the organisation submitted and can be revised. Descriptions exist for archived cases only." });
+        if (hh.largest.length) Charts.renderTable(p7.body, { rows: hh.largest, initialSort: { key: "individuals", dir: -1 }, caption: "Largest health-data breaches in the window", columns: [
+          { key: "entity", label: "Organisation" }, { key: "state", label: "State" }, { key: "individuals", label: "People", align: "r", fmt: fmt.int },
+          { key: "submitted", label: "Reported", fmt: fmt.date, cls: "nowrap" }, { key: "breach_type", label: "Type" },
+          { key: "description", label: "Description", render: (r) => (r.description ? h("details", {}, h("summary", { text: "Show" }), h("p", { class: "desc", text: r.description }))
+            : h("span", { class: "muted", text: r.status === "archive" ? "none" : "case open" })) }] });
+        else emptyIn(p7, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+      }
+      // ---- Washington
+      if (!d.loaded["wa-ag-breaches"]) notLoaded(grid, `Washington State breach notices: ${NOT_LOADED}`);
+      else {
+        const w = wa.window;
+        const p = box(c, grid, { title: "Washington breach notices by attack type", span: 7, sources: ["wa-ag-breaches"],
+          take: w.notices ? `${fmt.int(w.notices)} notices in your window affected ${fmt.int(w.residents)} Washington residents.` : whyEmpty(cards["wa-ag-breaches"], "notices"),
+          caveat: "Washington is one state: only breaches affecting 500 or more of its residents are filed, and the attack type is the organisation's own description.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, ...wa.types.map((k) => ({ key: k, label: k, align: "r", fmt: fmt.int }))],
+            rows: wa.by_year_attack.map((r) => ({ year: r.year, ...r.by_type })), initialSort: { key: "year", dir: -1 } }) });
+        Charts.stackBars(p.body, wa.by_year_attack.map((r) => ({ t: String(r.year), by_type: r.by_type })), { series: seriesFor(wa.types), granularity: "year", label: "notices", by: "attack type" });
+        const p2 = box(c, grid, { title: "How long Washington organisations took (in your window)", span: 5, sources: ["wa-ag-breaches"],
+          take: w.median_days_identify != null ? `The typical organisation took ${w.median_days_identify} days to find a breach and ${w.median_days_notify ?? "?"} days to notify.` : "No timing figures in this window.",
+          caveat: "Medians of the notices that give both dates; they cover only breaches serious enough to be reported." });
+        if (w.by_attack.length) Charts.hbars(p2.body, w.by_attack.map((r) => ({ name: r.attack_type, value: r.notices })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["wa-ag-breaches"], "notices"));
+        if (wa.largest.length) {
+          const p3 = box(c, grid, { title: "Largest Washington notices in your window", sources: ["wa-ag-breaches"],
+            take: `${wa.largest[0].organization} affected the most Washington residents: ${fmt.int(wa.largest[0].residents)}.` });
+          Charts.renderTable(p3.body, { rows: wa.largest, initialSort: { key: "residents", dir: -1 }, columns: [{ key: "organization", label: "Organisation" },
+            { key: "submitted", label: "Filed", fmt: fmt.date, cls: "nowrap" }, { key: "attack_type", label: "Attack" }, { key: "residents", label: "Residents", align: "r", fmt: fmt.int },
+            { key: "days_to_identify", label: "Days to identify", align: "r", fmt: fmt.int }, { key: "days_to_notify", label: "Days to notify", align: "r", fmt: fmt.int }] });
+        }
+      }
+      // ---- HIBP
+      if (!d.loaded["hibp-breaches"]) notLoaded(grid, `Have I Been Pwned: ${NOT_LOADED}`);
+      else {
+        const w = hb.window, ex = w.excluded;
+        const p = box(c, grid, { title: "Accounts in breaches, by year of breach", span: 7, sources: ["hibp-breaches"],
+          take: w.breaches ? `${people(w.accounts)} accounts appear in ${fmt.int(w.breaches)} breaches dated in your window.` : whyEmpty(cards["hibp-breaches"], "breaches"),
+          caveat: `Accounts are not people: the same person appears in many breaches. ${ex && ex.breaches ? `${fmt.plural(ex.breaches, "breach")} (${people(ex.accounts)} accounts) in the window are left out because Have I Been Pwned marks them fabricated or spam lists. ` : ""}`,
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int },
+            { key: "accounts", label: "Accounts", align: "r", fmt: fmt.int }], rows: hb.by_year, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p.body, bars(hb.by_year, "accounts"), { granularity: "year", height: 200, color: "var(--k-indicator)", label: "accounts", valueFmt: people, tickFmt: compact });
+        p.el.querySelector(".panel-inner").append(h("p", { class: "note" }, st.params.flagged
+          ? h("span", {}, "Fabricated and spam-list breaches are included. ", link("crime", "breaches", { flagged: null }, "Leave them out"))
+          : h("span", {}, "Fabricated and spam-list breaches are left out. ", link("crime", "breaches", { flagged: "1" }, "Include them"))));
+        const p2 = box(c, grid, { title: "What data the breaches exposed (in your window)", span: 5, sources: ["hibp-breaches"],
+          take: hb.data_classes.length ? `${hb.data_classes[0].name} were exposed in ${fmt.int(hb.data_classes[0].breaches)} of ${fmt.int(w.breaches)} breaches.` : "",
+          table: () => ({ columns: [{ key: "name", label: "Data" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: hb.data_classes }) });
+        if (hb.data_classes.length) Charts.hbars(p2.body, hb.data_classes.map((r) => ({ name: r.name, value: r.breaches })), { kind: "actor" }); else emptyIn(p2, whyEmpty(cards["hibp-breaches"], "breaches"));
+        const p3 = box(c, grid, { title: "Largest breaches in Have I Been Pwned (in your window)", sources: ["hibp-breaches"],
+          take: hb.largest.length ? `${hb.largest[0].title} was the largest: ${people(hb.largest[0].accounts)} accounts.` : "",
+          caveat: "A breach's date is when it happened, as best known; Have I Been Pwned may have added it years later." });
+        if (hb.largest.length) Charts.renderTable(p3.body, { rows: hb.largest, initialSort: { key: "accounts", dir: -1 }, columns: [{ key: "title", label: "Breach" },
+          { key: "breach_date", label: "Breach date", fmt: fmt.date, cls: "nowrap" }, { key: "accounts", label: "Accounts", align: "r", fmt: fmt.int },
+          { key: "data_classes", label: "Data", render: (r) => r.data_classes.join(", ") },
+          { key: "flags", label: "Flags", render: (r) => (r.flags.length ? r.flags.join(", ") : "") }] });
+        else emptyIn(p3, whyEmpty(cards["hibp-breaches"], "breaches"));
+      }
+      // ---- SEC
+      if (!d.loaded["sec-8k-105"]) notLoaded(grid, `SEC cyber-incident filings: ${NOT_LOADED}`);
+      else {
+        const p = box(c, grid, { title: "SEC 8-K Item 1.05 filings in your window", sources: ["sec-8k-105"],
+          take: sc.window.filings ? `${fmt.int(sc.window.filings)} listed companies told the SEC about a material cyber incident in your window; ${fmt.int(sc.window.matched_to_leak_site)} also appear on a leak site.`
+            : whyEmpty(cards["sec-8k-105"], "filings"),
+          caveat: "Item 1.05 has been required since December 2023, and only for incidents the company judges material: many incidents are never filed. 'Also on a leak site' is a possible name match, not proof." });
+        if (sc.rows.length) Charts.renderTable(p.body, { rows: sc.rows, initialSort: { key: "filed", dir: -1 }, caption: "SEC 8-K Item 1.05 filings", columns: [
+          { key: "filed", label: "Filed", fmt: fmt.date, cls: "nowrap" }, { key: "company", label: "Company", render: (r) => (r.ticker ? `${r.company} (${r.ticker})` : r.company) },
+          { key: "form", label: "Form" }, { key: "url", label: "Filing", render: (r) => refLink(r.url, "Open on sec.gov") },
+          { key: "actor_name", label: "Possible leak-site match", render: (r) => (r.actor_id ? h("span", {}, actorLink(r.actor_id, r.actor_name), " ", App.officialBadge([{ dataset: "sec-8k-105", record_name: r.company, record_date: r.filed }])) : "") }] });
+        else emptyIn(p, whyEmpty(cards["sec-8k-105"], "filings"));
+      }
+    },
+
+    // ================================================================ phishing & identity
+    async phishing(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      if (!d.loaded["jpcert-phishurl"]) notLoaded(grid, `JPCERT/CC phishing counts: ${NOT_LOADED}`);
+      else {
+        const jp = d.jpcert, w = jp.window;
+        const p = box(c, grid, { title: "Phishing URLs confirmed by JPCERT/CC, by month", span: 7, sources: ["jpcert-phishurl"],
+          take: w.urls ? `${fmt.int(w.urls)} phishing URLs were confirmed in your window, spoofing ${fmt.int(w.brands)} brands.` : whyEmpty(cards["jpcert-phishurl"], "phishing reports"),
+          caveat: "JPCERT/CC reports phishing it confirmed, mostly aimed at Japan: this shows which brands attackers copy there, not worldwide volume. Only counts are kept: no URL is stored or shown.",
+          table: () => ({ columns: [{ key: "month", label: "Month" }, { key: "urls", label: "URLs", align: "r", fmt: fmt.int }, { key: "hosts", label: "Hosts (summed by brand)", align: "r", fmt: fmt.int }],
+            rows: jp.monthly, initialSort: { key: "month", dir: -1 } }) });
+        Charts.timeBars(p.body, jp.monthly.map((m) => ({ t: m.month, claims: m.urls })), { granularity: "month", height: 220, color: "var(--k-victim)", label: "URLs" });
+        const p2 = box(c, grid, { title: "Most spoofed brands (in your window)", span: 5, sources: ["jpcert-phishurl"],
+          take: jp.top_brands.length ? `${jp.top_brands[0].brand} was the most copied brand: ${fmt.int(jp.top_brands[0].urls)} URLs.` : "",
+          caveat: "Brand names are JPCERT/CC's descriptions and some are generic ('other').",
+          table: () => ({ columns: [{ key: "brand", label: "Brand" }, { key: "urls", label: "URLs", align: "r", fmt: fmt.int }], rows: jp.top_brands_all }) });
+        if (jp.top_brands.length) Charts.hbars(p2.body, jp.top_brands.map((r) => ({ name: r.brand, value: r.urls })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["jpcert-phishurl"], "phishing reports"));
+      }
+      const fam = Object.fromEntries(d.ic3.families.map((f) => [f.id, f]));
+      if (d.ic3.families.length) {
+        const ph = fam.phishing, idn = fam["identity-theft"], hr = fam.harassment;
+        const p = box(c, grid, { title: "IC3 complaints: phishing, identity theft and harassment", sources: ["fbi-ic3"],
+          take: [idn && trend(idn.series, "complaints", "identity-theft and SIM-swap complaints to the FBI", { from: 2023 }), hr && trend(hr.series, "complaints", "harassment and stalking complaints", { from: 2023 }),
+            ph && trend(ph.series, "complaints", "phishing complaints", { from: 2023 })].filter(Boolean).join(" "),
+          caveat: "Complaints are what victims filed, not crimes. Harassment and threats were reported differently before 2022, so that line starts later; overlapping crime types are never added twice. Annual figures.",
+          table: () => ({ columns: [{ key: "family", label: "Family" }, { key: "year", label: "Year" }, { key: "complaints", label: "Complaints", align: "r", fmt: fmt.int },
+            { key: "losses_usd", label: "Losses", align: "r", fmt: fmt.usd }, { key: "types", label: "Crime types counted" }],
+          rows: d.ic3.families.flatMap((f) => f.series.map((r) => ({ family: f.label, year: r.year, complaints: r.complaints, losses_usd: r.losses_usd, types: r.types.join(", ") }))),
+          initialSort: { key: "year", dir: -1 } }) });
+        this.minis(ctx, p, d.ic3.families, "complaints");
+      } else notLoaded(grid, `FBI IC3 figures: ${NOT_LOADED}`);
+      if (d.loaded["cafc-fraud"]) {
+        for (const [key, title, noun] of [["phishing", "Canadian phishing reports by month", "phishing reports"], ["identity", "Canadian identity-fraud reports by month", "identity-fraud reports"]]) {
+          const x = d.cafc[key], w = x.window;
+          const p = box(c, grid, { title, span: 6, sources: ["cafc-fraud"],
+            take: w && w.reports ? `${fmt.int(w.reports)} ${noun} in your window, ${money(w.loss_cad, "CA$")} lost.` : `No ${noun} in your window: the dataset runs to ${looseDate(cards["cafc-fraud"].last)}.`,
+            caveat: "Reports, not crimes (victims and attempts together). Canadian dollars.",
+            table: () => ({ columns: [{ key: "month", label: "Month" }, { key: "reports", label: "Reports", align: "r", fmt: fmt.int }, { key: "victims", label: "Victims", align: "r", fmt: fmt.int },
+              { key: "loss_cad", label: "Losses (CA$)", align: "r", fmt: fmt.usd }], rows: x.monthly, initialSort: { key: "month", dir: -1 } }) });
+          Charts.timeBars(p.body, x.monthly.map((m) => ({ t: m.month, claims: m.reports })), { granularity: "month", height: 180, color: key === "phishing" ? "var(--k-actor)" : "var(--k-wallet)", label: "reports" });
+        }
+      } else notLoaded(grid, `Canadian Anti-Fraud Centre reports: ${NOT_LOADED}`);
+      const pn = box(c, grid, { title: "Read the news about these crimes", sources: [], take: "Story clusters from news outlets, research blogs and social posts, filtered by crime type." });
+      pn.body.appendChild(h("ul", { class: "plain" }, ...d.news_categories.map((k) => h("li", {}, link("news", "", { category: k }, `News about ${label(k)}`)))));
+    },
+
+    // ================================================================ attacks & state activity
+    async attacks(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      const eu = d.eurepoc, vc = d.vcdb;
+      if (!d.loaded.eurepoc) notLoaded(grid, `EuRepoC political cyber incidents: ${NOT_LOADED}`);
+      else {
+        const w = eu.window;
+        const p = box(c, grid, { title: "Political cyber incidents by year and type", span: 7, sources: ["eurepoc"],
+          take: w.incidents ? `${fmt.int(w.incidents)} incidents in your window, ${fmt.int(w.attributed)} attributed to an initiator.` : whyEmpty(cards.eurepoc, "incidents"),
+          caveat: "EuRepoC records politically relevant incidents only, as coded by researchers from public reports: it is not a count of all attacks, and attribution is as coded, not proven. An incident with several types counts under each.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, ...eu.types.map((k) => ({ key: k, label: k, align: "r", fmt: fmt.int }))],
+            rows: eu.by_year_type.map((r) => ({ year: r.year, ...r.by_type })), initialSort: { key: "year", dir: -1 } }) });
+        Charts.stackBars(p.body, eu.by_year_type.map((r) => ({ t: String(r.year), by_type: r.by_type })), { series: seriesFor(eu.types), granularity: "year", label: "incidents", by: "incident type" });
+        const inWin = w.by_country.length > 0, rows = inWin ? w.by_country : eu.by_country_all;
+        const p2 = box(c, grid, { title: "Countries targeted", span: 5, sources: ["eurepoc"],
+          take: rows.length ? `${rows[0].name} was the most targeted country${inWin ? " in your window" : " across all years"}: ${fmt.int(rows[0].incidents)} incidents.` : "",
+          caveat: inWin ? "Receiver countries as coded; an incident can name several." : `No incidents in your window (EuRepoC runs to ${looseDate(cards.eurepoc.last)}), so the map shows all years.`,
+          table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "incidents", label: "Incidents", align: "r", fmt: fmt.int }], rows }) });
+        if (rows.length) await Charts.worldMap(p2.body, rows.map((r) => ({ ...r, claims: r.incidents })), { label: "incidents", by: "targeted country" });
+        else emptyIn(p2, whyEmpty(cards.eurepoc, "incidents"));
+        const p3 = box(c, grid, { title: "Who is behind the incidents (in your window)", span: 5, sources: ["eurepoc"],
+          take: w.incidents ? `${fmt.pct(w.attributed / w.incidents)} of the incidents in your window carry an attribution.` : "",
+          caveat: "Initiator categories as coded (state, non-state group, unknown)." });
+        if (w.initiator_categories.length) Charts.hbars(p3.body, w.initiator_categories.map((r) => ({ name: r.category, value: r.incidents })), { kind: "actor" }); else emptyIn(p3, whyEmpty(cards.eurepoc, "incidents"));
+        const p4 = box(c, grid, { title: "DDoS incidents in your window", span: 7, sources: ["eurepoc"],
+          take: w.ddos_total ? `${fmt.int(w.ddos_total)} denial-of-service incidents; the ${eu.ddos.length} most recent are listed.` : "",
+          caveat: "Only politically relevant DDoS attacks are coded here; most DDoS attacks never appear in any dataset." });
+        if (eu.ddos.length) Charts.renderTable(p4.body, { rows: eu.ddos, sortable: false, columns: [{ key: "start_date", label: "Started", fmt: fmt.date, cls: "nowrap" },
+          { key: "name", label: "Incident", render: (r) => h("span", {}, r.name, r.description ? h("details", {}, h("summary", { text: "Show" }), h("p", { class: "desc", text: r.description })) : null) },
+          { key: "receiver_countries", label: "Targeted", render: (r) => r.receiver_countries.join(", ") },
+          { key: "actor_name", label: "Group", render: (r) => (r.actor_id ? actorLink(r.actor_id, r.actor_name) : r.initiator_categories.join(", ")) }] });
+        else emptyIn(p4, whyEmpty(cards.eurepoc, "DDoS incidents"));
+      }
+      if (!d.loaded.vcdb) notLoaded(grid, `VERIS Community Database: ${NOT_LOADED}`);
+      else {
+        const w = vc.window, biased = vc.sub_source.filter((s) => s.sub_source !== "general");
+        const p = box(c, grid, { title: "Publicly reported incidents by year and kind of crime", span: 7, sources: ["vcdb"],
+          take: w.incidents ? `${fmt.int(w.incidents)} coded incidents fall in your window.` : whyEmpty(cards.vcdb, "incidents"),
+          caveat: `VCDB holds only incidents that were publicly reported, and it was not sampled evenly: ${biased.map((s) => `${fmt.int(s.incidents)} come from the ${s.sub_source} projects`).join(", ")}. Yearly counts show what was coded, not what happened.`,
+          table: () => ({ columns: [{ key: "year", label: "Year" }, ...vc.types.map((k) => ({ key: k, label: label(k), align: "r", fmt: fmt.int }))],
+            rows: vc.by_year_family.map((r) => ({ year: r.year, ...r.by_type })), initialSort: { key: "year", dir: -1 } }) });
+        Charts.stackBars(p.body, vc.by_year_family.map((r) => ({ t: String(r.year), by_type: r.by_type })), { series: seriesFor(vc.types).map((s) => ({ ...s, label: label(s.label) })),
+          granularity: "year", label: "incidents", by: "kind of crime" });
+        const p2 = box(c, grid, { title: "Where VCDB's incidents come from", span: 5, sources: ["vcdb"],
+          take: "Healthcare and priority incidents were collected on purpose, so VCDB over-represents them.",
+          caveat: "'general' incidents are the ones submitted without a special project.",
+          table: () => ({ columns: [{ key: "sub_source", label: "Collection" }, { key: "incidents", label: "Incidents", align: "r", fmt: fmt.int },
+            { key: "in_window", label: "In your window", align: "r", fmt: fmt.int }], rows: vc.sub_source }) });
+        Charts.hbars(p2.body, vc.sub_source.map((r) => ({ name: r.sub_source, value: r.incidents })), { kind: "victim" });
+        const p3 = box(c, grid, { title: "Denial-of-service incidents in VCDB (in your window)", sources: ["vcdb"],
+          take: w.dos_total ? `${fmt.int(w.dos_total)} denial-of-service incidents; the ${vc.dos.length} most recent are listed with their public source.` : "",
+          caveat: "Incidents are coded from public reports; the link is the first public source." });
+        if (vc.dos.length) Charts.renderTable(p3.body, { rows: vc.dos, sortable: false, columns: [
+          { key: "year", label: "When", render: (r) => (r.month ? `${fmt.month(`${r.year}-${String(r.month).padStart(2, "0")}`)}` : String(r.year)), cls: "nowrap" },
+          { key: "industry", label: "Sector" }, { key: "country", label: "Country" },
+          { key: "summary", label: "Summary", render: (r) => (r.reference ? App.extLink(r.reference, r.summary || "Source") : (r.summary || "")) }] });
+        else emptyIn(p3, whyEmpty(cards.vcdb, "denial-of-service incidents"));
+      }
+      if (d.ic3_dos.length) {
+        const p = box(c, grid, { title: "IC3 denial-of-service complaints", sources: ["fbi-ic3"],
+          take: `IC3 listed denial of service as a crime type only for ${d.ic3_dos[0].year} to ${d.ic3_dos[d.ic3_dos.length - 1].year}: ${trend(d.ic3_dos, "complaints", "complaints")}`,
+          caveat: "IC3 dropped the category after 2021, so no later figure exists here." });
+        Charts.renderTable(p.body, { rows: d.ic3_dos, sortable: false, columns: [{ key: "year", label: "Year" }, { key: "crime_type", label: "Crime type" },
+          { key: "complaints", label: "Complaints", align: "r", fmt: fmt.int }, { key: "losses_usd", label: "Losses", align: "r", fmt: fmt.usd }] });
+      }
+    },
+
+    // ================================================================ crypto & sanctions
+    async crypto(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      const dl = d.defillama, rw = d.ransomwhere;
+      if (!d.loaded["defillama-hacks"]) notLoaded(grid, `DeFiLlama crypto hacks: ${(d.opt_in && d.opt_in["defillama-hacks"]) || NOT_LOADED}`);
+      else {
+        const w = dl.window, top = dl.by_year.reduce((a, r) => (r.usd > a.usd ? r : a), dl.by_year[0]);
+        const p = box(c, grid, { title: "Crypto hacks: value stolen by year", span: 7, sources: ["defillama-hacks"],
+          take: w.hacks ? `${money(w.usd)} was stolen in ${fmt.int(w.hacks)} hacks in your window (${money(w.returned_usd)} returned). The record year is ${top.year}: ${money(top.usd)}.`
+            : whyEmpty(cards["defillama-hacks"], "hacks"),
+          caveat: "Amounts are what DeFiLlama recorded at the time, in US dollars; they depend on token prices then. Hacks are those it tracks (protocols, bridges, exchanges), not all crypto theft.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "hacks", label: "Hacks", align: "r", fmt: fmt.int }, { key: "usd", label: "Stolen (USD)", align: "r", fmt: fmt.usd },
+            { key: "returned_usd", label: "Returned (USD)", align: "r", fmt: fmt.usd }], rows: dl.by_year, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p.body, bars(dl.by_year, "usd"), { granularity: "year", height: 220, color: "var(--k-wallet)", label: "stolen", valueFmt: money, tickFmt: (n) => `$${compact(n)}` });
+        const p2 = box(c, grid, { title: "How the hacks worked (in your window)", span: 5, sources: ["defillama-hacks"],
+          take: dl.by_technique.length ? `${dl.by_technique[0].name} accounted for ${money(dl.by_technique[0].usd)} stolen.` : "",
+          caveat: "Technique labels are DeFiLlama's own and one incident has one label.",
+          table: () => ({ columns: [{ key: "name", label: "Technique" }, { key: "hacks", label: "Hacks", align: "r", fmt: fmt.int }, { key: "usd", label: "Stolen (USD)", align: "r", fmt: fmt.usd }], rows: dl.by_technique }) });
+        if (dl.by_technique.length) Charts.hbars(p2.body, dl.by_technique.map((r) => ({ name: r.name, value: r.usd, hacks: r.hacks })), { kind: "victim", sub: () => null });
+        else emptyIn(p2, whyEmpty(cards["defillama-hacks"], "hacks"));
+        p2.body.querySelectorAll(".hbar .v").forEach((el, i) => { el.textContent = money(dl.by_technique[i].usd); });
+        const p3 = box(c, grid, { title: "Largest crypto hacks in your window", sources: ["defillama-hacks"],
+          take: dl.largest.length ? `${dl.largest[0].name} was the largest: ${money(dl.largest[0].amount_usd)} on ${fmt.date(dl.largest[0].date)}.` : "",
+          caveat: "A named group is shown only where DeFiLlama's description names a known actor; most hacks are unattributed." });
+        if (dl.largest.length) Charts.renderTable(p3.body, { rows: dl.largest, initialSort: { key: "amount_usd", dir: -1 }, columns: [{ key: "date", label: "Date", fmt: fmt.date, cls: "nowrap" },
+          { key: "name", label: "Hack", render: (r) => refLink(r.reference, r.name) }, { key: "amount_usd", label: "Stolen", align: "r", fmt: (v) => money(v) },
+          { key: "returned_usd", label: "Returned", align: "r", fmt: (v) => money(v) }, { key: "technique", label: "Technique" },
+          { key: "actor_name", label: "Group", render: (r) => actorLink(r.actor_id, r.actor_name) }] });
+        else emptyIn(p3, whyEmpty(cards["defillama-hacks"], "hacks"));
+      }
+      // ransom payments (Ransomwhere)
+      if (!d.loaded.ransomwhere) notLoaded(grid, "Ransom payments (Ransomwhere): no payments loaded.");
+      else {
+        const w = rw.window, top = rw.by_year.reduce((a, r) => (r.usd > a.usd ? r : a), rw.by_year[0]);
+        const p = box(c, grid, { title: "Ransom payments into known wallets, by year", span: 7, sources: ["ransomwhere"],
+          take: w.payments ? `${money(w.usd)} in ${fmt.int(w.payments)} payments reached known ransomware wallets in your window. The largest year is ${top.year}: ${money(top.usd)}.`
+            : `No payments in your window: the payment data ends ${rw.by_year.length ? rw.by_year[rw.by_year.length - 1].year : "earlier"}.`,
+          caveat: "Only payments to wallets that victims or researchers reported, so a floor. Dollar values are at the day's closing price; Locky and other old campaigns dominate the total.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "payments", label: "Payments", align: "r", fmt: fmt.int }, { key: "usd", label: "USD", align: "r", fmt: fmt.usd }],
+            rows: rw.by_year, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p.body, bars(rw.by_year, "usd"), { granularity: "year", height: 220, color: "var(--k-wallet)", label: "paid", valueFmt: money, tickFmt: (n) => `$${compact(n)}` });
+        const p2 = box(c, grid, { title: "Who was paid (in your window)", span: 5, sources: ["ransomwhere"],
+          take: rw.by_actor.length ? `${rw.by_actor[0].name} received the most: ${money(rw.by_actor[0].usd)}.` : "",
+          caveat: "Only wallets already linked to a group appear here; wallets labelled only by malware family are in the table.",
+          table: () => ({ columns: [{ key: "family", label: "Family (as labelled)" }, { key: "payments", label: "Payments", align: "r", fmt: fmt.int }, { key: "usd", label: "USD", align: "r", fmt: fmt.usd }], rows: rw.by_family }) });
+        if (rw.by_actor.length) Charts.hbars(p2.body, rw.by_actor.map((r) => ({ name: r.name, id: r.actor_id, value: r.usd })), { kind: "actor", href: (r) => App.href("actors", r.id), sub: () => null });
+        else emptyIn(p2, whyEmpty({ loaded: true, last: null }, "linked payments"));
+        p2.body.querySelectorAll(".hbar .v").forEach((el, i) => { el.textContent = money(rw.by_actor[i].usd); });
+      }
+      // sanctions summary, with the full list on the same tab
+      await this.sanctionsPanel(ctx, d.ofac.designations);
+    },
+
+    async sanctionsPanel(ctx, n) {
+      const { grid, cards, sum, w } = ctx;
+      const c = { cards, sum };
+      if (!n) { notLoaded(grid, `US Treasury cyber designations: ${NOT_LOADED}`); return; }
+      const d = await App.api("/crime/sanctions", w);
+      const lnk = d.rows.filter((r) => r.actor_id).length;
+      const p = box(c, grid, { title: "US Treasury cyber sanctions (OFAC)", sources: ["ofac-sdn-cyber"],
+        take: `${fmt.int(d.total)} people and organisations are designated under cyber-related programmes; ${fmt.int(lnk)} are linked to a group in this dashboard.`,
+        caveat: d.caveats.join(" "),
+        table: () => ({ columns: [{ key: "program", label: "Programme" }, { key: "designations", label: "Designations", align: "r", fmt: fmt.int }], rows: d.by_program }) });
+      const bar = h("div", { class: "tablebar" });
+      const q = h("input", { type: "search", placeholder: "Filter by name, programme or country", "aria-label": "Filter designations", maxlength: 80 });
+      bar.append(q, h("span", { class: "muted", text: d.by_program.slice(0, 6).map((x) => `${x.program}: ${fmt.int(x.designations)}`).join(" · ") }));
+      const box2 = h("div", { class: "scroll" });
+      p.body.append(bar, box2);
+      const draw = () => {
+        const f = q.value.trim().toLowerCase();
+        const rows = d.rows.filter((r) => !f || [r.name, ...r.programs, ...r.countries, ...r.aliases, ...r.linked_to].join(" ").toLowerCase().includes(f));
+        box2.replaceChildren();
+        Charts.renderTable(box2, { rows, initialSort: { key: "name", dir: 1 }, caption: "OFAC cyber-related designations", columns: [
+          { key: "name", label: "Name", render: (r) => h("span", {}, r.name, r.aliases.length ? h("small", { class: "muted", text: ` also ${r.aliases.slice(0, 2).join(", ")}` }) : null) },
+          { key: "kind", label: "Kind" }, { key: "programs", label: "Programmes", render: (r) => r.programs.join(", ") },
+          { key: "countries", label: "Countries", render: (r) => r.countries.join(", ") },
+          { key: "crypto_addresses", label: "Crypto addresses", align: "r", fmt: fmt.int },
+          { key: "actor_name", label: "Group in this dashboard", render: (r) => actorLink(r.actor_id, r.actor_name) }] });
+      };
+      let t = null;
+      q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(draw, 150); });
+      draw();
+    },
+
+    // ================================================================ official records vs leak sites
+    async matches(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      grid.appendChild(h("div", { class: "callout span-12", role: "note" }, h("span", {}, h("b", { text: "Possible matches, not confirmations. " }),
+        "Same organisation name and dates within a year: check before relying on it. Names collide, and a leak-site claim is a criminal group's statement, not a confirmed breach.")));
+      if (!d.loaded.crime_org_matches) { notLoaded(grid, `Matches between official records and leak-site claims: ${NOT_LOADED}`); return; }
+      const by = d.by_dataset.map((x) => `${fmt.int(x.matches)} with ${App.OFFICIAL_LABEL[x.dataset] || x.dataset}`);
+      const p = box(c, grid, { title: "Possible matches in your window", sources: d.sources,
+        take: d.total ? `${fmt.int(d.total)} leak-site claims in your window may match an official record: ${by.join(", ")}.` : "No possible matches in this window.",
+        caveat: "The match is by organisation name and date only. A hospital group with a common name can match the wrong claim; a company can be breached twice." });
+      const scroll = h("div", { class: "scroll" });
+      p.body.appendChild(scroll);
+      if (d.rows.length) Charts.renderTable(scroll, { rows: d.rows, initialSort: { key: "claim_date", dir: -1 }, caption: "Possible matches between official records and leak-site claims", columns: [
+        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${App.OFFICIAL_LABEL[r.dataset] || r.dataset}, ${fmt.date(r.record_date)}` })) },
+        { key: "victim_title", label: "Leak-site claim", render: (r) => h("span", {}, r.victim_title, h("small", { class: "muted", text: ` ${fmt.date(r.claim_date)}` })) },
+        { key: "actor_name", label: "Group", render: (r) => actorLink(r.actor_id, r.actor_name) },
+        { key: "days_apart", label: "Claim vs record", align: "r", render: (r) => (r.days_apart == null ? "—" : r.days_apart === 0 ? "same day" : `${Math.abs(r.days_apart)} days ${r.days_apart > 0 ? "after" : "before"}`) }] });
+      else emptyIn(p, "No possible matches in this window.");
+    },
+
+    // ================================================================ sources
+    async sources(ctx) {
+      const { sum, grid } = ctx;
+      const p = Charts.panel(grid, { title: "Datasets", collapsible: false,
+        note: "Every dataset on this page, what it is and is not, how much is loaded and where it shows up. Full provenance (file hashes, upstream addresses) is on the Sources & pipeline page." });
+      const list = h("div", { class: "srccards" });
+      p.body.appendChild(list);
+      for (const s of sum.cards) {
+        const tab = s.tab && TABS.find((t) => t[0] === s.tab);
+        list.appendChild(h("article", { class: "srccard" },
+          h("h3", { text: s.title }),
+          h("p", { class: "muted" }, s.publisher || "", s.homepage ? [" · ", App.extLink(s.homepage, "Homepage", { label: `${s.title} homepage` })] : null),
+          h("p", {}, s.what_it_is || (s.layer === "leak-site" ? "Claims posted on ransomware groups' leak sites, as collected by crawlers." : "")),
+          h("dl", { class: "side-dl" },
+            h("dt", { text: "Licence" }), h("dd", {}, s.license_url ? App.extLink(s.license_url, s.license || "terms") : (s.license || "not stated"),
+              s.noncommercial ? h("span", { class: "tag", text: "non-commercial use only" }) : null),
+            h("dt", { text: "Loaded" }), h("dd", { text: s.loaded ? `${fmt.int(s.rows)} ${s.unit}` : (s.opt_in_hint || "not loaded yet (run python -m app.crimedata fetch)") }),
+            h("dt", { text: "Covers" }), h("dd", { text: s.first ? `${looseDate(s.first)} to ${looseDate(s.last)}` : "—" }),
+            h("dt", { text: "Retrieved" }), h("dd", { text: s.retrieved_at ? fmt.date(s.retrieved_at) : "—" }),
+            h("dt", { text: "Crime types" }), h("dd", { text: s.families.map((f) => (sum.coverage.families.find((x) => x.id === f) || {}).label || f).join(", ") || "—" }),
+            tab ? [h("dt", { text: "Shown on" }), h("dd", {}, link("crime", tab[0], {}, tab[1]))] : null),
+          s.caveats.length ? h("div", {}, h("h4", { text: "What it is not" }), h("ul", { class: "plain" }, s.caveats.map((x) => h("li", { text: x })))) : null));
+      }
+    },
+  };
+})();

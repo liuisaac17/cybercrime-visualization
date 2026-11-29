@@ -30,7 +30,7 @@ light = tokens(root[:root.index("}")])
 
 TEXT = ["ink", "ink-2", "muted", "link", "up", "down", "select-ink"]
 UI = ["edge", "axis", "focus",
-      "k-actor", "k-victim", "k-indicator", "k-wallet", "k-cve", "k-tool", "k-report", "k-place",
+      "k-actor", "k-victim", "k-indicator", "k-wallet", "k-cve", "k-tool", "k-report", "k-place", "k-official",
       "seq-4", "seq-5", "seq-6",
       "s-news", "s-research", "s-social", "s-linkedin", "s-digest"]
 # seq-1..3 (the pale end of the ramp) and rule/grid (hairlines) are exempt by design; see docs/accessibility.md

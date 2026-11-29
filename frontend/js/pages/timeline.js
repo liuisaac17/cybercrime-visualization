@@ -40,6 +40,7 @@ App.pages.timeline = {
       { key: "ioc_reports", label: "IoC reports", kind: "indicator", note: "malware-analysis reports" },
       { key: "kev", label: "Exploited CVEs", kind: "cve", note: "added to CISA KEV" },
       { key: "payments", label: "Payments", kind: "wallet", note: "into attributed wallets" },
+      { key: "official", label: "Official records", kind: "official", note: actor ? "SEC 8-K filings naming it" : "SEC 8-K Item 1.05, largest HHS breaches" },
     ];
     const panel = h("section", { class: "panel" });
     main.appendChild(panel);
@@ -72,7 +73,7 @@ App.pages.timeline = {
     const hexagon = { draw(ctx, size) { const r = Math.sqrt(size / 2.6); for (let i = 0; i < 6; i++) {
       const a = Math.PI / 3 * i; i ? ctx.lineTo(r * Math.cos(a), r * Math.sin(a)) : ctx.moveTo(r, 0); } ctx.closePath(); } };
     const bar = { draw(ctx, size) { const w = Math.sqrt(size) * 0.7, hh = w * 1.45; ctx.rect(-w / 2, -hh / 2, w, hh); } };
-    const shapes = { report: bar, indicator: d3.symbolDiamond, cve: hexagon, wallet: d3.symbolTriangle };
+    const shapes = { report: bar, indicator: d3.symbolDiamond, cve: hexagon, wallet: d3.symbolTriangle, official: d3.symbolSquare };
     lanes.forEach((l, i) => {
       const y0 = top + claimH + i * laneH;
       svg.append("line").attr("x1", L).attr("x2", W - 8).attr("y1", y0 + laneH - 8).attr("y2", y0 + laneH - 8).attr("stroke", "var(--grid)");

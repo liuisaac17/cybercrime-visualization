@@ -36,3 +36,7 @@ dist/
 db/*.old
 db/*.download*
 db/*.lfs-pointer
+
+# DeFiLlama hacks: its terms allow personal, non-commercial use and forbid republishing the data, so it is never
+# committed or published; fetch it for yourself with: python -m app.crimedata fetch --only defillama-hacks
+data/raw/defillama-hacks/

@@ -1,0 +1,24 @@
+{
+  "id": "wa-ag-breaches",
+  "title": "Washington State Attorney General: data breach notifications affecting Washington residents",
+  "publisher": "Washington State Office of the Attorney General (via data.wa.gov)",
+  "homepage": "https://data.wa.gov/d/sb4j-ca4h",
+  "license": "Washington State open data (data.wa.gov terms of use)",
+  "license_url": "https://data.wa.gov/api/views/sb4j-ca4h.json",
+  "what_it_is": "Every data breach notice an organisation filed with the Washington Attorney General because it affected 500 or more Washington residents, with the attack type, dates, industry and residents affected.",
+  "caveats": [
+    "Only notices affecting 500 or more Washingtonians are filed; the residents counted are Washington residents only, not everyone affected.",
+    "The attack type is as reported by the organisation (Ransomware, Malware, Phishing, Skimmers, Other, Unclear/unknown, or blank when the cause was not a cyberattack).",
+    "The portal's own 'year' field is Washington's fiscal year (notices submitted from July 2026 say 2027): it is never used here, dates come from the submission date.",
+    "data.wa.gov's metadata names no licence; the data is Washington State open data published under the portal's terms of use."
+  ],
+  "files": [
+    {
+      "path": "breaches.json",
+      "bytes": 1138233,
+      "sha256": "fac2b0510bd768d5b357f770e55b25b9beed398a3ac01d05210fe3e7e033d1e6",
+      "upstream_url": "https://data.wa.gov/resource/sb4j-ca4h.json?$limit=50000"
+    }
+  ],
+  "retrieved_at": "2026-11-28T07:02:38+00:00"
+}

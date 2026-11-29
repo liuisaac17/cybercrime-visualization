@@ -9,7 +9,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261127h">
+  <link rel="stylesheet" href="app.css?v=20261128a">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -26,6 +26,7 @@
     <a href="#/timeline" data-page="timeline">Timeline</a>
     <a href="#/graph" data-page="graph">Graph</a>
     <a href="#/actors" data-page="actors">Actors</a>
+    <a href="#/crime" data-page="crime">Crime statistics</a>
     <a href="#/sources" data-page="sources">Sources &amp; pipeline</a>
   </nav>
   <p class="fresh" id="fresh"><span class="dot" aria-hidden="true"></span><span id="fresh-text">Connecting to the local server…</span></p>
@@ -69,7 +70,7 @@
     <p class="ft-h">About the data</p>
     <p>RansomWatch (public domain), ThreatCluster (CC BY 4.0), RansomLook and Ransomware.live (CC BY 4.0, when updated), MITRE ATT&amp;CK, MISP galaxy,
     the Ransomware Tool and Vulnerability Matrices (BushidoToken, CC BY 4.0), CISA KEV, Cisco Talos, Palo Alto Unit 42 and ESET IoCs,
-    Ransomwhere and the public Bitcoin ledger (when updated). News, research blogs, advisories, social and LinkedIn posts are read from
+    Ransomwhere and the public Bitcoin ledger (when updated). Crime statistics: HHS OCR, Washington AG, SEC EDGAR, FBI IC3, Canadian Anti-Fraud Centre, Have I Been Pwned, JPCERT/CC, VCDB, EuRepoC (non-commercial use only), DeFiLlama and US Treasury OFAC, each with its licence on the Crime statistics page. News, research blogs, advisories, social and LinkedIn posts are read from
     the publishers' public RSS feeds (when updated); headlines and short excerpts only, each linked to the original.</p>
     <p>Leak sites list organisations that did not pay; every count is a floor, and every listing is a claim by a criminal group, not a confirmed breach.</p>
   </div>
@@ -88,16 +89,17 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261127h"></script>
-<script src="js/charts.js?v=20261127h"></script>
-<script src="js/timebar.js?v=20261127h"></script>
-<script src="js/pages/overview.js?v=20261127h"></script>
-<script src="js/pages/news.js?v=20261127h"></script>
-<script src="js/pages/watchlist.js?v=20261127h"></script>
-<script src="js/pages/timeline.js?v=20261127h"></script>
-<script src="js/pages/graph.js?v=20261127h"></script>
-<script src="js/pages/actors.js?v=20261127h"></script>
-<script src="js/pages/sources.js?v=20261127h"></script>
-<script src="js/boot.js?v=20261127h"></script>
+<script src="js/core.js?v=20261128a"></script>
+<script src="js/charts.js?v=20261128a"></script>
+<script src="js/timebar.js?v=20261128a"></script>
+<script src="js/pages/overview.js?v=20261128a"></script>
+<script src="js/pages/news.js?v=20261128a"></script>
+<script src="js/pages/watchlist.js?v=20261128a"></script>
+<script src="js/pages/timeline.js?v=20261128a"></script>
+<script src="js/pages/graph.js?v=20261128a"></script>
+<script src="js/pages/actors.js?v=20261128a"></script>
+<script src="js/pages/crime.js?v=20261128a"></script>
+<script src="js/pages/sources.js?v=20261128a"></script>
+<script src="js/boot.js?v=20261128a"></script>
 </body>
 </html>

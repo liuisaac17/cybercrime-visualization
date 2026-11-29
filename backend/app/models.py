@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, Index,
+    JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, Index,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -389,3 +389,228 @@ class StoryMember(Base):
     document_id: Mapped[int] = mapped_column(Integer, primary_key=True)       # a document is in exactly one story
     story_id: Mapped[str] = mapped_column(String(40), index=True)
     similarity: Mapped[float] = mapped_column(default=1.0)                     # to the story when it joined (1 = founder)
+
+
+# ---------------------------------------------------------------- crime statistics (crimedata.py)
+# Official and community datasets beyond leak-site claims: breach reports, complaint statistics, phishing sightings and
+# coded incidents. Each table is reloaded whole from data/raw/<dataset>/ (SOURCE.json records where it came from).
+# `families` / `family` use crimedata.FAMILIES: ransomware, phishing, data-breach, identity-theft, harassment, dos,
+# extortion, malware, fraud, exploitation, insider.
+
+class HealthBreach(Base):
+    """A breach of unsecured protected health information affecting 500+ people, as reported to HHS OCR
+    (https://ocrportal.hhs.gov/ocr/breach). One row per report; the portal lists open cases and an archive."""
+    __tablename__ = "crime_health_breaches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity: Mapped[str] = mapped_column(String(300))                   # name of covered entity
+    state: Mapped[str | None] = mapped_column(String(2), index=True)
+    entity_type: Mapped[str | None] = mapped_column(String(60))        # Healthcare Provider | Health Plan | Business Associate | ...
+    individuals: Mapped[int | None] = mapped_column(BigInteger)
+    submitted: Mapped[str | None] = mapped_column(String(10), index=True)   # YYYY-MM-DD
+    breach_type: Mapped[str | None] = mapped_column(String(120))       # as published, e.g. "Hacking/IT Incident"
+    location: Mapped[str | None] = mapped_column(String(200))          # e.g. "Email, Network Server"
+    business_associate: Mapped[bool | None] = mapped_column(Boolean)   # "Business Associate Present"
+    description: Mapped[str | None] = mapped_column(Text)              # OCR's web description (archive only)
+    status: Mapped[str] = mapped_column(String(20))                    # under-investigation | archive
+    mentions: Mapped[list | None] = mapped_column(JSON)                # families named in the description (keyword match)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class CredentialBreach(Base):
+    """A breach loaded into Have I Been Pwned (https://haveibeenpwned.com/api/v3/breaches, CC BY 4.0)."""
+    __tablename__ = "crime_credential_breaches"
+    name: Mapped[str] = mapped_column(String(120), primary_key=True)   # HIBP's stable name
+    title: Mapped[str] = mapped_column(String(200))
+    domain: Mapped[str | None] = mapped_column(String(200))
+    breach_date: Mapped[str | None] = mapped_column(String(10), index=True)
+    added_date: Mapped[str | None] = mapped_column(String(10))
+    pwn_count: Mapped[int] = mapped_column(BigInteger, default=0)      # accounts
+    data_classes: Mapped[list | None] = mapped_column(JSON)
+    description: Mapped[str | None] = mapped_column(Text)              # plain text (HIBP's HTML stripped)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_fabricated: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_spam_list: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_malware: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_stealer_log: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_retired: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class ComplaintStat(Base):
+    """FBI IC3 annual report figures: complaints and reported losses per crime type and year, as printed in the
+    reports' three-year comparison tables. Crime types keep the report's own names (they changed over the years)."""
+    __tablename__ = "crime_complaint_stats"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, index=True)
+    crime_type: Mapped[str] = mapped_column(String(80))
+    family: Mapped[str | None] = mapped_column(String(24), index=True)
+    complaints: Mapped[int | None] = mapped_column(Integer)
+    losses_usd: Mapped[int | None] = mapped_column(BigInteger)
+    reports: Mapped[list | None] = mapped_column(JSON)                 # report years that print this figure (all agree)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    __table_args__ = (UniqueConstraint("year", "crime_type"),)
+
+
+class PhishingMonthly(Base):
+    """Phishing URLs confirmed by JPCERT/CC (https://github.com/JPCERTCC/phishurl-list), counted per month and
+    spoofed brand. Only counts are stored, not the URLs."""
+    __tablename__ = "crime_phishing_monthly"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(7), index=True)          # YYYY-MM
+    brand: Mapped[str] = mapped_column(String(120))                    # JPCERT's description ("Apple ID", ...)
+    urls: Mapped[int] = mapped_column(Integer, default=0)
+    hosts: Mapped[int] = mapped_column(Integer, default=0)             # distinct host names among those URLs
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    __table_args__ = (UniqueConstraint("month", "brand"),)
+
+
+class CodedIncident(Base):
+    """A publicly reported security incident coded in VERIS by the VERIS Community Database
+    (https://github.com/vz-risk/VCDB). Not a random sample: healthcare and 'priority' incidents were selected on
+    purpose (sub_source = phidbr | priority)."""
+    __tablename__ = "crime_incidents"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)      # VCDB incident_id
+    year: Mapped[int | None] = mapped_column(Integer, index=True)
+    month: Mapped[int | None] = mapped_column(Integer)
+    country: Mapped[str | None] = mapped_column(String(2), index=True) # victim country, ISO 3166-1 alpha-2
+    industry: Mapped[str | None] = mapped_column(String(80))           # NAICS sector label
+    actors: Mapped[list | None] = mapped_column(JSON)                  # External | Internal | Partner
+    actions: Mapped[list | None] = mapped_column(JSON)                 # Hacking | Malware | Social | Misuse | Physical | Error | Environmental
+    varieties: Mapped[list | None] = mapped_column(JSON)               # e.g. "DoS", "Phishing", "Ransomware", "Use of stolen creds"
+    families: Mapped[list | None] = mapped_column(JSON)
+    records: Mapped[int | None] = mapped_column(BigInteger)            # records exposed, when known
+    summary: Mapped[str | None] = mapped_column(Text)
+    reference: Mapped[str | None] = mapped_column(String(500))         # first public source URL
+    sub_source: Mapped[str | None] = mapped_column(String(30))
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class StateBreach(Base):
+    """A data breach notice filed with a US state attorney general. Washington State publishes its notices as open
+    data with the attack type (https://data.wa.gov/d/sb4j-ca4h). Only notices affecting 500+ residents are filed."""
+    __tablename__ = "crime_state_breaches"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)      # "<state>:<source id>"
+    state: Mapped[str] = mapped_column(String(2), index=True)
+    organization: Mapped[str] = mapped_column(String(300))
+    submitted: Mapped[str | None] = mapped_column(String(10), index=True)   # notice filed (YYYY-MM-DD)
+    aware: Mapped[str | None] = mapped_column(String(10))              # organisation became aware
+    started: Mapped[str | None] = mapped_column(String(10))            # breach began
+    ended: Mapped[str | None] = mapped_column(String(10))
+    cause: Mapped[str | None] = mapped_column(String(60))              # Cyberattack | Unauthorized Access | Theft or Mistake
+    attack_type: Mapped[str | None] = mapped_column(String(60))        # Ransomware | Malware | Phishing | Skimmers | Other | Unclear/unknown
+    residents: Mapped[int | None] = mapped_column(BigInteger)          # state residents affected
+    industry: Mapped[str | None] = mapped_column(String(80))
+    days_to_identify: Mapped[int | None] = mapped_column(Integer)
+    days_to_notify: Mapped[int | None] = mapped_column(Integer)
+    families: Mapped[list | None] = mapped_column(JSON)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class SecDisclosure(Base):
+    """A Form 8-K (or 8-K/A) filed under Item 1.05 'Material Cybersecurity Incidents' (required since 18 Dec 2023),
+    found with SEC EDGAR full-text search."""
+    __tablename__ = "crime_sec_disclosures"
+    accession: Mapped[str] = mapped_column(String(30), primary_key=True)   # EDGAR accession number (adsh)
+    company: Mapped[str] = mapped_column(String(300))
+    ticker: Mapped[str | None] = mapped_column(String(20))
+    cik: Mapped[str | None] = mapped_column(String(12), index=True)
+    form: Mapped[str] = mapped_column(String(12))                      # 8-K | 8-K/A
+    filed: Mapped[str] = mapped_column(String(10), index=True)
+    items: Mapped[list | None] = mapped_column(JSON)                   # all items in the filing, e.g. ["1.05", "9.01"]
+    url: Mapped[str] = mapped_column(String(400))                      # the filing document on sec.gov
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)   # leak-site actor naming the same company, if matched
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class Sanction(Base):
+    """A person or entity on the US Treasury OFAC SDN list under a cyber-related programme (CYBER2/CYBER3/CYBER4)."""
+    __tablename__ = "crime_sanctions"
+    uid: Mapped[int] = mapped_column(Integer, primary_key=True)        # OFAC entity number
+    name: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str | None] = mapped_column(String(20))               # individual | entity | vessel | aircraft
+    programs: Mapped[list | None] = mapped_column(JSON)                # every programme tag, e.g. ["CYBER2", "RUSSIA-EO14024"]
+    aliases: Mapped[list | None] = mapped_column(JSON)
+    linked_to: Mapped[list | None] = mapped_column(JSON)               # "Linked To:" names in OFAC's remarks
+    crypto_addresses: Mapped[list | None] = mapped_column(JSON)        # [{"currency": "XBT", "address": "..."}]
+    countries: Mapped[list | None] = mapped_column(JSON)               # nationality / citizenship / address countries
+    remarks: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)   # dashboard actor this designation names, if matched
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class CryptoHack(Base):
+    """A hack or exploit of a crypto protocol, bridge or exchange, from DeFiLlama's hacks dataset
+    (https://defillama.com/hacks, API https://api.llama.fi/hacks)."""
+    __tablename__ = "crime_crypto_hacks"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)      # "<date>:<slug of name>"
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    classification: Mapped[str | None] = mapped_column(String(80))     # e.g. Access Control, Key Compromise
+    technique: Mapped[str | None] = mapped_column(String(120))
+    amount_usd: Mapped[float | None] = mapped_column()
+    returned_usd: Mapped[float | None] = mapped_column()
+    chains: Mapped[list | None] = mapped_column(JSON)
+    bridge: Mapped[bool] = mapped_column(Boolean, default=False)
+    target_type: Mapped[str | None] = mapped_column(String(60))
+    reference: Mapped[str | None] = mapped_column(String(500))
+    description: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)   # e.g. Lazarus, when the description names a known actor
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class PoliticalIncident(Base):
+    """A politically relevant cyber incident coded by the European Repository of Cyber Incidents (EuRepoC, Global
+    Dataset 1.3, CC BY-NC 4.0): state-linked operations, hacktivism, DDoS and disruptive attacks."""
+    __tablename__ = "crime_political_incidents"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)      # EuRepoC incident id
+    name: Mapped[str] = mapped_column(String(400))
+    start_date: Mapped[str | None] = mapped_column(String(10), index=True)
+    end_date: Mapped[str | None] = mapped_column(String(10))
+    incident_types: Mapped[list | None] = mapped_column(JSON)          # e.g. ["DDoS", "Data theft", "Ransomware"]
+    receiver_countries: Mapped[list | None] = mapped_column(JSON)      # ISO2 where known
+    receiver_categories: Mapped[list | None] = mapped_column(JSON)     # e.g. ["Critical infrastructure", "State institutions"]
+    initiator_countries: Mapped[list | None] = mapped_column(JSON)     # attributed country (ISO2), as coded
+    initiator_categories: Mapped[list | None] = mapped_column(JSON)    # e.g. ["State", "Non-state-group"]
+    attributed: Mapped[bool | None] = mapped_column(Boolean)
+    families: Mapped[list | None] = mapped_column(JSON)
+    description: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class FraudReportStat(Base):
+    """Monthly counts of fraud and cybercrime reports to the Canadian Anti-Fraud Centre (open.canada.ca, Open
+    Government Licence - Canada), aggregated from the per-report open data. No report-level rows are stored."""
+    __tablename__ = "crime_fraud_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(7), index=True)          # YYYY-MM
+    category: Mapped[str] = mapped_column(String(80))                  # e.g. Identity Fraud, Phishing, Extortion
+    family: Mapped[str | None] = mapped_column(String(24), index=True)
+    method: Mapped[str] = mapped_column(String(60))                    # solicitation method, e.g. Email, Text message
+    region: Mapped[str] = mapped_column(String(60))                    # Canadian province/territory, or "Outside Canada"
+    complaint_type: Mapped[str] = mapped_column(String(20))            # Victim | Attempt | Other
+    reports: Mapped[int] = mapped_column(Integer, default=0)
+    victims: Mapped[int] = mapped_column(Integer, default=0)
+    loss_cad: Mapped[float] = mapped_column(default=0.0)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    __table_args__ = (UniqueConstraint("month", "category", "method", "region", "complaint_type"),)
+
+
+class OrgMatch(Base):
+    """A POSSIBLE match between an official breach record (HHS OCR, a state AG notice, an SEC 8-K Item 1.05 filing)
+    and a leak-site claim naming the same organisation: same resolver org_key (resolve.org_compact) and dates close
+    together. A lead to check, not a confirmation: names collide, and leak sites post claims."""
+    __tablename__ = "crime_org_matches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(40), index=True)       # hhs-ocr-breaches | wa-ag-breaches | sec-8k-105
+    record_ref: Mapped[str] = mapped_column(String(80))                # HealthBreach.id / StateBreach.id / SecDisclosure.accession
+    record_name: Mapped[str] = mapped_column(String(300))
+    record_date: Mapped[str | None] = mapped_column(String(10))
+    victim_id: Mapped[int] = mapped_column(ForeignKey("victims.id"), index=True)
+    victim_title: Mapped[str] = mapped_column(String(512))
+    claim_date: Mapped[str | None] = mapped_column(String(10))
+    actor_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    org_key: Mapped[str] = mapped_column(String(200), index=True)
+    days_apart: Mapped[int | None] = mapped_column(Integer)            # claim date minus record date
+

@@ -20,7 +20,8 @@ App.pages.sources = {
         `Text: ${fmt.int(sum(by("text"), "documents"))} documents (${App.textSources()}; ${fmt.int(feeds.feeds.filter((f) => f.enabled).length)} web feeds enabled)`,
         `Malware analysis: ${fmt.int(sum(by("ioc"), "reports"))} reports, ${fmt.int(sum(by("ioc"), "indicators"))} IoCs`,
         `Blockchain: ${fmt.int(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${fmt.int(sum(by("ledger"), "payments"))} payments`,
-        `Actor knowledge: ${fmt.int(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV)`]],
+        `Actor knowledge: ${fmt.int(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV)`,
+        `Crime statistics: ${by("statistics").length} official and community datasets, ${fmt.int(by("statistics").reduce((a, s) => a + Object.values(s.records).reduce((x, y) => x + y, 0), 0))} records`]],
       ["2", "STIX 2.1 standardizer", [`${fmt.int(stix.objects)} STIX objects in ${Object.keys(stix.by_collection || {}).length} TAXII collections`,
         "Text: actors, CVEs, wallets (checksummed), IoCs, money, data volume and countries extracted from prose",
         "Talos and Unit 42 STIX 2.0 upgraded to 2.1", "Wallets and payments as new STIX SCO types (extension definitions)"]],
@@ -167,7 +168,7 @@ App.pages.sources = {
     const ps = Charts.panel(grid, { title: "Sources", note: "Each source's license, when it was last retrieved, what was loaded, and the TAXII collection that serves it as STIX 2.1." });
     Charts.renderTable(ps.body, { sortable: false, rows: src.sources, columns: [
       { key: "title", label: "Source", render: (s) => s.homepage ? App.extLink(s.homepage, s.title || s.name) : (s.title || s.name) },
-      { key: "layer", label: "Kind" }, { key: "license", label: "License" },
+      { key: "layer", label: "Kind", render: (s) => ({ statistics: "Crime statistics", "leak-site": "Leak-site feed", text: "News and text", ioc: "Malware IoCs", ledger: "Payments ledger", knowledge: "Knowledge base" })[s.layer] || s.layer }, { key: "license", label: "License" },
       { key: "retrieved", label: "Retrieved", render: (s) => s.retrieved ? fmt.date(s.retrieved) : (s.kind === "api" ? "live" : "—") },
       { key: "records", label: "Loaded", render: (s) => Object.entries(s.records).map(([k, v]) => `${fmt.int(v)} ${k.replace("_", " ")}`).join(", ") || "—" },
       { key: "collections", label: "TAXII collection", render: (s) => h("span", {}, ...s.collections.map((c) =>

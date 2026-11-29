@@ -27,6 +27,9 @@ DB = ROOT / "db" / "cti.sqlite"
 MANIFEST = ROOT / "db" / "DATABASE.json"
 DIST = ROOT / "dist"
 ASSET = "cti.sqlite.gz"
+# Datasets that are never redistributed (backend/app/crimedata.py OPT_IN) and the table each one fills: a published
+# database ships them empty. DeFiLlama's terms allow personal, non-commercial use and forbid republishing.
+OPT_IN_TABLES = {"defillama-hacks": "crime_crypto_hacks"}
 
 
 def sha256(path: Path) -> str:
@@ -52,26 +55,41 @@ def main() -> int:
     ap.add_argument("--upload", action="store_true", help="create the GitHub release with gh and upload the file")
     a = ap.parse_args()
 
-    # one self-contained file: fold the write-ahead log in, and check it before shipping it
-    c = sqlite3.connect(DB)
+    # A self-contained snapshot (SQLite's backup API folds the write-ahead log in) without the datasets whose terms
+    # forbid redistribution, checked before shipping. db/cti.sqlite itself is left as it is.
+    DIST.mkdir(exist_ok=True)
+    pub = DIST / "cti.sqlite"
+    pub.unlink(missing_ok=True)
+    src_db = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
+    c = sqlite3.connect(pub)
     try:
-        c.execute("pragma wal_checkpoint(TRUNCATE)")
+        src_db.backup(c)
+        src_db.close()
+        tables = {r[0] for r in c.execute("select name from sqlite_master where type = 'table'")}
+        for ds, table in OPT_IN_TABLES.items():
+            if table in tables:
+                n = c.execute(f"select count(*) from {table}").fetchone()[0]
+                c.execute(f"delete from {table}")
+                c.execute("delete from sources where name = ?", (ds,))
+                print(f"left out {ds}: {n} rows (its terms forbid redistribution)")
+        c.commit()
+        c.execute("vacuum")
+        c.execute("pragma journal_mode=delete")
         if c.execute("pragma quick_check").fetchone()[0] != "ok":
-            sys.exit("db/cti.sqlite fails SQLite's integrity check; not publishing it")
+            sys.exit("the database snapshot fails SQLite's integrity check; not publishing it")
         claims = c.execute("select count(distinct coalesce(claim_id, -id)) from victims").fetchone()[0]
         last = c.execute("select max(discovered) from victims").fetchone()[0]
     finally:
         c.close()
-    DIST.mkdir(exist_ok=True)
     gz = DIST / ASSET
-    print(f"packing {DB} ({DB.stat().st_size / 1e6:.0f} MB) ...")
+    print(f"packing {pub} ({pub.stat().st_size / 1e6:.0f} MB) ...")
     # mtime=0 and no file name in the header: the same database always packs to the same bytes (and hash)
-    with open(DB, "rb") as src, open(gz, "wb") as raw, gzip.GzipFile(filename="", mode="wb", compresslevel=6,
-                                                                       fileobj=raw, mtime=0) as dst:
+    with open(pub, "rb") as src, open(gz, "wb") as raw, gzip.GzipFile(filename="", mode="wb", compresslevel=6,
+                                                                        fileobj=raw, mtime=0) as dst:
         shutil.copyfileobj(src, dst, 1 << 20)
     slug = repo_slug()
     m = {"tag": a.tag, "url": f"https://github.com/{slug}/releases/download/{a.tag}/{ASSET}",
-         "sha256": sha256(DB), "size": DB.stat().st_size, "gz_sha256": sha256(gz), "gz_size": gz.stat().st_size,
+         "sha256": sha256(pub), "size": pub.stat().st_size, "gz_sha256": sha256(gz), "gz_size": gz.stat().st_size,
          "built": datetime.now(timezone.utc).date().isoformat(), "claims": claims, "data_to": str(last)[:10]}
     MANIFEST.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {MANIFEST}: {m['gz_size'] / 1e6:.0f} MB packed, sha256 {m['sha256'][:16]}...")

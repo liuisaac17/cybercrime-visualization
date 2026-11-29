@@ -4,7 +4,7 @@
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
-  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", sources: "Sources & pipeline" };
+  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", crime: "Crime statistics", sources: "Sources & pipeline" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
@@ -131,6 +131,17 @@ const App = (() => {
     return h("a", { href, target: "_blank", rel: "noopener noreferrer", text, "aria-label": `${label || text} (opens in a new tab)` });
   }
 
+  // ---------- crime statistics: a claim that an official record (HHS, a state attorney general, an SEC 8-K) possibly matches.
+  // `official` is [{dataset, record_name, record_date}] from /api/claims. A lead to check, never a confirmation.
+  const OFFICIAL_LABEL = { "hhs-ocr-breaches": "HHS health-breach portal", "wa-ag-breaches": "Washington attorney general notice",
+    "sec-8k-105": "SEC 8-K Item 1.05 filing" };
+  function officialBadge(list) {
+    if (!list || !list.length) return null;
+    const text = list.map((o) => `${OFFICIAL_LABEL[o.dataset] || o.dataset}: ${o.record_name}${o.record_date ? ", " + fmt.date(o.record_date) : ""}`).join("; ");
+    return h("span", { class: "tag official", title: `Possible match: ${text}. Check before relying on it.` },
+      h("span", { text: "possible official record" }), h("span", { class: "sr-only", text: `: ${text}. A possible match, check before relying on it.` }));
+  }
+
   // ---------- a scrolling box must be reachable by keyboard (WCAG 2.1.1): focusable, named, a region
   function scrollable(el, label) {
     if (!el || el.hasAttribute("tabindex")) return;
@@ -234,7 +245,7 @@ const App = (() => {
     const sec = $("section.window");
     let pref = null;
     try { pref = localStorage.getItem(`cdash.timebar.${state.page}`); } catch (e) { /* private mode */ }
-    const folded = pref ? pref === "hide" : ["graph", "sources"].includes(state.page);
+    const folded = pref ? pref === "hide" : ["graph", "sources", "crime"].includes(state.page);
     sec.classList.toggle("folded", folded);
     let tg = $("#timebar-toggle");
     if (!tg) {
@@ -585,7 +596,7 @@ const App = (() => {
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources,
+  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
     bulkExcluded, setBulkExcluded, markWatchSeen,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

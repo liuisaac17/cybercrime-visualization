@@ -1,0 +1,73 @@
+{
+  "id": "fbi-ic3",
+  "title": "FBI IC3 annual reports: complaints and reported losses by crime type",
+  "publisher": "Federal Bureau of Investigation, Internet Crime Complaint Center (IC3)",
+  "homepage": "https://www.ic3.gov/AnnualReport/Reports",
+  "license": "Public domain (US federal government work)",
+  "license_url": "https://www.fbi.gov/policies/privacy-policy",
+  "what_it_is": "The three-year comparison tables of complaints and reported losses per crime type from the IC3 annual reports 2020-2025, covering 2018-2025.",
+  "caveats": [
+    "Complaints are what victims chose to report to IC3; under-reporting is large, so these are not crime counts.",
+    "Crime-type names and definitions changed between reports (phishing and spoofing were merged; harassment and threats of violence were split in 2021), so series breaks are shown, not merged.",
+    "Where two reports print the same year the figures agree (the extraction refuses to write otherwise); the reports column lists which reports print each figure.",
+    "The PDFs are not stored here; ic3_crime_types.csv is the artefact, rebuilt by scripts/extract_ic3.py."
+  ],
+  "files": [
+    {
+      "path": "ic3_crime_types.csv",
+      "bytes": 12890,
+      "sha256": "7f7ef59c135b37a054acbce6c4d2d4a1237e289f00779ed0c9fbde7d7cc1fbac",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports",
+      "filter": "crime-type tables extracted from the PDFs below by scripts/extract_ic3.py"
+    },
+    {
+      "path": "2020_IC3Report.pdf",
+      "bytes": 2716421,
+      "sha256": "cad0b75505847a4792a67bb33ece21ec9c7bd21395ca6b158095d92772e01637",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2020_IC3Report.pdf",
+      "upstream_sha256": "cad0b75505847a4792a67bb33ece21ec9c7bd21395ca6b158095d92772e01637",
+      "stored": false
+    },
+    {
+      "path": "2021_IC3Report.pdf",
+      "bytes": 1341148,
+      "sha256": "4f88a1777463b20a299c4383cae71982a88f75719bb999b5b0ca0d1ff966c8f7",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2021_IC3Report.pdf",
+      "upstream_sha256": "4f88a1777463b20a299c4383cae71982a88f75719bb999b5b0ca0d1ff966c8f7",
+      "stored": false
+    },
+    {
+      "path": "2022_IC3Report.pdf",
+      "bytes": 1836221,
+      "sha256": "15e3f13fe1419e94f60a44ba018f6f02f96219a0583c724554c9e79cacef96a4",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2022_IC3Report.pdf",
+      "upstream_sha256": "15e3f13fe1419e94f60a44ba018f6f02f96219a0583c724554c9e79cacef96a4",
+      "stored": false
+    },
+    {
+      "path": "2023_IC3Report.pdf",
+      "bytes": 2015578,
+      "sha256": "59ecd914a72db57e57838ac67224dfe43e73b24765910339d75d010b63972301",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2023_IC3Report.pdf",
+      "upstream_sha256": "59ecd914a72db57e57838ac67224dfe43e73b24765910339d75d010b63972301",
+      "stored": false
+    },
+    {
+      "path": "2024_IC3Report.pdf",
+      "bytes": 3049659,
+      "sha256": "ba494b0a1bd991c722cf65619eb518329175b898fb508e8c84fc7dd12e07cac0",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2024_IC3Report.pdf",
+      "upstream_sha256": "ba494b0a1bd991c722cf65619eb518329175b898fb508e8c84fc7dd12e07cac0",
+      "stored": false
+    },
+    {
+      "path": "2025_IC3Report.pdf",
+      "bytes": 3362954,
+      "sha256": "7d1fe453237654d2edcf89b0dd6b8b4b2e633fc1d5d5cfbd7dad5f7c1604a0a2",
+      "upstream_url": "https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf",
+      "upstream_sha256": "7d1fe453237654d2edcf89b0dd6b8b4b2e633fc1d5d5cfbd7dad5f7c1604a0a2",
+      "stored": false
+    }
+  ],
+  "retrieved_at": "2026-11-28T06:47:59+00:00"
+}

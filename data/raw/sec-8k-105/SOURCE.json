@@ -1,0 +1,25 @@
+{
+  "id": "sec-8k-105",
+  "title": "SEC Form 8-K Item 1.05 (Material Cybersecurity Incidents) filings",
+  "publisher": "U.S. Securities and Exchange Commission (EDGAR full-text search)",
+  "homepage": "https://www.sec.gov/search-filings",
+  "license": "Public domain (US federal government work)",
+  "license_url": "https://www.sec.gov/privacy.htm#copyright",
+  "what_it_is": "Form 8-K and 8-K/A filings that declare Item 1.05, the disclosure a listed US company must file within four business days of deciding a cybersecurity incident is material (required since 18 December 2023).",
+  "caveats": [
+    "Only incidents the company judged material, or filed under Item 1.05 voluntarily, appear: most incidents are never disclosed this way.",
+    "An 8-K/A amends or updates an earlier filing about the same incident, so filings are not incidents.",
+    "Found with EDGAR full-text search (queries: the phrase \"Item 1.05\" and the phrase \"material cybersecurity incident\", forms 8-K and 8-K/A, since 2023-12-18), keeping hits whose Items list contains 1.05; the search index may miss a filing.",
+    "The filing text is not stored: only the company, dates, items and the link to the filing on sec.gov."
+  ],
+  "files": [
+    {
+      "path": "filings.json",
+      "bytes": 28607,
+      "sha256": "d5a3a12d031fb2b26d75f728b4c75b5fdcdfb1f3d1316008a2ab8ffa05d778ed",
+      "upstream_url": "https://efts.sec.gov/LATEST/search-index",
+      "filter": "EDGAR full-text hits whose items list contains 1.05, de-duplicated by accession number; only the fields used are kept"
+    }
+  ],
+  "retrieved_at": "2026-11-28T07:02:41+00:00"
+}

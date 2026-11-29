@@ -1,0 +1,33 @@
+{
+  "id": "cafc-fraud",
+  "title": "Canadian Anti-Fraud Centre: fraud and cybercrime reports, monthly counts and losses",
+  "publisher": "Canadian Anti-Fraud Centre (Royal Canadian Mounted Police, Competition Bureau, Ontario Provincial Police) via open.canada.ca",
+  "homepage": "https://open.canada.ca/data/en/dataset/6a09c998-cddb-4a22-beff-4dca67ab892f",
+  "license": "Open Government Licence - Canada",
+  "license_url": "https://open.canada.ca/en/open-government-licence-canada",
+  "what_it_is": "Reports of fraud and cybercrime made to the Canadian Anti-Fraud Centre since 2021, counted per month, thematic category, solicitation method, Canadian province (or outside Canada) and whether the person was a victim, with victims and dollar losses.",
+  "caveats": [
+    "Only reported fraud is counted: CAFC estimates that 5 to 10 percent of fraud is reported, so these are reports, not crimes.",
+    "The latest months are incomplete: reports arrive late, so the last months look lower than they are.",
+    "Categories are assigned by CAFC (and can be reassigned); a person can report an attempt without a loss (complaint type Attempt).",
+    "Losses are in Canadian dollars as reported by the victim.",
+    "The per-report file (75 MB) is not stored: cafc_monthly.csv holds counts aggregated by month, category, method, province and complaint type, with no report-level rows."
+  ],
+  "coverage": {
+    "first_month": "2021-01",
+    "last_month": "2025-09",
+    "source_file": "cafc-open-gouv-database-2021-01-01-to-2025-09-30-extracted-2025-10-01.csv",
+    "reports": 350361
+  },
+  "files": [
+    {
+      "path": "cafc_monthly.csv",
+      "bytes": 3628699,
+      "sha256": "d26c628e9a37d9293c4f71a4f63082c128560139718895f57d6c73f0c9c53a82",
+      "upstream_url": "https://open.canada.ca/data/dataset/6a09c998-cddb-4a22-beff-4dca67ab892f/resource/43c67af5-e598-4a9b-a484-fe1cb5d775b5/download/cafc-open-gouv-database-2021-01-01-to-2025-09-30-extracted-2025-10-01.csv",
+      "upstream_sha256": "c46f61591da71eadd91c3e47ed3e3cb8102880a8861c027ab7a35182c8bd719c",
+      "filter": "aggregated from cafc-open-gouv-database-2021-01-01-to-2025-09-30-extracted-2025-10-01.csv (350,361 reports) by month, category, method, region and complaint type"
+    }
+  ],
+  "retrieved_at": "2026-11-28T07:04:00+00:00"
+}

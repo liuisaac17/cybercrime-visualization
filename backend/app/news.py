@@ -743,9 +743,37 @@ def check(feeds: list[Feed] | None = None, http: Http | None = None, only: set[s
     return rows
 
 
+def reclassify(s: Session, rebuild_stories: bool = True) -> dict:
+    """Recompute the categories of every stored text document with the current taxonomy.py, the way ingest does: news,
+    blog, social and LinkedIn items count the known actors the gazetteer finds in title + body; ThreatCluster digests
+    count the ransomware groups it tagged (loaders.load_incidents). Documents are never deleted; then the stories are
+    rebuilt, because they carry their members' categories."""
+    from . import extract, stories
+    gaz = extract.Gazetteer.from_db(s)
+    kinds = (*DOC_KINDS, "incident-report")
+    changed = total = 0
+    for d in s.scalars(select(Document).where(Document.kind.in_(kinds))).all():
+        meta = dict(d.meta or {})
+        if d.kind == "incident-report":
+            actors = len((meta.get("entities") or {}).get("ransomware_group") or [])
+        else:
+            actors = len({h.norm for h in gaz.find(f"{d.title}\n{d.body or ''}")})
+        cl = classify(d.title or "", d.body or "", actors)
+        total += 1
+        if meta.get("categories") != cl.as_list() or meta.get("primary") != cl.primary:
+            meta["categories"], meta["primary"] = cl.as_list(), cl.primary
+            d.meta = meta
+            changed += 1
+    s.commit()
+    out = {"documents": total, "changed": changed}
+    if rebuild_stories:
+        out["stories"] = stories.rebuild(s)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Cybercrime news, blogs, social and LinkedIn posts from public feeds.")
-    ap.add_argument("cmd", choices=["refresh", "feeds", "check", "cluster", "bootstrap"])
+    ap.add_argument("cmd", choices=["refresh", "feeds", "check", "cluster", "bootstrap", "reclassify"])
     ap.add_argument("--all", action="store_true", help="check: also check disabled feeds")
     ap.add_argument("--json", action="store_true", help="check: print JSON instead of a table")
     ap.add_argument("--only", action="append", help="feed id (repeatable)")
@@ -780,6 +808,8 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "cluster":
             from . import stories
             print(json.dumps(stories.rebuild(s), indent=1))
+        elif a.cmd == "reclassify":
+            print(json.dumps(reclassify(s), indent=1))
         elif a.cmd == "bootstrap":
             print(json.dumps(bootstrap(s), indent=1, default=str))
     return 0

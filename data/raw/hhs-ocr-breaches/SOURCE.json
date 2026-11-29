@@ -1,0 +1,30 @@
+{
+  "id": "hhs-ocr-breaches",
+  "title": "HHS OCR breach portal: breaches of unsecured protected health information (500+ individuals)",
+  "publisher": "U.S. Department of Health and Human Services, Office for Civil Rights",
+  "homepage": "https://ocrportal.hhs.gov/ocr/breach/breach_report_hip.jsf",
+  "license": "Public domain (US federal government work)",
+  "license_url": "https://www.hhs.gov/about/website-policies/index.html",
+  "what_it_is": "Every breach of health information that HIPAA-covered entities and their business associates reported to OCR as affecting 500 or more people.",
+  "caveats": [
+    "Only breaches affecting 500 or more people are listed; smaller breaches are reported to OCR but not published here.",
+    "The 'under investigation' list covers roughly the last 24 months; closed cases move to the archive.",
+    "Descriptions are written by OCR when a case closes, so only archive rows have one.",
+    "Individuals affected is the covered entity's own estimate and is often revised."
+  ],
+  "files": [
+    {
+      "path": "under_investigation.csv",
+      "bytes": 86283,
+      "sha256": "d61d34170f0ee02a635e8ec89c97288816cf2948393fd7d15d6bac85fa987579",
+      "upstream_url": "https://ocrportal.hhs.gov/ocr/breach/breach_report_hip.jsf"
+    },
+    {
+      "path": "archive.csv",
+      "bytes": 5588779,
+      "sha256": "762df6e5479361966bc6c1eb1c42034645cd7a56672078d577253720a2d43211",
+      "upstream_url": "https://ocrportal.hhs.gov/ocr/breach/breach_report_hip.jsf"
+    }
+  ],
+  "retrieved_at": "2026-11-28T06:41:01+00:00"
+}

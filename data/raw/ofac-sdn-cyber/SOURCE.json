@@ -1,0 +1,43 @@
+{
+  "id": "ofac-sdn-cyber",
+  "title": "US Treasury OFAC Specially Designated Nationals list: cyber-related sanctions (CYBER2, CYBER3, CYBER4)",
+  "publisher": "U.S. Department of the Treasury, Office of Foreign Assets Control (OFAC)",
+  "homepage": "https://ofac.treasury.gov/specially-designated-nationals-and-blocked-persons-list-sdn-human-readable-lists",
+  "license": "Public domain (US federal government work)",
+  "license_url": "https://ofac.treasury.gov/faqs/topic/1646",
+  "what_it_is": "People and organisations the US Treasury designated under its cyber-related sanctions programmes (malicious cyber-enabled activity, election interference), with aliases, nationality, linked entities and the digital-currency addresses OFAC listed.",
+  "caveats": [
+    "A designation is a legal and policy action by the US government, not a conviction or a court finding.",
+    "Only current designations are in the list: someone removed from it is not shown.",
+    "Only entries carrying a CYBER2, CYBER3 or CYBER4 programme tag are kept (about 370 of some 18,000); an entry designated mainly under another programme is kept only if it also has one of these tags.",
+    "The three source files (SDN.CSV, ALT.CSV, ADD.CSV) are not stored whole: sdn_cyber.csv, alt_cyber.csv and add_cyber.csv hold only the rows of the kept entries.",
+    "Digital-currency addresses are as OFAC lists them in the remarks; they are not checked against any blockchain."
+  ],
+  "files": [
+    {
+      "path": "sdn_cyber.csv",
+      "bytes": 128356,
+      "sha256": "ed8061056c01cf7f5bf0de24b2ea31ba5825b3ab4879ff732bd33e2a17067b29",
+      "upstream_url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV",
+      "upstream_sha256": "89b2a6d6d825d3a0a5033c9d523ef8a5e05a0b766ccff1ad934aea7436da49b9",
+      "filter": "rows of the entries whose program field has a CYBER2, CYBER3 or CYBER4 tag"
+    },
+    {
+      "path": "alt_cyber.csv",
+      "bytes": 12170,
+      "sha256": "8044dc2f0f7a083a4189ec12ec1d1600c39c8dbc1686dc05a7ea923d0006f984",
+      "upstream_url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ALT.CSV",
+      "upstream_sha256": "2e342dc26cd1df3e11efba14d54d61d9290e255b502667b5eb2244e203b3ff5a",
+      "filter": "rows of the entries kept in sdn_cyber.csv"
+    },
+    {
+      "path": "add_cyber.csv",
+      "bytes": 26300,
+      "sha256": "6c547b983c621178dd9d5af801373562d56aeddc7995f76b763c0e603e95e7e6",
+      "upstream_url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ADD.CSV",
+      "upstream_sha256": "58f0cf56d797937de3f1bc7365646e38a440636bbaaed3a3d9cfe8db7e5c2579",
+      "filter": "rows of the entries kept in sdn_cyber.csv"
+    }
+  ],
+  "retrieved_at": "2026-11-28T07:02:52+00:00"
+}

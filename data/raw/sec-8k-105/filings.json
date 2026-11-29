@@ -1,0 +1,1511 @@
+{
+ "queries": [
+  "\"Item 1.05\"",
+  "\"material cybersecurity incident\""
+ ],
+ "forms": [
+  "8-K",
+  "8-K/A"
+ ],
+ "since": "2023-12-18",
+ "hits": [
+  {
+   "_id": "0000950123-23-011228:d659095d8k.htm",
+   "_source": {
+    "adsh": "0000950123-23-011228",
+    "display_names": [
+     "V F CORP  (VFC)  (CIK 0000103379)"
+    ],
+    "ciks": [
+     "0000103379"
+    ],
+    "file_date": "2023-12-18",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-23-072513:faf-20231220.htm",
+   "_source": {
+    "adsh": "0000950170-23-072513",
+    "display_names": [
+     "First American Financial Corp  (FAF)  (CIK 0001472787)"
+    ],
+    "ciks": [
+     "0001472787"
+    ],
+    "file_date": "2023-12-22",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-23-073848:faf-20231220.htm",
+   "_source": {
+    "adsh": "0000950170-23-073848",
+    "display_names": [
+     "First American Financial Corp  (FAF)  (CIK 0001472787)"
+    ],
+    "ciks": [
+     "0001472787"
+    ],
+    "file_date": "2023-12-29",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-24-004247:faf-20231220.htm",
+   "_source": {
+    "adsh": "0000950170-24-004247",
+    "display_names": [
+     "First American Financial Corp  (FAF)  (CIK 0001472787)"
+    ],
+    "ciks": [
+     "0001472787"
+    ],
+    "file_date": "2024-01-12",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-010243:d641969d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-24-010243",
+    "display_names": [
+     "V F CORP  (VFC)  (CIK 0000103379)"
+    ],
+    "ciks": [
+     "0000103379"
+    ],
+    "file_date": "2024-01-18",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-011295:d708866d8k.htm",
+   "_source": {
+    "adsh": "0001193125-24-011295",
+    "display_names": [
+     "MICROSOFT CORP  (MSFT)  (CIK 0000789019)"
+    ],
+    "ciks": [
+     "0000789019"
+    ],
+    "file_date": "2024-01-19",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001645590-24-000009:hpe-20240119.htm",
+   "_source": {
+    "adsh": "0001645590-24-000009",
+    "display_names": [
+     "Hewlett Packard Enterprise Co  (HPE)  (CIK 0001645590)"
+    ],
+    "ciks": [
+     "0001645590"
+    ],
+    "file_date": "2024-01-24",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000950103-24-002017:dp206600_8k.htm",
+   "_source": {
+    "adsh": "0000950103-24-002017",
+    "display_names": [
+     "SouthState Corp  (SSB)  (CIK 0000764038)"
+    ],
+    "ciks": [
+     "0000764038"
+    ],
+    "file_date": "2024-02-09",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-033753:d770643d8k.htm",
+   "_source": {
+    "adsh": "0001193125-24-033753",
+    "display_names": [
+     "PRUDENTIAL FINANCIAL INC  (PFH, PRH, PRS, PRU)  (CIK 0001137774)"
+    ],
+    "ciks": [
+     "0001137774"
+    ],
+    "file_date": "2024-02-13",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-040749:d766318d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-24-040749",
+    "display_names": [
+     "PRUDENTIAL FINANCIAL INC  (PFH, PRH, PRS, PRU)  (CIK 0001137774)"
+    ],
+    "ciks": [
+     "0001137774"
+    ],
+    "file_date": "2024-02-21",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000731766-24-000045:unh-20240221.htm",
+   "_source": {
+    "adsh": "0000731766-24-000045",
+    "display_names": [
+     "UNITEDHEALTH GROUP INC  (UNH)  (CIK 0000731766)"
+    ],
+    "ciks": [
+     "0000731766"
+    ],
+    "file_date": "2024-02-22",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-24-028288:tm247267d1_8k.htm",
+   "_source": {
+    "adsh": "0001104659-24-028288",
+    "display_names": [
+     "Cencora, Inc.  (COR)  (CIK 0001140859)"
+    ],
+    "ciks": [
+     "0001140859"
+    ],
+    "file_date": "2024-02-27",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001654954-24-002505:fhlbny_8k.htm",
+   "_source": {
+    "adsh": "0001654954-24-002505",
+    "display_names": [
+     "Federal Home Loan Bank of New York  (CIK 0001329842)"
+    ],
+    "ciks": [
+     "0001329842"
+    ],
+    "file_date": "2024-03-01",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000731766-24-000085:unh-20240221.htm",
+   "_source": {
+    "adsh": "0000731766-24-000085",
+    "display_names": [
+     "UNITEDHEALTH GROUP INC  (UNH)  (CIK 0000731766)"
+    ],
+    "ciks": [
+     "0000731766"
+    ],
+    "file_date": "2024-03-08",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-062997:d808756d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-24-062997",
+    "display_names": [
+     "MICROSOFT CORP  (MSFT)  (CIK 0000789019)"
+    ],
+    "ciks": [
+     "0000789019"
+    ],
+    "file_date": "2024-03-08",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-24-030041:hzo-20240310.htm",
+   "_source": {
+    "adsh": "0000950170-24-030041",
+    "display_names": [
+     "MARINEMAX INC  (HZO)  (CIK 0001057060)"
+    ],
+    "ciks": [
+     "0001057060"
+    ],
+    "file_date": "2024-03-12",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-24-033954:rlgt-20240319.htm",
+   "_source": {
+    "adsh": "0000950170-24-033954",
+    "display_names": [
+     "RADIANT LOGISTICS, INC  (RLGT)  (CIK 0001171155)"
+    ],
+    "ciks": [
+     "0001171155"
+    ],
+    "file_date": "2024-03-20",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001558370-24-004390:ssb-20240206x8ka.htm",
+   "_source": {
+    "adsh": "0001558370-24-004390",
+    "display_names": [
+     "SouthState Corp  (SSB)  (CIK 0000764038)"
+    ],
+    "ciks": [
+     "0000764038"
+    ],
+    "file_date": "2024-03-29",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-24-038881:hzo-20240310.htm",
+   "_source": {
+    "adsh": "0000950170-24-038881",
+    "display_names": [
+     "MARINEMAX INC  (HZO)  (CIK 0001057060)"
+    ],
+    "ciks": [
+     "0001057060"
+    ],
+    "file_date": "2024-04-01",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001213900-24-031252:ea0203500-8k_briley.htm",
+   "_source": {
+    "adsh": "0001213900-24-031252",
+    "display_names": [
+     "B. Riley Financial, Inc.  (RILY, RILYG, RILYK, RILYL, RILYM, RILYN, RILYP, RILYT, RILYZ)  (CIK 0001464790)"
+    ],
+    "ciks": [
+     "0001464790"
+    ],
+    "file_date": "2024-04-08",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-094797:d825009d8k.htm",
+   "_source": {
+    "adsh": "0001193125-24-094797",
+    "display_names": [
+     "ORASURE TECHNOLOGIES INC  (OSUR)  (CIK 0001116463)"
+    ],
+    "ciks": [
+     "0001116463"
+    ],
+    "file_date": "2024-04-12",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-100764:d784189d8k.htm",
+   "_source": {
+    "adsh": "0001193125-24-100764",
+    "display_names": [
+     "Frontier Communications Parent, Inc.  (FYBR)  (CIK 0000020520)"
+    ],
+    "ciks": [
+     "0000020520"
+    ],
+    "file_date": "2024-04-18",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000731766-24-000150:unh-20240221.htm",
+   "_source": {
+    "adsh": "0000731766-24-000150",
+    "display_names": [
+     "UNITEDHEALTH GROUP INC  (UNH)  (CIK 0000731766)"
+    ],
+    "ciks": [
+     "0000731766"
+    ],
+    "file_date": "2024-04-24",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001467623-24-000024:dbx-20240429.htm",
+   "_source": {
+    "adsh": "0001467623-24-000024",
+    "display_names": [
+     "DROPBOX, INC.  (DBX)  (CIK 0001467623)"
+    ],
+    "ciks": [
+     "0001467623"
+    ],
+    "file_date": "2024-05-01",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-133132:d824906d8k.htm",
+   "_source": {
+    "adsh": "0001193125-24-133132",
+    "display_names": [
+     "BRANDYWINE REALTY TRUST  (BDN)  (CIK 0000790816)",
+     "BRANDYWINE OPERATING PARTNERSHIP, L.P.  (CIK 0001060386)"
+    ],
+    "ciks": [
+     "0000790816",
+     "0001060386"
+    ],
+    "file_date": "2024-05-07",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "5.02"
+    ]
+   }
+  },
+  {
+   "_id": "0000719733-24-000015:ktcc-20240506.htm",
+   "_source": {
+    "adsh": "0000719733-24-000015",
+    "display_names": [
+     "KEY TRONIC CORP  (KTCC)  (CIK 0000719733)"
+    ],
+    "ciks": [
+     "0000719733"
+    ],
+    "file_date": "2024-05-10",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-24-147625:d774339d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-24-147625",
+    "display_names": [
+     "BRANDYWINE REALTY TRUST  (BDN)  (CIK 0000790816)",
+     "BRANDYWINE OPERATING PARTNERSHIP, L.P.  (CIK 0001060386)"
+    ],
+    "ciks": [
+     "0000790816",
+     "0001060386"
+    ],
+    "file_date": "2024-05-28",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000719733-24-000035:ktcc-20240506.htm",
+   "_source": {
+    "adsh": "0000719733-24-000035",
+    "display_names": [
+     "KEY TRONIC CORP  (KTCC)  (CIK 0000719733)"
+    ],
+    "ciks": [
+     "0000719733"
+    ],
+    "file_date": "2024-06-14",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001043509-24-000060:sah-20240705.htm",
+   "_source": {
+    "adsh": "0001043509-24-000060",
+    "display_names": [
+     "SONIC AUTOMOTIVE INC  (SAH)  (CIK 0001043509)"
+    ],
+    "ciks": [
+     "0001043509"
+    ],
+    "file_date": "2024-07-05",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000732717-24-000046:t-20240506.htm",
+   "_source": {
+    "adsh": "0000732717-24-000046",
+    "display_names": [
+     "AT&T INC.  (T, TBB, TBC, T-PA, T-PC)  (CIK 0000732717)"
+    ],
+    "ciks": [
+     "0000732717"
+    ],
+    "file_date": "2024-07-12",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001437749-24-022743:bset20240715_8k.htm",
+   "_source": {
+    "adsh": "0001437749-24-022743",
+    "display_names": [
+     "BASSETT FURNITURE INDUSTRIES INC  (BSET)  (CIK 0000010329)"
+    ],
+    "ciks": [
+     "0000010329"
+    ],
+    "file_date": "2024-07-15",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001562151-24-000032:cwgl-20240725.htm",
+   "_source": {
+    "adsh": "0001562151-24-000032",
+    "display_names": [
+     "Crimson Wine Group, Ltd  (CWGL)  (CIK 0001562151)"
+    ],
+    "ciks": [
+     "0001562151"
+    ],
+    "file_date": "2024-07-25",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-24-084351:tm2420501d1_8ka.htm",
+   "_source": {
+    "adsh": "0001104659-24-084351",
+    "display_names": [
+     "Cencora, Inc.  (COR)  (CIK 0001140859)"
+    ],
+    "ciks": [
+     "0001140859"
+    ],
+    "file_date": "2024-07-31",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000950170-24-089345:mmat-20240725.htm",
+   "_source": {
+    "adsh": "0000950170-24-089345",
+    "display_names": [
+     "META MATERIALS INC.  (MMATQ)  (CIK 0001431959)"
+    ],
+    "ciks": [
+     "0001431959"
+    ],
+    "file_date": "2024-08-01",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "8.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001043509-24-000063:sah-20240705.htm",
+   "_source": {
+    "adsh": "0001043509-24-000063",
+    "display_names": [
+     "SONIC AUTOMOTIVE INC  (SAH)  (CIK 0001043509)"
+    ],
+    "ciks": [
+     "0001043509"
+    ],
+    "file_date": "2024-08-05",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000719733-24-000047:ktcc-20240506.htm",
+   "_source": {
+    "adsh": "0000719733-24-000047",
+    "display_names": [
+     "KEY TRONIC CORP  (KTCC)  (CIK 0000719733)"
+    ],
+    "ciks": [
+     "0000719733"
+    ],
+    "file_date": "2024-08-06",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001437749-24-024679:bset20240805_8ka.htm",
+   "_source": {
+    "adsh": "0001437749-24-024679",
+    "display_names": [
+     "BASSETT FURNITURE INDUSTRIES INC  (BSET)  (CIK 0000010329)"
+    ],
+    "ciks": [
+     "0000010329"
+    ],
+    "file_date": "2024-08-06",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000045012-24-000052:hal-20240830.htm",
+   "_source": {
+    "adsh": "0000045012-24-000052",
+    "display_names": [
+     "HALLIBURTON CO  (HAL)  (CIK 0000045012)"
+    ],
+    "ciks": [
+     "0000045012"
+    ],
+    "file_date": "2024-09-03",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001213900-24-099394:ea0221424-8k_ilearning.htm",
+   "_source": {
+    "adsh": "0001213900-24-099394",
+    "display_names": [
+     "iLearningEngines, Inc.  (AILE, AILEW)  (CIK 0001835972)"
+    ],
+    "ciks": [
+     "0001835972"
+    ],
+    "file_date": "2024-11-18",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "4.02",
+     "5.02",
+     "8.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001654954-24-015098:eng_8k.htm",
+   "_source": {
+    "adsh": "0001654954-24-015098",
+    "display_names": [
+     "ENGLOBAL CORP  (ENG)  (CIK 0000933738)"
+    ],
+    "ciks": [
+     "0000933738"
+    ],
+    "file_date": "2024-12-02",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001857154-24-000123:dnut-20241211.htm",
+   "_source": {
+    "adsh": "0001857154-24-000123",
+    "display_names": [
+     "Krispy Kreme, Inc.  (DNUT)  (CIK 0001857154)"
+    ],
+    "ciks": [
+     "0001857154"
+    ],
+    "file_date": "2024-12-11",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001654954-25-000798:eng_8ka.htm",
+   "_source": {
+    "adsh": "0001654954-25-000798",
+    "display_names": [
+     "ENGLOBAL CORP  (ENGC)  (CIK 0000933738)"
+    ],
+    "ciks": [
+     "0000933738"
+    ],
+    "file_date": "2025-01-27",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001628280-25-005855:lee-20250212.htm",
+   "_source": {
+    "adsh": "0001628280-25-005855",
+    "display_names": [
+     "LEE ENTERPRISES, Inc  (LEE)  (CIK 0000058361)"
+    ],
+    "ciks": [
+     "0000058361"
+    ],
+    "file_date": "2025-02-18",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001437749-25-006475:npk20250306_8k.htm",
+   "_source": {
+    "adsh": "0001437749-25-006475",
+    "display_names": [
+     "NATIONAL PRESTO INDUSTRIES INC  (NPK)  (CIK 0000080172)"
+    ],
+    "ciks": [
+     "0000080172"
+    ],
+    "file_date": "2025-03-06",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001628280-25-010944:lee-20250212.htm",
+   "_source": {
+    "adsh": "0001628280-25-010944",
+    "display_names": [
+     "LEE ENTERPRISES, Inc  (LEE)  (CIK 0000058361)"
+    ],
+    "ciks": [
+     "0000058361"
+    ],
+    "file_date": "2025-03-06",
+    "form": "8-K/A",
+    "items": [
+     "1.01",
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001477294-25-000047:st-20250406.htm",
+   "_source": {
+    "adsh": "0001477294-25-000047",
+    "display_names": [
+     "Sensata Technologies Holding plc  (ST)  (CIK 0001477294)"
+    ],
+    "ciks": [
+     "0001477294"
+    ],
+    "file_date": "2025-04-09",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001677703-25-000067:cndt-20250409.htm",
+   "_source": {
+    "adsh": "0001677703-25-000067",
+    "display_names": [
+     "CONDUENT Inc  (CNDT)  (CIK 0001677703)"
+    ],
+    "ciks": [
+     "0001677703"
+    ],
+    "file_date": "2025-04-14",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-25-119311:d795264d8k.htm",
+   "_source": {
+    "adsh": "0001193125-25-119311",
+    "display_names": [
+     "NUCOR CORP  (NUE)  (CIK 0000073309)"
+    ],
+    "ciks": [
+     "0000073309"
+    ],
+    "file_date": "2025-05-14",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001679788-25-000094:coin-20250514.htm",
+   "_source": {
+    "adsh": "0001679788-25-000094",
+    "display_names": [
+     "Coinbase Global, Inc.  (COIN)  (CIK 0001679788)"
+    ],
+    "ciks": [
+     "0001679788"
+    ],
+    "file_date": "2025-05-15",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001213900-25-054319:ea0245724-8k_zoomcar.htm",
+   "_source": {
+    "adsh": "0001213900-25-054319",
+    "display_names": [
+     "Zoomcar Holdings, Inc.  (ZCAR, ZCARW)  (CIK 0001854275)"
+    ],
+    "ciks": [
+     "0001854275"
+    ],
+    "file_date": "2025-06-13",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-25-143135:d926586d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-25-143135",
+    "display_names": [
+     "NUCOR CORP  (NUE)  (CIK 0000073309)"
+    ],
+    "ciks": [
+     "0000073309"
+    ],
+    "file_date": "2025-06-20",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001020859-25-000036:unfi-20250621.htm",
+   "_source": {
+    "adsh": "0001020859-25-000036",
+    "display_names": [
+     "UNITED NATURAL FOODS INC  (UNFI)  (CIK 0001020859)"
+    ],
+    "ciks": [
+     "0001020859"
+    ],
+    "file_date": "2025-06-26",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001654954-25-009925:daio_8k.htm",
+   "_source": {
+    "adsh": "0001654954-25-009925",
+    "display_names": [
+     "DATA I/O CORP  (DAIO)  (CIK 0000351998)"
+    ],
+    "ciks": [
+     "0000351998"
+    ],
+    "file_date": "2025-08-21",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001683168-25-006583:wytec_8k.htm",
+   "_source": {
+    "adsh": "0001683168-25-006583",
+    "display_names": [
+     "WYTEC INTERNATIONAL INC  (WYTC)  (CIK 0001560143)"
+    ],
+    "ciks": [
+     "0001560143"
+    ],
+    "file_date": "2025-08-29",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001654954-25-010613:daio_8k.htm",
+   "_source": {
+    "adsh": "0001654954-25-010613",
+    "display_names": [
+     "DATA I/O CORP  (DAIO)  (CIK 0000351998)"
+    ],
+    "ciks": [
+     "0000351998"
+    ],
+    "file_date": "2025-09-10",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001048695-25-000149:ffiv-20251015.htm",
+   "_source": {
+    "adsh": "0001048695-25-000149",
+    "display_names": [
+     "F5, INC.  (FFIV)  (CIK 0001048695)"
+    ],
+    "ciks": [
+     "0001048695"
+    ],
+    "file_date": "2025-10-15",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "5.02",
+     "7.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001079973-25-001631:jctc_8k.htm",
+   "_source": {
+    "adsh": "0001079973-25-001631",
+    "display_names": [
+     "JEWETT CAMERON TRADING CO LTD  (JCTC)  (CIK 0000885307)"
+    ],
+    "ciks": [
+     "0000885307"
+    ],
+    "file_date": "2025-10-21",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001649739-25-000246:bafn-20251028.htm",
+   "_source": {
+    "adsh": "0001649739-25-000246",
+    "display_names": [
+     "BayFirst Financial Corp.  (BAFN)  (CIK 0001649739)"
+    ],
+    "ciks": [
+     "0001649739"
+    ],
+    "file_date": "2025-10-30",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "2.02",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001834584-25-000196:cpng-20251215.htm",
+   "_source": {
+    "adsh": "0001834584-25-000196",
+    "display_names": [
+     "Coupang, Inc.  (CPNG)  (CIK 0001834584)"
+    ],
+    "ciks": [
+     "0001834584"
+    ],
+    "file_date": "2025-12-16",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001834584-25-000202:cpng-20251215.htm",
+   "_source": {
+    "adsh": "0001834584-25-000202",
+    "display_names": [
+     "Coupang, Inc.  (CPNG)  (CIK 0001834584)"
+    ],
+    "ciks": [
+     "0001834584"
+    ],
+    "file_date": "2025-12-29",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001683168-26-000732:wytec_8ka1.htm",
+   "_source": {
+    "adsh": "0001683168-26-000732",
+    "display_names": [
+     "WYTEC INTERNATIONAL INC  (WYTC)  (CIK 0001560143)"
+    ],
+    "ciks": [
+     "0001560143"
+    ],
+    "file_date": "2026-02-03",
+    "form": "8-K/A",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001628280-26-011152:ufpt-20260219.htm",
+   "_source": {
+    "adsh": "0001628280-26-011152",
+    "display_names": [
+     "UFP TECHNOLOGIES INC  (UFPT)  (CIK 0000914156)"
+    ],
+    "ciks": [
+     "0000914156"
+    ],
+    "file_date": "2026-02-24",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001437749-26-009193:trt20260320_8k.htm",
+   "_source": {
+    "adsh": "0001437749-26-009193",
+    "display_names": [
+     "TRIO-TECH INTERNATIONAL  (TRT)  (CIK 0000732026)"
+    ],
+    "ciks": [
+     "0000732026"
+    ],
+    "file_date": "2026-03-20",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001493152-26-013239:form8-k.htm",
+   "_source": {
+    "adsh": "0001493152-26-013239",
+    "display_names": [
+     "CareCloud, Inc.  (CCLD, CCLDO)  (CIK 0001582982)"
+    ],
+    "ciks": [
+     "0001582982"
+    ],
+    "file_date": "2026-03-27",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-147772:btm-20260406.htm",
+   "_source": {
+    "adsh": "0001193125-26-147772",
+    "display_names": [
+     "Bitcoin Depot Inc.  (BTM, BTMWW)  (CIK 0001901799)"
+    ],
+    "ciks": [
+     "0001901799"
+    ],
+    "file_date": "2026-04-08",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-149607:d112875d8ka.htm",
+   "_source": {
+    "adsh": "0001193125-26-149607",
+    "display_names": [
+     "STRYKER CORP  (SYK)  (CIK 0000310764)"
+    ],
+    "ciks": [
+     "0000310764"
+    ],
+    "file_date": "2026-04-09",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "7.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000105770-26-000068:wst-20260507.htm",
+   "_source": {
+    "adsh": "0000105770-26-000068",
+    "display_names": [
+     "WEST PHARMACEUTICAL SERVICES INC  (WST)  (CIK 0000105770)"
+    ],
+    "ciks": [
+     "0000105770"
+    ],
+    "file_date": "2026-05-11",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "7.01",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001605301-26-000021:cbfv-20260507.htm",
+   "_source": {
+    "adsh": "0001605301-26-000021",
+    "display_names": [
+     "CB Financial Services, Inc.  (CBFV)  (CIK 0001605301)"
+    ],
+    "ciks": [
+     "0001605301"
+    ],
+    "file_date": "2026-05-11",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0000105770-26-000077:wst-20260507.htm",
+   "_source": {
+    "adsh": "0000105770-26-000077",
+    "display_names": [
+     "WEST PHARMACEUTICAL SERVICES INC  (WST)  (CIK 0000105770)"
+    ],
+    "ciks": [
+     "0000105770"
+    ],
+    "file_date": "2026-05-20",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001079973-26-000721:toi_8k.htm",
+   "_source": {
+    "adsh": "0001079973-26-000721",
+    "display_names": [
+     "Oncology Institute, Inc.  (TOI, DFPH, TOIIW)  (CIK 0001799191)"
+    ],
+    "ciks": [
+     "0001799191"
+    ],
+    "file_date": "2026-05-22",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001388658-26-000055:irtc-20260610.htm",
+   "_source": {
+    "adsh": "0001388658-26-000055",
+    "display_names": [
+     "iRhythm Holdings, Inc.  (IRTC)  (CIK 0001388658)"
+    ],
+    "ciks": [
+     "0001388658"
+    ],
+    "file_date": "2026-06-15",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001023731-26-000084:eght-20260617.htm",
+   "_source": {
+    "adsh": "0001023731-26-000084",
+    "display_names": [
+     "8X8 INC /DE/  (EGHT)  (CIK 0001023731)"
+    ],
+    "ciks": [
+     "0001023731"
+    ],
+    "file_date": "2026-06-23",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-282946:ck0001641601-20260619.htm",
+   "_source": {
+    "adsh": "0001193125-26-282946",
+    "display_names": [
+     "River Financial Corp  (RVRF)  (CIK 0001641601)"
+    ],
+    "ciks": [
+     "0001641601"
+    ],
+    "file_date": "2026-06-25",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-26-080297:ahco-20260627x8k.htm",
+   "_source": {
+    "adsh": "0001104659-26-080297",
+    "display_names": [
+     "AdaptHealth Corp.  (AHCO)  (CIK 0001725255)"
+    ],
+    "ciks": [
+     "0001725255"
+    ],
+    "file_date": "2026-07-02",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001140361-26-027441:ef20077249_8k.htm",
+   "_source": {
+    "adsh": "0001140361-26-027441",
+    "display_names": [
+     "NAVIENT CORP  (JSM, NAVI)  (CIK 0001593538)"
+    ],
+    "ciks": [
+     "0001593538"
+    ],
+    "file_date": "2026-07-02",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-295704:ck0001641601-20260619.htm",
+   "_source": {
+    "adsh": "0001193125-26-295704",
+    "display_names": [
+     "River Financial Corp  (RVRF)  (CIK 0001641601)"
+    ],
+    "ciks": [
+     "0001641601"
+    ],
+    "file_date": "2026-07-06",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-300763:ck0001641601-20260619.htm",
+   "_source": {
+    "adsh": "0001193125-26-300763",
+    "display_names": [
+     "River Financial Corp  (RVRF)  (CIK 0001641601)"
+    ],
+    "ciks": [
+     "0001641601"
+    ],
+    "file_date": "2026-07-10",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-307288:ck0001641601-20260619.htm",
+   "_source": {
+    "adsh": "0001193125-26-307288",
+    "display_names": [
+     "River Financial Corp  (RVRF)  (CIK 0001641601)"
+    ],
+    "ciks": [
+     "0001641601"
+    ],
+    "file_date": "2026-07-17",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0001193125-26-325324:ck0001641601-20260619.htm",
+   "_source": {
+    "adsh": "0001193125-26-325324",
+    "display_names": [
+     "River Financial Corp  (RVRF)  (CIK 0001641601)"
+    ],
+    "ciks": [
+     "0001641601"
+    ],
+    "file_date": "2026-07-30",
+    "form": "8-K/A",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000318154-26-000119:amgn-20260729.htm",
+   "_source": {
+    "adsh": "0000318154-26-000119",
+    "display_names": [
+     "AMGEN INC  (AMGN)  (CIK 0000318154)"
+    ],
+    "ciks": [
+     "0000318154"
+    ],
+    "file_date": "2026-07-31",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001628280-26-059602:nutx-20260831.htm",
+   "_source": {
+    "adsh": "0001628280-26-059602",
+    "display_names": [
+     "Nutex Health Inc.  (NUTX)  (CIK 0001479681)"
+    ],
+    "ciks": [
+     "0001479681"
+    ],
+    "file_date": "2026-08-31",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-26-104300:park-20260828x8k.htm",
+   "_source": {
+    "adsh": "0001104659-26-104300",
+    "display_names": [
+     "Park Dental Partners, Inc.  (PARK)  (CIK 0002069604)"
+    ],
+    "ciks": [
+     "0002069604"
+    ],
+    "file_date": "2026-09-01",
+    "form": "8-K",
+    "items": [
+     "1.05",
+     "9.01"
+    ]
+   }
+  },
+  {
+   "_id": "0000885725-26-000059:bsx-20260907.htm",
+   "_source": {
+    "adsh": "0000885725-26-000059",
+    "display_names": [
+     "BOSTON SCIENTIFIC CORP  (BSX)  (CIK 0000885725)"
+    ],
+    "ciks": [
+     "0000885725"
+    ],
+    "file_date": "2026-09-08",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-26-109813:asth-20260922x8k.htm",
+   "_source": {
+    "adsh": "0001104659-26-109813",
+    "display_names": [
+     "Astrana Health, Inc.  (ASTH)  (CIK 0001083446)"
+    ],
+    "ciks": [
+     "0001083446"
+    ],
+    "file_date": "2026-09-23",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  },
+  {
+   "_id": "0001104659-26-115541:park-20261007x8k.htm",
+   "_source": {
+    "adsh": "0001104659-26-115541",
+    "display_names": [
+     "Park Dental Partners, Inc.  (PARK)  (CIK 0002069604)"
+    ],
+    "ciks": [
+     "0002069604"
+    ],
+    "file_date": "2026-10-13",
+    "form": "8-K",
+    "items": [
+     "1.05"
+    ]
+   }
+  }
+ ]
+}
