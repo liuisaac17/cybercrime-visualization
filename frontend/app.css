@@ -56,9 +56,12 @@ button, input, select { font: inherit; color: inherit; }
 .main-col { min-width: 0; }
 .content { min-width: 0; padding-top: 24px; }
 nav.pages { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; }
-nav.pages a { position: relative; display: block; padding: 9px 14px; border-radius: var(--r); color: var(--ink-2); text-decoration: none; font-weight: 520; }
+nav.pages a { position: relative; display: flex; align-items: center; gap: 11px; padding: 9px 14px; border-radius: var(--r); color: var(--ink-2); text-decoration: none; font-weight: 520; }
 nav.pages a:hover { background: var(--well); color: var(--ink); }
-nav.pages .nav-badge { display: inline-block; min-width: 18px; margin-left: 8px; padding: 0 6px; border-radius: 9px; background: var(--ink); color: var(--surface); font-size: 11.5px; font-weight: 650; line-height: 18px; text-align: center; vertical-align: 1px; }
+nav.pages a:hover .ico, nav.pages a[aria-current="page"] .ico { color: var(--ink); }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: color .15s; }
+nav.pages .nav-badge { display: inline-block; min-width: 18px; margin-left: auto; padding: 0 6px; border-radius: 9px; background: var(--ink); color: var(--surface); font-size: 11.5px; font-weight: 650; line-height: 18px; text-align: center; vertical-align: 1px; }
 nav.pages a[aria-current="page"] { background: var(--well); color: var(--ink); font-weight: 620; box-shadow: inset 3px 0 0 var(--ink); }
 nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding bar takes over */
 .nav-ind { position: absolute; top: 0; left: 0; background: var(--ink); pointer-events: none;
@@ -72,7 +75,9 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
   .top { grid-area: top; }
   nav.pages { grid-area: nav; flex-direction: row; overflow-x: auto; scrollbar-width: none;
     padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--rule); }
-  nav.pages a { padding: 12px 10px; white-space: nowrap; border-radius: 0; }
+  nav.pages a { padding: 12px 10px; gap: 7px; white-space: nowrap; border-radius: 0; }
+  nav.pages .nav-badge { margin-left: 2px; }
+  .ico { width: 16px; height: 16px; }
   nav.pages a:hover, nav.pages a[aria-current="page"] { background: none; }
   nav.pages a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--ink); }
   .content { grid-area: content; padding-top: 20px; }

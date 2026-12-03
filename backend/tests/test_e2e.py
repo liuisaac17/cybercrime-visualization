@@ -182,3 +182,23 @@ def test_crime_statistics_page_strip_and_actor_sections(base_url, browser):
     assert "Sanctions (US Treasury OFAC)" in text or "Official breach records that may match" in text or "Crypto hacks (DeFiLlama)" in text
     assert not errors, errors
     page.close()
+
+
+NAV_LABELS = {"overview": "Overview", "news": "News & clusters", "watchlist": "Watchlist", "timeline": "Timeline", "graph": "Graph",
+              "actors": "Actors", "crime": "Crime statistics", "sources": "Sources & pipeline"}
+
+
+def test_sidebar_links_carry_a_decorative_icon(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27")
+    symbols = set(page.eval_on_selector_all("svg.sprite symbol", "els => els.map(e => e.id)"))
+    for key, label in NAV_LABELS.items():
+        link = page.locator(f'nav.pages a[data-page="{key}"]')
+        icons = link.locator('svg.ico[aria-hidden="true"]')
+        assert link.locator("svg").count() == 1 and icons.count() == 1, key
+        href = icons.locator("use").get_attribute("href")
+        assert href.startswith("#") and href[1:] in symbols, (key, href)
+        assert page.locator("nav.pages").get_by_role("link", name=label, exact=True).count() == 1, label
+        box = icons.bounding_box()
+        assert round(box["width"]) == 18 and round(box["height"]) == 18, (key, box)
+    page.close()
