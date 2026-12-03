@@ -202,3 +202,116 @@ def test_sidebar_links_carry_a_decorative_icon(base_url, browser):
         box = icons.bounding_box()
         assert round(box["width"]) == 18 and round(box["height"]) == 18, (key, box)
     page.close()
+
+
+# ---------------------------------------------------------------- v8: footer, promo strip, "More to explore", bubble chart
+WIN = "?start=2025-11-28&end=2026-11-27"
+ALLW = "?start=2020-01-12&end=2026-11-27"
+LAB_HOST = "https://techforhumanitylab.clahs.vt.edu/"
+
+
+def test_site_footer(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.get_by_role("contentinfo").count() == 1
+    heads = page.locator("footer.site-foot h2").all_inner_texts()
+    assert heads == ["Our mission", "Dashboard", "The lab", "Our picks", "Get in touch"], heads
+    assert page.locator('footer.site-foot a[href="mailto:abrantly@vt.edu"]').count() == 1
+    ext = page.locator("footer.site-foot a[href^='http']")
+    assert ext.count() >= 10
+    for i in range(ext.count()):
+        a = ext.nth(i)
+        assert a.get_attribute("target") == "_blank" and "noopener" in a.get_attribute("rel"), a.get_attribute("href")
+        assert a.get_attribute("aria-label").endswith("(opens in a new tab)")
+    assert page.locator(f'footer.site-foot a[href="{LAB_HOST}"]').count() >= 2
+    import datetime
+    assert page.inner_text("#foot-year") == str(datetime.date.today().year)
+    page.close()
+
+
+def test_promo_strip_shows_hides_and_remembers_dismissal(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.locator("#promo").is_visible()
+    assert "start=2025-11-28" in page.locator("#promo a.promo-cta").get_attribute("href")
+    _open(page, f"{base_url}/#/crime/breaches{WIN}")
+    page.reload()
+    page.wait_for_selector("#main section.panel")
+    assert not page.locator("#promo").is_visible()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.get_by_role("button", name="Dismiss this announcement").click()
+    assert not page.locator("#promo").is_visible()
+    page.reload()
+    page.wait_for_selector("#explore .xcard")
+    assert not page.locator("#promo").is_visible()
+    ctx.close()
+
+
+def test_more_to_explore_cards(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    for here, want in (("overview", ["news", "actors", "crime"]), ("crime", ["actors", "overview", "sources"])):
+        _open(page, f"{base_url}/#/{here}{WIN}")
+        page.wait_for_selector("#explore .xcard")
+        cards = page.locator("#explore a.xcard")
+        assert cards.count() == 3
+        hrefs = [cards.nth(i).get_attribute("href") for i in range(3)]
+        assert hrefs == [f"#/{p}?start=2025-11-28&end=2026-11-27" for p in want], hrefs
+        assert page.locator("#explore svg[aria-hidden='true']").count() == 3
+    page.close()
+
+
+def test_bubble_chart_source_filter_and_escape(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _open(page, f"{base_url}/#/crime/breaches{ALLW}")
+    page.wait_for_selector(".bub-svg .bubble circle")
+    n_hhs = page.locator(".bub-svg .bubble circle").count()
+    assert n_hhs > 20 and page.locator('.bub-svg[role="img"]').count() == 1
+    title = page.inner_text("section.panel .source")
+    hhs_first = page.locator(".bub-svg .bubble").first.get_attribute("data-name")
+    page.select_option(".bub-controls select", "hibp")
+    _until(lambda: page.inner_text("section.panel .source") != title)
+    first = page.locator(".bub-svg .bubble").first
+    _until(lambda: page.locator(".bub-svg .bubble").count() and first.get_attribute("data-name") != hhs_first)
+    page.select_option(".bub-controls select", "hhs")
+    _until(lambda: page.locator(".bub-svg .bubble circle").count() == n_hhs)
+    btn = page.locator(".bub-controls button.pill")
+    btn.click()
+    assert btn.get_attribute("aria-expanded") == "true"
+    assert page.locator(".bub-pop fieldset").count() == 2
+    page.keyboard.press("Escape")
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert page.evaluate("document.activeElement.textContent.includes('filter')")
+    btn.click()
+    page.locator(".bub-pop fieldset").nth(1).locator("input").first.check()
+    _until(lambda: page.locator(".bub-svg .bubble circle").count() < n_hhs)
+    page.get_by_role("button", name="Clear filters").click()
+    _until(lambda: page.locator(".bub-svg .bubble circle").count() == n_hhs)
+    page.locator(".bub-search").fill("zzzz-no-such-org")
+    _until(lambda: page.locator(".bub-svg .bubble.dim").count() == n_hhs)
+    assert not errors, errors
+    page.close()
+
+
+def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True)
+    page = ctx.new_page()
+    axe = axe_mod.Axe()
+    opts = {"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}}
+    found = {}
+
+    def audit(label):
+        for v in axe.run(page, options=opts).response["violations"]:
+            found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
+    _open(page, f"{base_url}/#/overview{WIN}")
+    audit("overview")
+    _open(page, f"{base_url}/#/crime/breaches{ALLW}")
+    page.wait_for_selector(".bub-svg .bubble circle")
+    audit("crime/breaches")
+    page.locator(".bub-controls button.pill").click()
+    audit("crime/breaches, filter open")
+    ctx.close()
+    assert not found, found

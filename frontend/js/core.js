@@ -292,6 +292,10 @@ const App = (() => {
     main.classList.add("enter");
   }
 
+  // ---------- site chrome that follows the route (promo strip, "More to explore" cards): each registers a hook here
+  const renderHooks = [];
+  const onRender = (fn) => { renderHooks.push(fn); };
+
   // ---------- render loop
   async function render() {
     const r = parse();
@@ -308,6 +312,7 @@ const App = (() => {
     placeNavIndicator(!!navInd);
     document.title = `${PAGE_TITLE[state.page] || "Overview"} · Cybercrime Visualization`;
     drawWindowControls();
+    for (const fn of renderHooks) { try { fn(state); } catch (e) { console.error(e); } }
     Timebar.setMode(state.page === "news" ? "news" : "claims");   // News draws news volume, the rest draw claims
     Timebar.update(state.start, state.end);
     const key = JSON.stringify([state.page, state.rest, state.params]);
@@ -545,6 +550,8 @@ const App = (() => {
   }
 
   async function start() {
+    const yr = $("#foot-year");
+    if (yr) yr.textContent = String(new Date().getFullYear());
     wireSearch();
     wireNotice();
     $("#dlg-close")?.addEventListener("click", () => $("#dlg").close());
@@ -597,6 +604,6 @@ const App = (() => {
   }
 
   return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
-    bulkExcluded, setBulkExcluded, markWatchSeen,
+    bulkExcluded, setBulkExcluded, markWatchSeen, onRender, PAGE_TITLE,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

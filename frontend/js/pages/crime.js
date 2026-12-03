@@ -285,6 +285,20 @@ App.pages.crime = (() => {
       const { data: d, grid, cards, sum, st } = ctx;
       const c = { cards, sum };
       const hh = d.hhs, wa = d.wa, hb = d.hibp, sc = d.sec;
+      // ---- the biggest breaches, year by year (a packed-bubble chart; first panel of the tab)
+      const BSRC = { hhs: "hhs-ocr-breaches", wa: "wa-ag-breaches", hibp: "hibp-breaches" };
+      const bsrc = BSRC[st.params.bsrc] ? st.params.bsrc : "hhs";
+      let bub = null;
+      const bp = box(c, grid, { title: "The biggest breaches, year by year", sources: [BSRC[bsrc]], take: "", caveat: "Loading the chart.",
+        table: () => (bub ? bub.table() : { columns: [], rows: [] }) });
+      bub = Bubbles.mount(bp, { source: bsrc, includeFlagged: !!st.params.flagged, seriesFor, people, notLoaded: NOT_LOADED,
+        onLoaded: (bd, take) => {
+          const ds = BSRC[bd.source];
+          bp.note.textContent = take || whyEmpty(cards[ds], "breaches");
+          bp.el.querySelector(".caveat").replaceChildren(h("b", { text: "Read with care: " }), bd.caveat);
+          const old = bp.el.querySelector(".source"), fresh = citation(cards, [ds]);
+          if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) bp.el.querySelector(".panel-inner").append(fresh);
+        } });
       // ---- HHS
       if (!d.loaded["hhs-ocr-breaches"]) notLoaded(grid, `HHS health-data breaches: ${NOT_LOADED}`);
       else {

@@ -4,6 +4,7 @@
                              (crime family x source) and the headline numbers
   GET /api/crime/complaints  FBI IC3 complaints and losses per crime type and family; Canadian Anti-Fraud Centre reports
   GET /api/crime/breaches    HHS OCR health breaches, Washington AG notices, Have I Been Pwned, SEC 8-K Item 1.05
+  GET /api/crime/bubbles     the biggest breaches per year (source=hhs|wa|hibp), for the bubble chart on the Breaches tab
   GET /api/crime/phishing    JPCERT/CC phishing volume and brands, CAFC phishing reports, IC3 phishing/identity/harassment
   GET /api/crime/attacks     EuRepoC political incidents, VCDB coded incidents, IC3 denial-of-service rows
   GET /api/crime/crypto      DeFiLlama hacks, Ransomwhere payments, OFAC-listed crypto addresses
@@ -962,6 +963,99 @@ def _sanctions(s: Session) -> dict:
                         "A listing is a US Treasury sanctions decision, not a conviction. Only designations under cyber-related programmes are loaded."]}
 
 
+# ================================================================== bubbles (the biggest breaches, year by year)
+BUBBLE_SOURCES = {
+    "hhs": dict(ds="hhs-ocr-breaches", model=HealthBreach, unit="people affected", unit_short="people",
+                facets=[("sector", "organisation"), ("method", "method")],
+                caveat="HHS lists breaches of health information affecting 500 or more people, as reported by the organisation."),
+    "wa": dict(ds="wa-ag-breaches", model=StateBreach, unit="Washington residents", unit_short="residents",
+               facets=[("sector", "industry"), ("method", "method")],
+               caveat="Washington notices count only Washington residents, not everyone affected; only breaches affecting 500 or more residents are filed."),
+    "hibp": dict(ds="hibp-breaches", model=CredentialBreach, unit="accounts", unit_short="accounts",
+                 facets=[("sector", "kind"), ("method", "passwords")],
+                 caveat="Accounts overlap between breaches: the same person appears in many."),
+}
+
+
+def _card_title(ds_id: str, s: Session) -> str:
+    meta = _raw_meta(ds_id)
+    src = s.scalar(select(Source.title).where(Source.name == ds_id)) if "sources" in _tables(s) else None
+    return meta.get("title") or src or ds_id
+
+
+def _bubble_records(s: Session, source: str, start, end, include_flagged: bool) -> list[dict]:
+    """Every record of the source dated in the window, as {id, name, date, size, sector, method, detail}."""
+    out: list[dict] = []
+    if source == "hhs":
+        q = select(HealthBreach).where(*_window_sql(HealthBreach.submitted, start, end), HealthBreach.submitted.is_not(None))
+        for b in s.scalars(q):
+            out.append({"id": str(b.id), "name": b.entity, "date": b.submitted, "size": b.individuals,
+                        "sector": b.entity_type or "Unknown", "method": _hhs_type(b.breach_type), "detail": _trim(b.location, 160)})
+    elif source == "wa":
+        q = select(StateBreach).where(*_window_sql(StateBreach.submitted, start, end), StateBreach.submitted.is_not(None))
+        for b in s.scalars(q):
+            out.append({"id": str(b.id), "name": b.organization, "date": b.submitted, "size": b.residents,
+                        "sector": b.industry or "Unknown", "method": b.attack_type or b.cause or "Unclear/unknown",
+                        "detail": _trim(b.cause, 160)})
+    else:
+        q = select(CredentialBreach).where(*_window_sql(CredentialBreach.breach_date, start, end), CredentialBreach.breach_date.is_not(None))
+        for b in s.scalars(q):
+            if not include_flagged and (b.is_fabricated or b.is_spam_list):
+                continue
+            kind = ("Stealer log" if b.is_stealer_log else "Malware" if b.is_malware else "Sensitive" if b.is_sensitive
+                    else "Verified breach" if b.is_verified else "Unverified")
+            out.append({"id": b.name, "name": b.title, "date": b.breach_date, "size": b.pwn_count, "sector": kind,
+                        "method": "Passwords exposed" if "Passwords" in (b.data_classes or []) else "No passwords",
+                        "detail": _trim(b.domain, 160)})
+    return out
+
+
+def _bubbles(s: Session, source: str, start, end, include_flagged: bool, per_year: int) -> dict:
+    spec = BUBBLE_SOURCES[source]
+    base = {"source": source, "unit": spec["unit"], "unit_short": spec["unit_short"], "title": _card_title(spec["ds"], s),
+            "updated": None, "facets": [], "years": [], "caveat": spec["caveat"], "loaded": False}
+    if not _count(s, spec["model"]):
+        return base
+    base["loaded"] = True
+    model = spec["model"]
+    datecol = {"hhs": HealthBreach.submitted, "wa": StateBreach.submitted, "hibp": CredentialBreach.breach_date}[source]
+    mx = s.scalar(select(func.max(datecol)))
+    base["updated"] = str(mx) if mx else None
+    recs = _bubble_records(s, source, start, end, include_flagged)
+    by_year: dict[int, list[dict]] = defaultdict(list)
+    for r in recs:
+        y = _year(r["date"])
+        if y is not None:
+            by_year[y].append(r)
+    keep: dict[int, list[dict]] = {}
+    for y, rows in by_year.items():
+        sized = [r for r in rows if r["size"] and r["size"] > 0]
+        sized.sort(key=lambda r: (-r["size"], r["date"], r["id"]))
+        keep[y] = sized[:per_year]
+    # leak-site matches, only for the records that made the cut
+    match: dict[str, dict] = {}
+    if source in ("hhs", "wa") and _count(s, OrgMatch):
+        ids = {r["id"] for rows in keep.values() for r in rows}
+        names = _actor_names(s)
+        q = select(OrgMatch).where(OrgMatch.dataset == spec["ds"]).order_by(OrgMatch.id)
+        for m in s.scalars(q):
+            if m.record_ref in ids and m.record_ref not in match:
+                match[m.record_ref] = {"actor_id": m.actor_id, "actor_name": names.get(m.actor_id) if m.actor_id else None,
+                                       "claim_date": m.claim_date}
+    years = []
+    facet_count = {"sector": Counter(), "method": Counter()}
+    for y in sorted(by_year, reverse=True):
+        items = []
+        for r in keep[y]:
+            for k in facet_count:
+                facet_count[k][r[k]] += 1
+            items.append({**r, "leak_site": match.get(r["id"])})
+        years.append({"year": y, "records": int(sum((r["size"] or 0) for r in by_year[y])), "count": len(by_year[y]), "items": items})
+    base["years"] = years
+    base["facets"] = [{"key": k, "label": label, "values": [v for v, _ in facet_count[k].most_common()]} for k, label in spec["facets"]]
+    return base
+
+
 # ================================================================== matches
 MATCH_NOTE = ("A possible match: the same organisation name and dates within a year. Check before relying on it: names collide, "
               "and a leak-site claim is a criminal group's statement, not a confirmed breach.")
@@ -1110,6 +1204,11 @@ def make_router(db, cached=None) -> APIRouter:
     @r.get("/breaches")
     def breaches(w=Depends(window), include_flagged: bool = False, s: Session = Depends(db)):
         return memo(s, ("breaches", *w, include_flagged), lambda: _breaches(s, *w, include_flagged))
+
+    @r.get("/bubbles")
+    def bubbles(w=Depends(window), source: str = Query("hhs", pattern="^(hhs|wa|hibp)$"), include_flagged: bool = False,
+                per_year: int = Query(15, ge=1, le=40), s: Session = Depends(db)):
+        return memo(s, ("bubbles", *w, source, include_flagged, per_year), lambda: _bubbles(s, source, *w, include_flagged, per_year))
 
     @r.get("/phishing")
     def phishing(w=Depends(window), s: Session = Depends(db)):
