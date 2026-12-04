@@ -314,11 +314,35 @@ def sectors(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)
     return Q.sectors(Q.DATA.get(s), *d, actor=actor)
 
 
+def _multi(name: str, v: str | None, most: int = 60, long: int = 120) -> str | None:
+    """A filter that takes one value or a comma-separated list: at most `most` values, each at most `long` characters."""
+    if not v:
+        return None
+    parts = [x.strip() for x in v.split(",") if x.strip()]
+    if len(parts) > most:
+        raise HTTPException(422, f"{name}: at most {most} values")
+    if any(len(x) > long for x in parts):
+        raise HTTPException(422, f"{name}: each value is at most {long} characters")
+    return ",".join(parts) or None
+
+
+def claim_filters(actor: str | None = None, country: str | None = None, sector: str | None = None, seen: str | None = None) -> dict:
+    return {"actor": _multi("actor", actor), "country": _multi("country", country), "sector": _multi("sector", sector),
+            "seen": _multi("seen", seen)}
+
+
+@api.get("/claims/facets")
+def claims_facets(d=Depends(dates), f: dict = Depends(claim_filters), q: str | None = Query(None, max_length=100),
+                  s: Session = Depends(db)):
+    """The Claims filter popover: per facet, the values and how many claims each would leave (see queries.claims_facets)."""
+    return Q.claims_facets(Q.DATA.get(s), *d, q=q, **f)
+
+
 @api.get("/claims")
-def claims(d=Depends(dates), actor: str | None = None, country: str | None = None, sector: str | None = None,
+def claims(d=Depends(dates), f: dict = Depends(claim_filters),
            q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
            s: Session = Depends(db)):
-    res = Q.claims_list(Q.DATA.get(s), *d, actor=actor, country=country, sector=sector, q=q, limit=limit, offset=offset)
+    res = Q.claims_list(Q.DATA.get(s), *d, q=q, limit=limit, offset=offset, **f)
     crime_api.official_for_claims(s, res["rows"])           # "possible official record" badges (crime_org_matches)
     return res
 
@@ -349,7 +373,8 @@ def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: s
             continue
         out.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "family": a["family"], "claims": c.get(a["id"], 0),
                     "claims_all": total.get(a["id"], 0), "first": first.get(a["id"]), "last": last.get(a["id"]),
-                    "aliases": len(a["aliases"]), "ttps": deg.get(a["id"], 0), "review": a["review"]})
+                    "aliases": len(a["aliases"]), "alias_text": " ".join(a["aliases"]).lower(),       # the directory's search box matches names and aliases in the browser
+                    "ttps": deg.get(a["id"], 0), "review": a["review"]})
     out.sort(key=lambda x: (-x["claims"], -x["claims_all"], -x["ttps"], x["name"].lower()))
     return {"total": len(out), "rows": out}
 

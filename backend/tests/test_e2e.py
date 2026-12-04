@@ -215,11 +215,14 @@ def test_site_footer(base_url, browser):
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     _open(page, f"{base_url}/#/overview{WIN}")
     assert page.get_by_role("contentinfo").count() == 1
-    heads = page.locator("footer.site-foot h2").all_inner_texts()
+    heads = page.locator("footer.site-foot h2").all_text_contents()          # the headings are shown in capitals (CSS), the text is not
     assert heads == ["Our mission", "Dashboard", "The lab", "Our picks", "Get in touch"], heads
     assert page.locator('footer.site-foot a[href="mailto:abrantly@vt.edu"]').count() == 1
+    assert page.locator('footer.site-foot a[href*="page_id=277"], footer.site-foot a[href*="page_id=269"]').count() == 0
+    lab = page.locator("footer.site-foot .foot-col").nth(2).locator("a").all_inner_texts()
+    assert lab == ["Lab home", "Our team", "Blog"], lab
     ext = page.locator("footer.site-foot a[href^='http']")
-    assert ext.count() >= 10
+    assert ext.count() >= 9                         # two lab links (Research, Datasets) were removed in v11
     for i in range(ext.count()):
         a = ext.nth(i)
         assert a.get_attribute("target") == "_blank" and "noopener" in a.get_attribute("rel"), a.get_attribute("href")
@@ -805,3 +808,169 @@ def test_work_card_is_a_one_line_strip_for_the_same_page(base_url, browser):
     assert box["y"] + box["height"] <= first + 0.5, (box, first)                                           # it covers nothing
     page.wait_for_selector("#work.hidden", state="attached")
     ctx.close()
+
+
+# ---------------------------------------------------------------- v11: the filter popover on Claims, News and Actors; footer; thumbnails
+def _count_in(text):
+    m = re.search(r"\(([\d,]+)\)\s*$", text.strip())
+    return int(m.group(1).replace(",", "")) if m else None
+
+
+def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _open(page, f"{base_url}/#/overview{WIN}")
+    pill = page.locator(".bub-controls button.pill")
+    page.locator(".bub-controls").evaluate("e => e.closest('.panel').scrollIntoView({block: 'start'})")     # the Claims panel at the top
+    page.wait_for_timeout(300)
+    pill.click()
+    assert pill.get_attribute("aria-expanded") == "true"
+    assert page.locator(".bub-pop fieldset").count() == 4
+    assert page.get_by_role("button", name="Clear filters").first.is_visible()
+    box = page.get_by_role("button", name="Clear filters").first.bounding_box()
+    assert box and box["y"] + box["height"] <= 900, box                      # in view in a 1280x900 window, not far below the fold
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["group", "country", "sector", "seen by"]
+    group = page.locator(".bub-pop fieldset").nth(0)
+    first = group.locator("label").first
+    name = re.sub(r"\s*\([\d,]+\)\s*$", "", first.inner_text().strip())
+    group.locator("input[type=checkbox]").first.check()
+    _until(lambda: "group=" in page.url, 10)
+    assert page.locator(".bub-controls .badge").inner_text() == "1"
+    _until(lambda: page.locator("#main .scroll tbody tr").count() > 0, 10)
+
+    def rows_all_match():
+        cells = page.locator("#main .scroll tbody tr td:nth-child(3)").all_inner_texts()
+        return bool(cells) and all(c.strip() == name for c in cells)
+    _until(rows_all_match, 10)
+    assert "Showing" in page.locator(".claims-status").inner_text() and name in page.locator(".claims-status").inner_text()
+    # an option the ticks leave nothing for is disabled, not hidden
+    assert page.locator(".bub-pop input:disabled").count() >= 1
+    page.keyboard.press("Escape")
+    assert pill.get_attribute("aria-expanded") == "false"
+    assert page.evaluate("document.activeElement.textContent.includes('filter')")
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_selector(".bub-controls button.pill")
+    assert page.locator(".bub-controls .badge").inner_text() == "1"
+    page.locator(".bub-controls button.pill").click()
+    assert page.locator(".bub-pop fieldset").nth(0).locator("input[type=checkbox]:checked").count() == 1
+    # an old link that sets one country shows up as a ticked box
+    _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27&country=DE")
+    page.wait_for_selector(".bub-controls button.pill")
+    page.locator(".bub-controls button.pill").click()
+    assert page.locator('.bub-pop input[name$="-country"][value="DE"]').is_checked()
+    assert not errors, errors
+    page.close()
+
+
+def test_news_filter_feeds_forward_then_applies(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/news{WIN}")
+    pill = page.locator(".filters button.pill")
+    pill.click()
+    assert page.locator(".bub-pop fieldset").count() == 3
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["source", "category", "group"]
+    show = page.locator(".bub-pop .bub-actions .btn")
+    start = show.inner_text()
+    cat = page.locator(".bub-pop fieldset").nth(1).locator("label").last
+    cat.locator("input[type=checkbox]").check()
+    _until(lambda: show.inner_text() != start, 10)
+    n = int(re.search(r"Show ([\d,]+) stor", show.inner_text()).group(1).replace(",", ""))
+    # long lists hide their unticked zero-count options: nothing visible in the group facet reads (0)
+    visible = page.locator(".bub-pop fieldset").nth(2).locator("label:visible").all_inner_texts()
+    assert visible and not [t for t in visible if re.search(r"\(0\)\s*$", t)], visible
+    assert page.locator(".bub-pop fieldset").nth(2).locator("input.bub-find, .bub-find").count() == 1
+    assert "category=" not in page.url                                      # ticking does not apply: the popover stays open
+    assert pill.get_attribute("aria-expanded") == "true"
+    show.click()
+    _until(lambda: "category=" in page.url, 10)
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    def listed():
+        m = re.match(r"^([\d,]+) stor", page.locator("#main .tablebar .muted").first.inner_text() or "")
+        return int(m.group(1).replace(",", "")) if m else None
+    _until(lambda: listed() == n, 15)                       # the page re-renders with the ticks applied: the list's count is N
+    assert listed() == n and "Show" not in (page.locator(".filters .pill").inner_text() or "")
+    page.close()
+
+
+def test_actors_filter_by_kind_in_the_browser(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/actors{WIN}")
+    page.wait_for_selector("#main .scroll tbody tr")
+    before = page.locator(".claims-status").inner_text()
+    assert re.match(r"Showing [\d,]+ of [\d,]+ actors", before), before
+    page.locator(".bub-controls button.pill").click()
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["kind", "activity", "evidence"]
+    page.locator('.bub-pop input[value="threat-group"]').check()
+    _until(lambda: page.locator(".claims-status").inner_text() != before, 10)
+    rows = page.locator("#main .scroll tbody tr")
+    assert rows.count() > 0 and page.locator("#main .scroll tbody tr .kind.group").count() == rows.count()
+    shown = int(re.match(r"Showing ([\d,]+) of", page.locator(".claims-status").inner_text()).group(1).replace(",", ""))
+    assert shown == rows.count()
+    assert "kind=threat-group" in page.url
+    page.close()
+
+
+def test_footer_is_virginia_tech_maroon_and_passes_axe(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, bypass_csp=True)
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.locator("footer.site-foot").scroll_into_view_if_needed()
+    assert page.evaluate("getComputedStyle(document.querySelector('footer.site-foot')).backgroundColor") == "rgb(134, 31, 65)"
+    assert page.evaluate("getComputedStyle(document.querySelector('footer.site-foot')).borderTopColor") == "rgb(229, 117, 31)"
+    assert page.locator('footer.site-foot a[href*="page_id=277"], footer.site-foot a[href*="page_id=269"]').count() == 0
+    res = axe_mod.Axe().run(page, context="footer.site-foot", options={"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}})
+    assert not res.response["violations"], [(v["id"], [n["target"] for n in v["nodes"]][:3]) for v in res.response["violations"]]
+    ctx.close()
+
+
+def test_every_explore_thumbnail_shows_its_page_icon_and_no_text(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.set_default_timeout(15_000)
+    seen = set()
+    for here in ("overview", "news", "crime"):
+        _open(page, f"{base_url}/#/{here}{WIN}")
+        page.wait_for_selector("#explore .xcard")
+        cards = page.locator("#explore a.xcard")
+        assert cards.count() == 3
+        for i in range(3):
+            card = cards.nth(i)
+            pg = card.get_attribute("data-page")
+            seen.add(pg)
+            svg = card.locator("svg[aria-hidden='true']")
+            assert svg.count() == 1 and svg.get_attribute("viewBox") == "0 0 360 120" and svg.get_attribute("preserveAspectRatio") == "xMidYMid meet"
+            assert f"#i-{pg}" in svg.locator("use").evaluate_all("els => els.map(e => e.getAttribute('href'))")
+            assert svg.locator("text").count() == 0
+    assert seen == set(PAGES), seen
+    page.close()
+
+
+def test_filter_popovers_have_no_accessibility_violations(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True)
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    axe = axe_mod.Axe()
+    opts = {"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}}
+    found = {}
+
+    def audit(label):
+        for v in axe.run(page, options=opts).response["violations"]:
+            found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.locator(".bub-controls button.pill").scroll_into_view_if_needed()
+    page.locator(".bub-controls button.pill").click()
+    audit("overview, claims filter open")
+    _open(page, f"{base_url}/#/news{WIN}")
+    page.locator(".filters button.pill").click()
+    audit("news, filter open")
+    _open(page, f"{base_url}/#/actors{WIN}")
+    page.locator(".bub-controls button.pill").click()
+    audit("actors, filter open")
+    ctx.close()
+    assert not found, found

@@ -414,3 +414,49 @@ def test_story_summaries_do_not_depend_on_the_hash_seed(tmp_path):
     outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                            env={**__import__("os").environ, "PYTHONHASHSEED": str(seed)}).stdout for seed in (1, 2, 3, 4, 5)}
     assert len(outs) == 1, outs
+
+
+def test_news_multi_value_filters_and_facets(s, monkeypatch):
+    run(s, Recorder())
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app import news_api
+
+    def db():
+        yield s
+    app = FastAPI()
+    app.include_router(news_api.make_router(db, lambda s, k, fn: fn()))
+    c = TestClient(app)
+    w = {"start": "2026-11-15", "end": "2026-11-20"}
+    total = c.get("/api/news/stories", params=w).json()["total"]
+    n_li = c.get("/api/news/stories", params={**w, "type": "linkedin"}).json()["total"]
+    n_news = c.get("/api/news/stories", params={**w, "type": "news"}).json()["total"]
+    both = c.get("/api/news/stories", params={**w, "type": "linkedin,news"}).json()["total"]
+    assert n_li >= 1 and n_news >= 1 and max(n_li, n_news) <= both <= n_li + n_news and both <= total
+    assert c.get("/api/news/stories", params={**w, "type": "linkedin,bogus"}).status_code == 422
+    n_ph = c.get("/api/news/stories", params={**w, "category": "phishing"}).json()["total"]
+    n_rw = c.get("/api/news/stories", params={**w, "category": "ransomware"}).json()["total"]
+    both_c = c.get("/api/news/stories", params={**w, "category": "phishing,ransomware"}).json()["total"]
+    assert n_ph >= 1 and max(n_ph, n_rw) <= both_c <= n_ph + n_rw
+    assert c.get("/api/news/stories", params={**w, "category": "phishing,nope"}).status_code == 422
+    assert c.get("/api/news/stories", params={**w, "actor": ",".join(f"actor:x{i}" for i in range(31))}).status_code == 422
+    sm = c.get("/api/news/summary", params={**w, "type": "linkedin,news", "category": "phishing,ransomware"}).json()
+    assert sm["totals"]["stories"] == c.get("/api/news/stories", params={**w, "type": "linkedin,news", "category": "phishing,ransomware"}).json()["total"]
+
+    fx = c.get("/api/news/facets", params=w).json()
+    assert fx["total"] == total and [f["key"] for f in fx["facets"]] == ["type", "category", "actor"]
+    cnt = {f["key"]: {v["v"]: v["n"] for v in f["values"]} for f in fx["facets"]}
+    assert cnt["type"]["linkedin"] == n_li and cnt["type"]["news"] == n_news and cnt["category"]["phishing"] == n_ph
+    assert [f["label"] for f in fx["facets"]] == ["source", "category", "group"]
+    # a facet's counts leave out its own selection and keep the others'
+    sel = c.get("/api/news/facets", params={**w, "type": "linkedin", "category": "phishing"}).json()
+    cs = {f["key"]: {v["v"]: v["n"] for v in f["values"]} for f in sel["facets"]}
+    both_ticks = c.get("/api/news/stories", params={**w, "type": "linkedin", "category": "phishing"}).json()["total"]
+    assert sel["total"] == both_ticks
+    assert cs["type"]["news"] == c.get("/api/news/stories", params={**w, "type": "news", "category": "phishing"}).json()["total"]
+    assert cs["category"]["ransomware"] == c.get("/api/news/stories", params={**w, "type": "linkedin", "category": "ransomware"}).json()["total"] \
+        or "ransomware" not in cs["category"]
+    # a ticked value with no stories stays listed so it can be unticked
+    z = c.get("/api/news/facets", params={**w, "type": "linkedin", "category": "ransomware,phishing"}).json()
+    assert {v["v"] for f in z["facets"] if f["key"] == "category" for v in f["values"]} >= {"ransomware", "phishing"}
+    assert c.get("/api/news/facets", params={**w, "category": "nope"}).status_code == 422

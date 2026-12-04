@@ -16,6 +16,7 @@ App.pages.news = (() => {
   // source types with at least one document in the database (until a feed of that kind returns something, its
   // type is left out of the filter and the chart instead of showing as an empty "(0)")
   const haveType = (k) => !!((App.meta && App.meta.news && App.meta.news.last_by_type) || {})[k];
+  const csv = (v) => (v ? String(v).split(",").map((x) => x.trim()).filter(Boolean) : []);
   const typeChip = (t, text) => App.h("span", { class: `stype ${t}` }, App.h("i", { "aria-hidden": "true" }), text ?? TYPE[t]?.short ?? t);
 
   async function render(main, st) {
@@ -24,7 +25,7 @@ App.pages.news = (() => {
     const p = st.params;
     const filt = { type: p.type, category: p.category, actor: p.actor, q: p.q };
     const sort = p.sort || "score";
-    const [sm, feeds] = await Promise.all([api("/news/summary", { ...win(), ...filt }), api("/news/feeds")]);
+    const [sm, feeds, fx] = await Promise.all([api("/news/summary", { ...win(), ...filt }), api("/news/feeds"), api("/news/facets", { ...win(), ...filt })]);
     main.replaceChildren();
     const t = sm.totals;
     const ch = fmt.change(t.stories, t.prior_stories, t.prior_comparable);
@@ -63,7 +64,7 @@ App.pages.news = (() => {
     main.appendChild(callout);
 
     // filters: one row above everything they change
-    main.appendChild(filterBar(sm, filt));
+    main.appendChild(filterBar(fx, filt));
 
     const facts = h("dl", { class: "facts" },
       fact(fmt.int(t.stories), "stories", ch ? h("span", { class: ch.cls, text: ch.c != null ? ` (${ch.text} on the previous period)` : ` (previous period: ${fmt.int(t.prior_stories)})` }) : null),
@@ -75,7 +76,8 @@ App.pages.news = (() => {
 
     const grid = h("div", { class: "grid" });
     main.appendChild(grid);
-    const series = TYPES.filter((x) => filt.type ? x.key === filt.type : haveType(x.key));
+    const tset = csv(filt.type);
+    const series = TYPES.filter((x) => tset.length ? tset.includes(x.key) : haveType(x.key));
 
     const p1 = Charts.panel(grid, { title: "Coverage over time",
       note: `${sm.series.granularity === "month" ? "Monthly" : sm.series.granularity === "week" ? "Weekly" : "Daily"} documents by source type, on the day each was published. A ThreatCluster digest is one document standing for every outlet it groups. Click a bar to narrow the window to it.`,
@@ -97,7 +99,7 @@ App.pages.news = (() => {
       table: () => ({ columns: [{ key: "label", label: "Category" }, { key: "stories", label: "Stories", align: "r", fmt: fmt.int },
         { key: "prior", label: "Previous period", align: "r", fmt: fmt.int }], rows: sm.categories }) });
     Charts.hbars(pc.body, sm.categories.map((c) => ({ ...c, name: c.label, value: c.stories })), {
-      href: (r) => href("news", "", { ...filt, category: r.id === filt.category ? null : r.id, sort: p.sort }),
+      href: (r) => href("news", "", { ...filt, category: csv(filt.category).length === 1 && filt.category === r.id ? null : r.id, sort: p.sort }),
       sub: (r) => { const c = fmt.change(r.stories, r.prior, t.prior_comparable); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
     const pa = Charts.panel(right, { title: "Groups in the news",
@@ -123,27 +125,39 @@ App.pages.news = (() => {
     return h("div", {}, h("dt", { class: "sr-only", text: label }), h("dd", {}, h("b", {}, value), h("span", { text: ` ${label}` }), extra || null));
   }
 
-  function filterBar(sm, filt) {
+  // The filter pill (facets.js). Ticking does not re-render the page, which would close the popover under the reader's hand:
+  // it asks /news/facets what each option would leave and what the result would be, and the popover's last button says so
+  // ("Show 132 stories"). Pressing it, or closing the popover with the ticks changed, applies them (a new URL).
+  function filterBar(fx, filt) {
     const { h, fmt } = App;
     const bar = h("form", { class: "filters", role: "search", "aria-label": "Filter stories", onsubmit: (e) => { e.preventDefault(); apply(); } });
-    const typeSel = h("select", { id: "nf-type" }, h("option", { value: "", text: "All sources" }),
-      ...TYPES.filter((x) => haveType(x.key) || filt.type === x.key).map((x) => h("option", { value: x.key, text: `${x.label} (${fmt.int(sm.totals.by_type[x.key] || 0)})`, selected: filt.type === x.key })));
-    const cats = [...sm.categories];
-    if (filt.category && !cats.some((c) => c.id === filt.category)) cats.push({ id: filt.category, label: filt.category, stories: 0 });
-    const catSel = h("select", { id: "nf-cat" }, h("option", { value: "", text: "All categories" }),
-      ...cats.map((c) => h("option", { value: c.id, text: `${c.label} (${fmt.int(c.stories)})`, selected: filt.category === c.id })));
-    const acts = [...sm.actors];
-    if (filt.actor && !acts.some((a) => a.id === filt.actor)) acts.unshift({ id: filt.actor, name: filt.actor.replace(/^actor:/, ""), stories: 0 });
-    const actSel = h("select", { id: "nf-actor" }, h("option", { value: "", text: "All groups" }),
-      ...acts.map((a) => h("option", { value: a.id, text: `${a.name} (${fmt.int(a.stories)})`, selected: filt.actor === a.id })));
+    const applied = { type: csv(filt.type), category: csv(filt.category), actor: csv(filt.actor) };
     const q = h("input", { id: "nf-q", type: "search", value: filt.q || "", placeholder: "Words in the headline or summary", maxlength: 100 });
-    const apply = () => App.go("news", "", { ...App.state.params, type: typeSel.value || null, category: catSel.value || null,
-      actor: actSel.value || null, q: q.value.trim() || null });
-    [typeSel, catSel, actSel].forEach((el) => el.addEventListener("change", apply));
+    let fac = null, total = fx.total, seq = 0;
+    const toFacets = (list) => list.map((f) => ({ key: f.key, label: f.label, values: f.values.map((v) => ({ v: v.v, n: v.n,
+      label: f.key === "type" ? (TYPE[v.v] || {}).label || v.label : v.label, color: f.key === "type" && TYPE[v.v] ? TYPE[v.v].color : undefined })) }));
+    const params = (sel) => Object.fromEntries(["type", "category", "actor"].map((k) => [k, sel[k] && sel[k].size ? [...sel[k]].join(",") : null]));
+    const same = (sel) => ["type", "category", "actor"].every((k) => { const a = applied[k], b = sel[k] || new Set(); return a.length === b.size && a.every((x) => b.has(x)); });
+    const apply = () => {
+      const sel = fac.selected();
+      App.go("news", "", { ...App.state.params, ...params(sel), q: q.value.trim() || null });
+    };
+    fac = App.Facets.mount({ id: "news-filter", label: "Filter stories", facets: toFacets(fx.facets), selected: applied, findAbove: 12,
+      onChange: async (sel) => {
+        const my = ++seq;
+        try {
+          const r = await App.api("/news/facets", { ...App.win(), ...params(sel), q: q.value.trim() || null }, { track: false });
+          if (my !== seq) return;
+          total = r.total;
+          fac.setFacets(toFacets(r.facets));
+        } catch (e) { if (e.name === "AbortError" || my !== seq) return; total = null; }
+        fac.refreshFooter();
+      },
+      onClose: () => { if (!same(fac.selected())) apply(); },
+      footer: () => (total == null ? "" : h("button", { class: "btn small", type: "button", disabled: total === 0, onclick: apply,
+        text: total === 0 ? "No stories match" : `Show ${fmt.plural(total, "story", "stories")}` })) });
     bar.append(
-      h("div", { class: "field" }, h("label", { for: "nf-type", text: "Source" }), typeSel),
-      h("div", { class: "field" }, h("label", { for: "nf-cat", text: "Category" }), catSel),
-      h("div", { class: "field" }, h("label", { for: "nf-actor", text: "Group" }), actSel),
+      h("div", { class: "field bub-anchor" }, fac.wrap, fac.pop),
       h("div", { class: "field grow" }, h("label", { for: "nf-q", text: "Search" }), q),
       h("button", { class: "btn", type: "submit", text: "Apply" }));
     if (filt.type || filt.category || filt.actor || filt.q) {

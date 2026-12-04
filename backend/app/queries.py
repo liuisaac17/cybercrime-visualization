@@ -400,15 +400,79 @@ def sectors(snap: Snapshot, start, end, actor=None) -> dict:
             "rows": [{"id": k, "name": SECTOR_LABELS.get(k, k), "claims": n} for k, n in c.most_common()]}
 
 
-def claims_list(snap: Snapshot, start, end, actor=None, country=None, sector=None, q=None, limit=100, offset=0) -> dict:
-    rows = [r for r in window(snap, start, end) if (not actor or r[2] == actor) and (not country or r[3] == country)
-            and (not sector or r[4] == sector) and (not q or q.lower() in (r[5] or "").lower())]
+NOT_RECORDED = "-"           # the filter value for "no country" / "no sector recorded"
+
+
+def _sel(v) -> frozenset | None:
+    """One value, a comma-separated string or a list of values -> a set (None when nothing is selected)."""
+    if v is None:
+        return None
+    parts = v.split(",") if isinstance(v, str) else v
+    s = frozenset(x.strip() for x in parts if x and x.strip())
+    return s or None
+
+
+def _hit(sel: frozenset | None, v) -> bool:
+    return sel is None or v in sel or (NOT_RECORDED in sel and not v)
+
+
+def _claim_filters(snap: Snapshot, actor, country, sector, seen) -> tuple:
+    """(actors, countries, sectors, source-mask of the selected crawlers): any-of within a field, all fields together."""
+    names = _sel(seen)
+    mask = None if names is None else sum(1 << i for i, n in enumerate(snap.sources) if n in names)
+    return _sel(actor), _sel(country), _sel(sector), mask
+
+
+def _claim_oks(r: tuple, flt: tuple) -> tuple[bool, bool, bool, bool]:
+    a, c, s, m = flt
+    return _hit(a, r[2]), _hit(c, r[3]), _hit(s, r[4]), m is None or bool(r[7] & m)
+
+
+def claims_list(snap: Snapshot, start, end, actor=None, country=None, sector=None, q=None, limit=100, offset=0, seen=None) -> dict:
+    flt = _claim_filters(snap, actor, country, sector, seen)
+    ql = q.lower() if q else None
+    rows = [r for r in window(snap, start, end) if all(_claim_oks(r, flt)) and (not ql or ql in (r[5] or "").lower())]
     rows.reverse()
     page = rows[offset:offset + limit]
     return {"total": len(rows), "rows": [{"date": r[0], "claim": r[1], "actor": r[2],
                                           "actor_name": snap.actors.get(r[2], {}).get("name", r[2]), "victim": r[5],
                                           "country": r[3], "sector": r[4], "org": r[6], "sources": srcs(snap, r[7]),
                                           "posts": r[8]} for r in page]}
+
+
+def claims_facets(snap: Snapshot, start, end, actor=None, country=None, sector=None, q=None, seen=None) -> dict:
+    """The filter popover's options for the claims list. Each facet counts the claims in the window (and matching `q`) that
+    pass every OTHER facet's selection but not its own, so a reader can add to a facet without it collapsing to what is
+    already ticked. A value with no claims is listed only when it is ticked (so it can be unticked)."""
+    flt = _claim_filters(snap, actor, country, sector, seen)
+    ql = q.lower() if q else None
+    keys = ("actor", "country", "sector", "seen")
+    counts = {k: Counter() for k in keys}
+    total = 0
+    for r in window(snap, start, end):
+        if ql and ql not in (r[5] or "").lower():
+            continue
+        ok = _claim_oks(r, flt)
+        if all(ok):
+            total += 1
+        vals = ((r[2],), (r[3] or NOT_RECORDED,), (r[4] or NOT_RECORDED,), srcs(snap, r[7]))
+        for i, k in enumerate(keys):
+            if all(ok[j] for j in range(4) if j != i):
+                counts[k].update(vals[i])
+    names = _sel(seen) or frozenset()
+    ticked = {"actor": flt[0] or frozenset(), "country": flt[1] or frozenset(), "sector": flt[2] or frozenset(), "seen": names}
+    label = {"actor": lambda v: snap.actors.get(v, {}).get("name", v),
+             "country": lambda v: "Not recorded" if v == NOT_RECORDED else country_name(v),
+             "sector": lambda v: "Not recorded" if v == NOT_RECORDED else SECTOR_LABELS.get(v, v),
+             "seen": lambda v: v}
+    heads = {"actor": "group", "country": "country", "sector": "sector", "seen": "seen by"}
+    out = []
+    for k in keys:
+        vs = {v for v, n in counts[k].items() if n} | set(ticked[k])
+        rows = [{"v": v, "label": label[k](v), "n": counts[k].get(v, 0)} for v in vs]
+        rows.sort(key=lambda x: (-x["n"], x["label"].lower()))
+        out.append({"key": k, "label": heads[k], "values": rows})
+    return {"total": total, "facets": out}
 
 
 def coverage(snap: Snapshot, start, end) -> dict:

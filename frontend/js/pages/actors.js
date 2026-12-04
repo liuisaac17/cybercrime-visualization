@@ -10,25 +10,39 @@ App.pages.actors = {
 
   async directory(main, st) {
     const { h, fmt, api, win, href } = App;
-    const kind = st.params.kind || "";
-    const res = await api("/actors", { ...win(), kind: kind || null });
+    const res = await api("/actors", win());
     main.replaceChildren();
     App.head(main, "Actors", `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window`,
       `Each row is one actor after entity resolution: leak-site names from different crawlers, MITRE ATT&CK groups and software, MISP families, the Ransomware Tool/Vulnerability Matrices and names used in news are merged when the evidence says they are the same. ${fmt.int(res.total)} actors in all.`);
-    const bar = h("div", { class: "tablebar" });
-    const q = h("input", { type: "search", placeholder: "Filter by name or alias", "aria-label": "Filter actors by name or alias", maxlength: 80 });
-    const sel = h("select", { "aria-label": "Kind of actor" },
-      h("option", { value: "", text: "Ransomware and threat groups" }), h("option", { value: "ransomware", text: "Ransomware operations" }),
-      h("option", { value: "threat-group", text: "Threat groups (ATT&CK)" }));
-    sel.value = kind;
-    sel.addEventListener("change", () => App.go("actors", "", { kind: sel.value || null }));
-    bar.append(q, sel);
+    // The filter pill (facets.js), applied in the browser: the whole directory is fetched once. Counts follow the same rule as
+    // the server's facets: each facet counts the rows that pass the search and every OTHER facet's ticks, not its own.
+    const FACETS = [
+      { key: "kind", label: "kind", opts: [["ransomware", "Ransomware operation", (r) => r.kind === "ransomware"],
+        ["threat-group", "Threat group (ATT&CK)", (r) => r.kind === "threat-group"]] },
+      { key: "act", label: "activity", opts: [["window", "Posted claims in this window", (r) => r.claims > 0],
+        ["quiet", "No claims in this window", (r) => r.claims === 0 && r.claims_all > 0], ["never", "Never on a leak site", (r) => r.claims_all === 0]] },
+      { key: "ev", label: "evidence", opts: [["ttps", "Has tools, TTPs or CVEs", (r) => r.ttps > 0], ["review", "Needs a review", (r) => !!r.review],
+        ["none", "Neither", (r) => !(r.ttps > 0) && !r.review]] },
+    ];
+    const csv = (v) => (v ? String(v).split(",").map((x) => x.trim()).filter(Boolean) : []);
+    const initial = Object.fromEntries(FACETS.map((f) => [f.key, csv(st.params[f.key])]));
+    const q = h("input", { class: "bub-search", type: "search", placeholder: "search names and aliases…", autocomplete: "off", maxlength: 80,
+      "aria-label": "Filter actors by name or alias" });
+    const nameOk = (r, f) => !f || r.name.toLowerCase().includes(f) || (r.alias_text || "").includes(f);
+    const passes = (r, sel, skip, f) => nameOk(r, f) && FACETS.every((x) => x.key === skip || !sel[x.key].size || x.opts.some(([v, , t]) => sel[x.key].has(v) && t(r)));
+    const facetsFor = (sel, f) => FACETS.map((x) => ({ key: x.key, label: x.label, values: x.opts.map(([v, label, t]) => ({ v, label, color: "var(--k-actor)",
+      n: res.rows.filter((r) => t(r) && passes(r, sel, x.key, f)).length })) }));
+    const fac = App.Facets.mount({ id: "actors-filter", label: "Filter actors", facets: facetsFor(Object.fromEntries(FACETS.map((x) => [x.key, new Set(initial[x.key])])), ""),
+      selected: initial, onChange: (sel) => { for (const x of FACETS) App.setParam(x.key, [...sel[x.key]].join(",") || null); refresh(); } });
+    const controls = h("div", { class: "bub-controls" }, fac.wrap, fac.pop, q);
+    const status = h("p", { class: "claims-status", role: "status" });
     const box = h("div", { class: "scroll", style: { maxHeight: "none" } });
-    const panel = h("section", { class: "panel" }, bar, box);
+    const panel = h("section", { class: "panel" }, controls, status, box);
     main.appendChild(panel);
     const draw = () => {
-      const f = q.value.trim().toLowerCase();
-      const rows = res.rows.filter((r) => !f || r.name.toLowerCase().includes(f));
+      const f = q.value.trim().toLowerCase(), sel = fac.selected();
+      const rows = res.rows.filter((r) => passes(r, sel, null, f));
+      status.textContent = `Showing ${fmt.int(rows.length)} of ${fmt.int(res.rows.length)} actors`;
       box.replaceChildren();
       Charts.renderTable(box, { rows, onRow: (r) => App.go("actors", r.id), initialSort: { key: "claims", dir: -1 }, columns: [
         { key: "name", label: "Actor", render: (r) => h("span", {}, App.kindChip(r.kind === "threat-group" ? "group" : "actor", ""), " ", h("a", { href: href("actors", r.id), text: r.name })) },
@@ -39,8 +53,9 @@ App.pages.actors = {
         { key: "aliases", label: "Names", align: "r", fmt: fmt.int },
         { key: "review", label: "Check", render: (r) => r.review ? h("span", { class: "tag", title: r.review, "aria-label": `Needs review: ${r.review}`, text: "review" }) : "" }] });
     };
+    const refresh = () => { fac.setFacets(facetsFor(fac.selected(), q.value.trim().toLowerCase())); draw(); };
     let t = null;
-    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(draw, 150); });
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 150); });
     draw();
   },
 

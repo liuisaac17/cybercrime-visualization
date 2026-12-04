@@ -47,83 +47,37 @@ const Bubbles = (() => {
       load();
     } }, SOURCES.map(([k, text]) => h("option", { value: k, text, selected: k === st.source })));
     const sizePill = h("label", { class: "pill", for: `${id}-src` }, h("b", { text: "size:" }), sel);
-    const badge = h("span", { class: "badge hidden", "aria-hidden": "true" });
-    const badgeSr = h("span", { class: "sr-only" });
-    const btn = h("button", { class: "pill", type: "button", "aria-expanded": "false", "aria-controls": `${id}-pop`, onclick: () => setOpen(!st.open, false) },
-      h("b", { text: "filter" }), badge, badgeSr);
-    const pop = h("div", { class: "bub-pop hidden", id: `${id}-pop`, role: "group", "aria-label": "Filter breaches" });
+    // the filter pill and popover are the shared component (facets.js); bubbles feeds it the facets of the data on screen
+    const fac = App.Facets.mount({ id: `${id}-f`, label: "Filter breaches", facets: [], findAbove: Infinity,      // no find box here: nothing visible changes
+      onChange: (sel) => { st.filt = { sector: sel.sector || new Set(), method: sel.method || new Set() }; paintCounts(); draw(); announceShown(); } });
+    const btn = fac.button, pop = fac.pop;
     const search = h("input", { class: "bub-search", type: "search", placeholder: "search…", autocomplete: "off",
       "aria-label": "Highlight breaches by organisation name", oninput: () => { st.q = search.value.trim().toLowerCase(); applySearch(true); } });
-    const controls = h("div", { class: "bub-controls" }, sizePill, h("div", { class: "bub-filter" }, btn), pop, search);
+    const controls = h("div", { class: "bub-controls" }, sizePill, fac.wrap, pop, search);
     const meta = h("p", { class: "bub-meta" });
     const legend = h("ul", { class: "bub-legend", "aria-label": "Bubble colours: method" });
     const stage = h("div", { class: "bub-stage" });
     p.body.replaceChildren(h("div", { class: "bub" }, meta, controls, legend, stage));
 
-    // ---- filter popover
-    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false, true); } };
-    const onDoc = (e) => {
-      if (!controls.isConnected) { cleanup(); return; }
-      if (!controls.contains(e.target)) setOpen(false, true);
-    };
-    function cleanup() { document.removeEventListener("keydown", onKey, true); document.removeEventListener("mousedown", onDoc, true); }
-    function setOpen(on, refocus) {
-      st.open = on;
-      pop.classList.toggle("hidden", !on);
-      btn.setAttribute("aria-expanded", String(on));
-      cleanup();
-      if (on) { document.addEventListener("keydown", onKey, true); document.addEventListener("mousedown", onDoc, true); }
-      else if (refocus) btn.focus();
-    }
-    const activeCount = () => st.filt.sector.size + st.filt.method.size;
-    function paintBadge() {
-      const n = activeCount();
-      badge.textContent = n ? String(n) : "";
-      badge.classList.toggle("hidden", !n);
-      badgeSr.textContent = n ? ` (${n} active)` : "";
-    }
+    // ---- filter popover (see facets.js)
     // Poka-yoke: each option shows how many breaches it would leave given the other filter, and one that would leave none is
     // disabled (unless it is already ticked, so it can be unticked): the filters can never produce an empty chart.
     function paintCounts() {
       const d = st.data;
       if (!d) return;
-      const items = d.years.flatMap((y) => y.items);
-      for (const c of st.checks) {
-        const other = c.key === "sector" ? "method" : "sector";
-        const n = items.filter((i) => i[c.key] === c.v && (!st.filt[other].size || st.filt[other].has(i[other]))).length;
-        c.cnt.textContent = ` (${fmt.int(n)})`;
-        const off = n === 0 && !c.input.checked;
-        c.input.disabled = off;
-        c.label.classList.toggle("off", off);
+      const items = d.years.flatMap((y) => y.items), counts = {};
+      for (const f of d.facets) {
+        const other = f.key === "sector" ? "method" : "sector";
+        counts[f.key] = Object.fromEntries(f.values.map((v) => [v, items.filter((i) => i[f.key] === v && (!st.filt[other].size || st.filt[other].has(i[other]))).length]));
       }
-      if (st.clear) st.clear.disabled = activeCount() === 0;
+      fac.setCounts(counts);
     }
     function buildPop(d) {
-      const sets = [];
-      st.checks = [];
-      for (const f of d.facets) {
-        const set = st.filt[f.key];
-        const list = h("div", { class: "bub-list" }, f.values.map((v) => {
-          const input = h("input", { type: "checkbox", name: `${id}-${f.key}`, value: v,
-            onchange: () => { if (input.checked) set.add(v); else set.delete(v); paintBadge(); paintCounts(); draw(); announceShown(); } });
-          input.style.setProperty("--dot", f.key === "method" ? st.colors.get(v) || "var(--ink)" : "var(--ink)");
-          const cnt = h("span", { class: "n" });
-          const label = h("label", {}, input, h("span", {}, h("span", { text: v }), cnt));
-          st.checks.push({ key: f.key, v, input, label, cnt });
-          return label;
-        }));
-        sets.push(h("fieldset", {}, h("legend", { text: f.label }), list));
-      }
-      st.clear = h("button", { class: "linklike bub-foot", type: "button", text: "Clear filters", onclick: clearFilters });
-      pop.replaceChildren(...sets, st.clear);
-      paintBadge();
+      fac.setFacets(d.facets.map((f) => ({ key: f.key, label: f.label,
+        values: f.values.map((v) => ({ v, label: v, color: f.key === "method" ? st.colors.get(v) || "var(--ink)" : "var(--ink)" })) })), { reset: true });
       paintCounts();
     }
-    function clearFilters() {
-      st.filt.sector.clear(); st.filt.method.clear();
-      pop.querySelectorAll("input").forEach((i) => { i.checked = false; });
-      paintBadge(); paintCounts(); draw(); announceShown();
-    }
+    function clearFilters() { fac.clear(); }
 
     // ---- data
     const visible = (i) => (!st.filt.sector.size || st.filt.sector.has(i.sector)) && (!st.filt.method.size || st.filt.method.has(i.method));
@@ -379,7 +333,7 @@ const Bubbles = (() => {
 
     // re-lay out when the panel's width changes
     const ro = new ResizeObserver((entries) => {
-      if (!stage.isConnected) { ro.disconnect(); cleanup(); return; }
+      if (!stage.isConnected) { ro.disconnect(); fac.destroy(); return; }
       const w = Math.floor(entries[0].contentRect.width);
       if (w > 0 && w !== st.W && st.data) draw();
     });

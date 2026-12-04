@@ -132,40 +132,69 @@ App.pages.overview = {
         onRow: (r) => App.go("overview", "", { sector: r.id }), caption: "Claims by sector. Press Enter on a row to list its claims." }) });
     Charts.hbars(p5.body, sect.rows.slice(0, 14).map((r) => ({ ...r, value: r.claims })), { kind: "victim", href: (r) => href("overview", "", { sector: r.id }) });
 
-    // the claims themselves
-    const sectorName = Object.fromEntries(sect.rows.map((r) => [r.id, r.name]));
+    // the claims themselves: the filter pill (facets.js) applies at once, server-side; the search box narrows by victim name
     const p6 = Charts.panel(grid, { title: "Claims", note: "Newest first. A claim merges the same post seen by several crawlers." });
-    const bar = h("div", { class: "tablebar" });
-    const q = h("input", { type: "search", placeholder: "Filter by victim name", "aria-label": "Filter claims by victim name", maxlength: 100 });
-    const filterNote = h("span", { class: "muted", role: "status" });
-    bar.append(q, filterNote);
+    const KEYS = ["actor", "country", "sector", "seen"], PARAM = { actor: "group", country: "country", sector: "sector", seen: "seen" };
+    const csv = (v) => (v ? String(v).split(",").map((x) => x.trim()).filter(Boolean) : []);
+    const region = (code) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code) || code; } catch (e) { return code; } };
+    const initial = Object.fromEntries(KEYS.map((k) => [k, csv(st.params[PARAM[k]])]));
+    const q = h("input", { class: "bub-search", type: "search", placeholder: "search victims…", autocomplete: "off", maxlength: 100,
+      "aria-label": "Filter claims by victim name" });
+    const labels = {};                                       // facet key -> { value: label }, for the status line and the Sector column
+    const toFacets = (fx) => fx.map((f) => {
+      labels[f.key] = Object.fromEntries(f.values.map((v) => [v.v, v.label]));
+      return { key: f.key, label: f.label, values: f.values.map((v) => ({ v: v.v, n: v.n,
+        label: f.key === "country" && v.v !== "-" ? region(v.v) : v.label })) };
+    });
+    const apiParams = () => {
+      const sel = fac ? fac.selected() : Object.fromEntries(KEYS.map((k) => [k, new Set(initial[k])]));
+      return Object.fromEntries(KEYS.map((k) => [k, sel[k] && sel[k].size ? [...sel[k]].join(",") : null]));
+    };
+    let fac = null;
+    const [fx0, first] = await Promise.all([api("/claims/facets", { ...w, ...apiParams() }), api("/claims", { ...w, limit: 100, ...apiParams() })]);
+    fac = App.Facets.mount({ id: "claims-filter", label: "Filter claims", facets: toFacets(fx0.facets), selected: initial,
+      onChange: () => { sync(); schedule(); } });
+    const controls = h("div", { class: "bub-controls" }, fac.wrap, fac.pop, q);
+    const status = h("p", { class: "claims-status", role: "status" });
     const box = h("div", { class: "scroll" });
     const pager = h("div", { class: "pager" });
-    p6.body.append(bar, box, pager);
-    let offset = 0;
-    const load = async () => {
-      const res = await api("/claims", { ...w, q: q.value.trim(), limit: 100, offset, country: st.params.country, sector: st.params.sector });
+    p6.body.append(controls, status, box, pager);
+    let offset = 0, seq = 0, total = first.total;
+    const sectorName = (id) => (labels.sector && labels.sector[id]) || (Object.fromEntries(sect.rows.map((r) => [r.id, r.name]))[id]) || id || "";
+    const sync = () => { const p = apiParams(); for (const k of KEYS) App.setParam(PARAM[k], p[k]); };    // reload, back and share keep the filter
+    const paintStatus = () => {
+      const sel = fac.selected(), parts = KEYS.filter((k) => sel[k] && sel[k].size)
+        .map((k) => `${fx0.facets.find((f) => f.key === k).label}: ${[...sel[k]].map((v) => (k === "country" && v !== "-" ? region(v) : (labels[k] && labels[k][v]) || v)).join(", ")}`);
+      status.replaceChildren(...(parts.length ? [`Showing ${fmt.int(total)} claims · ${parts.join(" · ")} `,
+        h("button", { class: "linklike", type: "button", text: "Clear filters", onclick: () => fac.clear() })] : []));
+    };
+    const draw = (res) => {
+      total = res.total;
       box.replaceChildren();
       Charts.renderTable(box, { sortable: false, rows: res.rows, columns: [
         { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" },
         { key: "victim", label: "Victim", render: (r) => h("span", {}, r.victim, App.officialBadge(r.official)) },
         { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
-        { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName[r.sector] || r.sector || "" },
+        { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName(r.sector) },
         { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
       pager.replaceChildren(
         h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - 100); load(); }, text: "Newer" }),
         h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + 100, res.total))} of ${fmt.int(res.total)}` }),
         h("button", { type: "button", disabled: offset + 100 >= res.total, onclick: () => { offset += 100; load(); }, text: "Older" }));
+      paintStatus();
     };
-    if (st.params.country || st.params.sector) {
-      // the country's name even when the window has no claims from it (the rows only list countries with claims)
-      const region = (code) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code); } catch (e) { return code; } };
-      filterNote.replaceChildren(`Only ${st.params.country ? (ctry.rows.find((r) => r.a2 === st.params.country)?.name || region(st.params.country)) : (sectorName[st.params.sector] || st.params.sector)}. `,
-        h("a", { href: href("overview", "", {}), text: "Show all" }));
-    }
+    // the options' counts and the list move together; a later answer never overwrites an earlier question's newer one
+    const load = async (withFacets) => {
+      const my = ++seq, p = { ...w, q: q.value.trim(), ...apiParams() };
+      const [fx, res] = await Promise.all([withFacets ? api("/claims/facets", p) : null, api("/claims", { ...p, limit: 100, offset })]);
+      if (my !== seq) return;
+      if (fx) fac.setFacets(toFacets(fx.facets));
+      draw(res);
+    };
     let tq = null;
-    q.addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => { offset = 0; load(); }, 250); });
-    await load();
-    if (st.params.country || st.params.sector) { p6.setOpen(true); p6.el.scrollIntoView({ block: "start" }); }
+    const schedule = () => { clearTimeout(tq); tq = setTimeout(() => { offset = 0; load(true); }, 150); };
+    q.addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => { offset = 0; load(true); }, 250); });
+    draw(first);
+    if (KEYS.some((k) => initial[k].length)) { p6.setOpen(true); p6.el.scrollIntoView({ block: "start" }); }
   },
 };

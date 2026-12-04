@@ -1,80 +1,154 @@
 // "More to explore": three related-page cards under every page, each with a flat decorative thumbnail.
 // The section is a sibling of <main> (not inside the node the pages replace), so a page render never wipes it; the
 // onRender hook rebuilds it on every route render so the links carry the current time window.
-// Thumbnails are static, hard-coded or packed with d3 from fixed numbers: nothing random, nothing at runtime that varies.
+// Thumbnails are static: fixed coordinates or fixed formulas, nothing random, nothing at runtime that varies.
 // Colours come from the classes in app.css (.th .f-actor ...), never from SVG attributes.
 const Explore = (() => {
   const { h } = App;
   const NS = "http://www.w3.org/2000/svg";
 
-  const circle = (cx, cy, r, cls, extra = "") => `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" class="${cls}" ${extra}/>`;
-  const rect = (x, y, w, hh, cls, extra = "") => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="${cls}" ${extra}/>`;
-
-  // a packed cluster of circles from fixed radii, scaled to fit a circle of radius `fit` around (cx, cy)
-  function packed(radii, cx, cy, fit, cls, extra = () => "") {
-    const cs = radii.map((r) => ({ r }));
-    d3.packSiblings(cs);
-    const enc = d3.packEnclose(cs), k = fit / enc.r;
-    return cs.map((c, i) => circle(cx + (c.x - enc.x) * k, cy + (c.y - enc.y) * k, c.r * k, cls(i), extra(i))).join("");
-  }
+  // One shared drawing grammar, so the eight read as a set: white panels (rx 6, stroke 1.5), text drawn as bars (ink headings,
+  // grey body lines, never <text>), one data hue per thumbnail (the page's own key colour) with the select yellow only for
+  // "highlighted / selected", round caps and joins, the page's sidebar icon in a badge at the top-left, fixed coordinates.
+  const f1 = (n) => String(+n.toFixed(1));
+  const circle = (cx, cy, r, cls, extra = "") => `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r)}" class="${cls}" ${extra}/>`;
+  const rect = (x, y, w, hh, cls, extra = "") => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${f1(hh)}" class="${cls}" ${extra}/>`;
+  const path = (d, cls, extra = "") => `<path d="${d}" class="${cls}" ${extra}/>`;
+  const line = (x1, y1, x2, y2, cls, sw = 2) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}" stroke-width="${sw}"/>`;
+  const panel = (x, y, w, hh) => rect(x, y, w, hh, "f-surface s-rule", 'rx="6" stroke-width="1.5"');
+  const ink = (x, y, w, hh = 5) => rect(x, y, w, hh, "f-ink", `rx="${hh / 2}"`);              // headings, numbers
+  const grey = (x, y, w) => rect(x, y, w, 4, "f-axis", 'rx="2" fill-opacity=".45"');          // body lines
+  const hexagon = (x, y, r) => path(`M${f1(x + r)} ${f1(y)}L${f1(x + r / 2)} ${f1(y + r * 0.866)}L${f1(x - r / 2)} ${f1(y + r * 0.866)}L${f1(x - r)} ${f1(y)}L${f1(x - r / 2)} ${f1(y - r * 0.866)}L${f1(x + r / 2)} ${f1(y - r * 0.866)}Z`, "f-cve s-surface", 'stroke-width="2"');
+  const badge = (page) => circle(30, 28, 15, "f-surface s-rule", 'stroke-width="1.5"') + `<g class="th-ico"><use href="#i-${page}" x="20" y="18" width="20" height="20"/></g>`;
 
   const THUMBS = {
-    overview: () => [0, 1, 2].map((i) => rect(12 + i * 46, 12, 40, 26, "f-surface s-rule", 'rx="4"') + rect(18 + i * 46, 18, 18, 4, "f-axis", 'rx="2"') + rect(18 + i * 46, 27, 28 - i * 4, 5, "f-ink", 'rx="2"')).join("") +
-      '<path d="M100 104 147 90 194 76 241 56 288 32 V108 H100Z" class="f-actor" fill-opacity=".18"/>' +
-      '<path d="M100 104 147 90 194 76 241 56 288 32" class="f-none s-actor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>' +
-      [[100, 104], [147, 90], [194, 76], [241, 56], [288, 32]].map(([x, y]) => circle(x, y, 5, "f-surface s-actor", 'stroke-width="3"')).join(""),
+    // KPI tiles | a rising area chart | "most active groups" bars
+    overview: () => {
+      let out = badge("overview");
+      [[14, 48], [64, 48], [14, 80], [64, 80]].forEach(([x, y], i) => {
+        out += panel(x, y, 44, 28) + grey(x + 6, y + 6, 22) + ink(x + 6, y + 14, [26, 18, 30, 22][i], 8);
+      });
+      out += panel(118, 14, 144, 92) + ink(128, 24, 52);
+      const pts = [[130, 90], [160, 82], [190, 70], [222, 52], [252, 36]];
+      out += path(`M130 96L${pts.map((p) => p.join(" ")).join("L")}L252 96Z`, "f-actor", 'fill-opacity=".18"');
+      out += path(`M${pts.map((p) => p.join(" ")).join("L")}`, "f-none s-actor", 'stroke-width="2.5"');
+      out += circle(252, 36, 4.5, "f-surface s-actor", 'stroke-width="2.5"');
+      out += panel(272, 14, 74, 92) + ink(280, 24, 40);
+      [58, 44, 30, 20].forEach((w, i) => { out += rect(280, 40 + i * 16, w, 8, "f-actor", 'rx="4"'); });
+      return out;
+    },
 
-    news: () => [
-      ["f-news", [[52, 64, 20], [78, 48, 14], [84, 76, 16], [58, 36, 10], [100, 60, 9], [38, 90, 8]]],
-      ["f-research", [[146, 72, 22], [172, 54, 13], [174, 86, 15], [124, 48, 9], [150, 102, 8], [196, 68, 7]]],
-      ["f-social", [[236, 56, 20], [262, 78, 13], [214, 34, 10], [258, 36, 9], [238, 90, 11], [280, 56, 7]]],
-    ].map(([cls, cs]) => cs.map(([x, y, r]) => circle(x, y, r, `${cls} s-surface`, 'fill-opacity=".92" stroke-width="1.5"')).join("")).join(""),
+    // three article cards fanned (news / research / social), gathered into one story
+    news: () => {
+      const card = (cx, rot, cls) => {
+        const x = cx - 32, y = 40;
+        return `<g transform="rotate(${rot} ${cx} 106)">` + panel(x, y, 64, 66) +
+          path(`M${x} ${y + 5}A5 5 0 0 1 ${x + 5} ${y}H${x + 59}A5 5 0 0 1 ${x + 64} ${y + 5}Z`, cls) +
+          ink(x + 8, y + 14, 44) + grey(x + 8, y + 26, 48) + grey(x + 8, y + 34, 40) + grey(x + 8, y + 42, 32) + "</g>";
+      };
+      let out = badge("news") + card(108, -7, "f-news") + card(176, 7, "f-social") + card(142, 0, "f-research");
+      out += path("M214 50H228V94H214M228 72H252", "f-none s-edge", 'stroke-width="2"');
+      out += rect(252, 38, 88, 68, "f-surface s-rule", 'rx="16" stroke-width="1.5"');
+      out += rect(264, 54, 20, 14, "f-surface s-ink", 'rx="3" stroke-width="1.75"') + rect(268, 50, 20, 14, "f-surface s-ink", 'rx="3" stroke-width="1.75"') +
+        rect(272, 46, 20, 14, "f-surface s-ink", 'rx="3" stroke-width="1.75"');
+      out += ink(302, 52, 28) + grey(302, 64, 20);
+      out += circle(268, 86, 4.5, "f-news") + circle(284, 86, 4.5, "f-research") + circle(300, 86, 4.5, "f-social");
+      return out;
+    },
 
+    // a panel of text with highlighted words, and the watchlist eye with a notification dot
     watchlist: () => {
-      const hot = new Set(["0:6", "1:3", "1:14", "2:19", "3:9", "3:20"]);
-      let out = "";
-      for (let row = 0; row < 4; row++) for (let i = 0; i < 24; i++) {
-        const x = 18 + i * 11.6, y = 20 + row * 27;
-        out += hot.has(`${row}:${i}`) ? circle(x, y, 7, "f-select s-selink", 'stroke-width="1.5"') : circle(x, y, 2.5, "f-axis");
-      }
+      let out = badge("watchlist") + panel(56, 14, 152, 92);
+      const lines = [[118, null], [100, [40, 28]], [124, null], [90, [52, 24]], [112, [20, 30]], [76, null]];
+      lines.forEach(([len, hl], i) => {
+        const y = 28 + i * 13, x0 = 66;
+        if (!hl) { out += grey(x0, y, len); return; }
+        const [hx, hw] = hl;
+        out += grey(x0, y, hx - 4) + rect(x0 + hx - 3, y - 3, hw + 6, 10, "f-select", 'rx="3"') + ink(x0 + hx, y, hw) + grey(x0 + hx + hw + 5, y, Math.max(8, len - hx - hw - 5));
+      });
+      out += circle(280, 62, 40, "f-surface s-rule", 'stroke-width="1.5"');
+      out += path("M252 62Q280 36 308 62Q280 88 252 62Z", "f-none s-ink", 'stroke-width="2.5"');
+      out += circle(280, 62, 8.5, "f-ink") + circle(283, 59, 2.5, "f-white");
+      out += circle(308, 34, 6, "f-victim s-surface", 'stroke-width="2"');
       return out;
     },
 
+    // ~30 weekly bars with the selected window between handles, event lollipops above and the news lane below
     timeline: () => {
-      let out = rect(10 + 27 * 7 - 3, 6, 13 * 7 + 3, 108, "f-wash");
-      for (let i = 0; i < 40; i++) {
-        const hgt = Math.round(14 + 34 * Math.abs(Math.sin(i * 1.3 + 0.5)) + 16 * Math.abs(Math.cos(i * 0.37)));
-        out += rect(10 + i * 7, 112 - hgt, 3.4, hgt, i >= 27 ? "f-ink" : "f-axis");
+      let out = badge("timeline") + panel(54, 14, 292, 92);
+      out += rect(213, 46, 94, 46, "f-wash");
+      out += line(213, 46, 213, 92, "s-selink", 1.5) + line(307, 46, 307, 92, "s-selink", 1.5);
+      for (let i = 0; i < 30; i++) {
+        const hgt = Math.round(8 + 20 * Math.abs(Math.sin(i * 1.3 + 0.5)) + 8 * Math.abs(Math.cos(i * 0.37)));
+        out += rect(64 + i * 9, 86 - hgt, 5, hgt, i >= 17 && i <= 26 ? "f-actor" : "f-axis", 'rx="1.5"');
       }
+      out += line(60, 86, 340, 86, "s-rule", 1.5);
+      [[104, 56], [249, 52], [288, 56]].forEach(([x, y2]) => { out += line(x, 26, x, y2, "s-report", 1.5) + circle(x, 26, 3.5, "f-ink"); });
+      out += rect(210, 58, 6, 14, "f-select s-selink", 'rx="3" stroke-width="1"') + rect(304, 58, 6, 14, "f-select s-selink", 'rx="3" stroke-width="1"');
+      for (let i = 0; i < 30; i++) if ((i * 7) % 4 !== 0) out += circle(66.5 + i * 9, 97, 2.5, "f-news");
       return out;
     },
 
+    // actors, groups, victims, indicators, CVEs and tools, drawn with the node shapes of the page's chips
     graph: () => {
-      const N = [[150, 60, 16, "f-actor"], [80, 34, 8, "f-victim"], [70, 88, 7, "f-victim"], [112, 102, 8, "f-cve"], [214, 30, 8, "f-tool"],
-        [238, 76, 8, "f-ind"], [196, 102, 7, "f-tool"], [40, 62, 6, "f-cve"], [266, 38, 6, "f-victim"], [122, 18, 6, "f-ind"]];
-      const E = [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 7], [2, 7], [4, 8], [5, 8], [0, 9], [1, 9]];
-      return E.map(([a, b]) => `<line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="s-edge" stroke-width="1.6"/>`).join("") +
-        N.map(([x, y, r, c]) => circle(x, y, r, `${c} s-surface`, 'stroke-width="2"')).join("");
+      const N = { A: [190, 58], G: [276, 62], V1: [122, 28], V2: [116, 78], V3: [176, 100], I1: [236, 28], I2: [236, 98], C1: [322, 32], C2: [326, 92], T1: [76, 58], T2: [214, 88] };
+      const E = [["A", "G"], ["A", "V1"], ["A", "V2"], ["A", "V3"], ["A", "I1"], ["A", "T1"], ["A", "T2"], ["G", "I1"], ["G", "I2"], ["G", "C1"], ["G", "C2"], ["V1", "T1"], ["V2", "T1"]];
+      let out = badge("graph") + E.map(([a, b]) => line(...N[a], ...N[b], "s-edge", 2)).join("");
+      out += circle(...N.I1, 13, "f-none s-select", 'stroke-width="3"');
+      out += circle(...N.A, 14, "f-actor s-surface", 'stroke-width="2"') + circle(...N.G, 11, "f-surface s-actor", 'stroke-width="3.5"');
+      for (const k of ["V1", "V2", "V3"]) out += rect(N[k][0] - 7, N[k][1] - 7, 14, 14, "f-victim s-surface", 'stroke-width="2"');
+      for (const k of ["I1", "I2"]) { const [x, y] = N[k]; out += path(`M${x} ${y - 10}L${x + 10} ${y}L${x} ${y + 10}L${x - 10} ${y}Z`, "f-ind s-surface", 'stroke-width="2"'); }
+      for (const k of ["C1", "C2"]) out += hexagon(...N[k], 10);
+      for (const k of ["T1", "T2"]) out += rect(N[k][0] - 7, N[k][1] - 7, 14, 14, "f-tool s-surface", 'rx="4" stroke-width="2"');
+      return out;
     },
 
-    actors: () => packed([34, 26, 22, 20, 17, 15, 13, 12, 10, 9, 8, 7, 6, 5], 150, 60, 56, () => "f-actor s-surface",
-      (i) => `fill-opacity="${[1, .7, .45][i % 3]}" stroke-width="1.5"`),
+    // a ranked directory (avatar, name, a bar), with three crawler tags resolving into the first row
+    actors: () => {
+      let out = badge("actors") + panel(54, 12, 200, 96);
+      [150, 108, 76, 51].forEach((w, i) => {
+        const cy = 32 + i * 21;
+        out += circle(72, cy, 9, "f-actor") + `<g class="th-ico th-ico-inv"><use href="#i-actors" x="64" y="${cy - 8}" width="16" height="16"/></g>`;
+        out += ink(88, cy - 7, [44, 38, 50, 34][i]) + rect(88, cy + 1, w, 6, "f-actor", `rx="3" fill-opacity="${[1, 0.8, 0.65, 0.5][i]}"`);
+      });
+      [27, 61, 95].forEach((cy) => {
+        out += path(`M282 ${cy}C270 ${cy} 266 32 256 32`, "f-none s-edge", 'stroke-width="2"');
+        out += rect(282, cy - 9, 56, 18, "f-surface s-rule", 'rx="9" stroke-width="1.5"') + grey(292, cy - 2, 36);
+      });
+      return out;
+    },
 
+    // the official-record clipboard, and the biggest-breaches chart in miniature
     crime: () => {
-      // two left-to-right rows of breach bubbles (like the chart itself); the biggest bubble of the first row carries the "interesting story" ring
-      const A = [[40, 34, 14], [78, 38, 9], [120, 30, 24], [168, 36, 12], [205, 32, 18], [250, 38, 10], [278, 30, 6]];
-      const B = [[30, 92, 8], [66, 88, 16], [110, 94, 10], [150, 86, 22], [202, 92, 12], [238, 88, 16], [274, 94, 8]];
-      const row = (list, ringAt) => list.map(([x, y, r], i) => (i === ringAt ? circle(x, y, r, "f-victim s-select", 'stroke-width="4"') : circle(x, y, r, i % 3 === 1 ? "f-official" : "f-victim"))).join("");
-      return row(A, 2) + row(B, -1);
+      let out = badge("crime") + panel(54, 18, 96, 88);
+      out += rect(86, 11, 32, 12, "f-ink", 'rx="4"');
+      [76, 60, 70, 46].forEach((w, i) => { out += grey(64, 38 + i * 11, w); });
+      out += circle(130, 88, 11, "f-official") + circle(130, 88, 6.5, "f-none s-white", 'stroke-width="1.5"');
+      out += line(176, 16, 176, 108, "s-rule", 2);
+      [40, 82].forEach((cy) => { out += rect(159, cy - 10, 34, 20, "f-surface s-rule", 'rx="6" stroke-width="1.5"') + ink(168, cy - 2.5, 16); });
+      [[208, 44, 9, "f-official"], [232, 34, 12, "f-victim"], [266, 40, 18, "f-victim"], [296, 44, 10, "f-official"], [322, 38, 14, "f-victim"],
+        [206, 84, 10, "f-official"], [232, 80, 13, "f-victim"], [262, 86, 9, "f-victim"], [290, 78, 15, "f-official"], [322, 86, 10, "f-victim"]]
+        .forEach(([x, y, r, c]) => { out += circle(x, y, r, `${c} s-surface`, 'stroke-width="1.5"'); });
+      out += circle(266, 40, 18, "f-none s-select", 'stroke-width="3"');
+      return out;
     },
 
+    // three kinds of source, piped through a funnel into one verified database
     sources: () => {
-      const ys = [24, 60, 96];
-      return ys.map((y) => `<path d="M38 ${y} C120 ${y} 150 60 222 60" class="s-report" stroke-width="2.5"/>`).join("") +
-        ys.map((y) => circle(26, y, 10, "f-surface s-ink", 'stroke-width="3"')).join("") +
-        '<path d="M222 34 V92 C222 101 270 101 270 92 V34" class="f-surface s-ink" stroke-width="3"/>' +
-        '<path d="M222 62 C222 71 270 71 270 62" class="f-none s-ink" stroke-width="3"/>' +
-        '<ellipse cx="246" cy="34" rx="24" ry="9" class="f-select s-ink" stroke-width="3"/>';
+      let out = badge("sources");
+      [[16, 28], [48, 60], [80, 92]].forEach(([y, cy], i) => {
+        out += path(`M90 ${cy}C118 ${cy} 130 34 ${[152, 172, 192][i]} 34`, "s-report", 'stroke-width="2.5"');
+        out += panel(56, y, 34, 24);
+      });
+      out += circle(66, 34, 2, "f-ink") + path("M66 28.5a5.5 5.5 0 0 1 5.5 5.5M66 23a11 11 0 0 1 11 11", "f-none s-ink", 'stroke-width="1.75"');
+      out += circle(73, 60, 8, "f-none s-ink", 'stroke-width="1.75"') + `<ellipse cx="73" cy="60" rx="3.5" ry="8" class="f-none s-ink" stroke-width="1.75"/>` + line(65, 60, 81, 60, "s-ink", 1.75);
+      out += path("M66 83H75L80 88V101H66Z", "f-none s-ink", 'stroke-width="1.75"') + path("M75 83V88H80M69 94H77M69 97.5H77", "f-none s-ink", 'stroke-width="1.75"');
+      out += path("M142 30H202L180 62V78H164V62Z", "f-surface s-rule", 'stroke-width="1.5"');
+      out += path("M172 78C172 92 214 68 250 68", "f-none s-report", 'stroke-width="2.5"');
+      out += path("M250 42V90C250 100 302 100 302 90V42", "f-surface s-ink", 'stroke-width="2.5"') + path("M250 66C250 75 302 75 302 66", "f-none s-ink", 'stroke-width="2.5"');
+      out += `<ellipse cx="276" cy="42" rx="26" ry="9" class="f-select s-ink" stroke-width="2.5"/>`;
+      out += circle(298, 94, 10, "f-tool s-surface", 'stroke-width="2"') + path("M293 94l4 4 7-8", "f-none s-white", 'stroke-width="2.5"');
+      return out;
     },
   };
 
@@ -97,8 +171,8 @@ const Explore = (() => {
 
   function thumb(page) {
     const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("viewBox", "0 0 300 120");
-    svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+    svg.setAttribute("viewBox", "0 0 360 120");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
     svg.setAttribute("class", "th");
