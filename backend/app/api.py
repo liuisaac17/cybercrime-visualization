@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
-from . import crime_api, news_api
+from . import crime_api, news_api, whatsnew
 from .scheduler import enable_wal, sqlite_path
 from .searchnorm import normalize_query
 from . import queries as Q
@@ -750,6 +750,7 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
 app.include_router(api)
 app.include_router(news_api.make_router(db, cached))
 app.include_router(crime_api.make_router(db, cached))
+app.include_router(whatsnew.make_router(db))
 from . import watchlist  # noqa: E402
 app.include_router(watchlist.make_router(db))
 

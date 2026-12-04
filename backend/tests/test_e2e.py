@@ -230,22 +230,196 @@ def test_site_footer(base_url, browser):
     page.close()
 
 
-def test_promo_strip_shows_hides_and_remembers_dismissal(base_url, browser):
+def _item(i, text, route, kind="top-story", cta="Read the coverage", lead="In the news:"):
+    return {"id": f"{kind}:{i}", "kind": kind, "priority": 100 - i if isinstance(i, int) else 50, "lead": lead, "text": text, "cta": cta,
+            "route": {"page": route[0], "rest": route[1], "params": route[2] if len(route) > 2 else {}}, "date": "2026-11-27"}
+
+
+ALPHA = _item(1, "Alpha story, 5 outlets.", ("news", "story:alpha"))
+BRAVO = _item(2, "Bravo story, 4 outlets.", ("crime", "breaches"), cta="Open Bravo")
+CHARLIE = _item(3, "Charlie story, 3 outlets.", ("sources", ""), cta="Open Charlie")
+
+
+def _serve(page, state):
+    """Answer /api/whatsnew from `state["items"]`; the requests are recorded in state["urls"]."""
+    def handler(route):
+        state.setdefault("urls", []).append(route.request.url)
+        route.fulfill(json={"data_version": state.get("version", "v1"), "as_of": "2026-11-27", "items": state["items"]})
+    page.route("**/api/whatsnew**", handler)
+
+
+def _strip(page):
+    page.wait_for_selector("#promo:not(.hidden) .promo-cta", timeout=15_000)
+    return page.locator("#promo")
+
+
+def test_whatsnew_strip_pages_dismisses_and_remembers(base_url, browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
+    state = {"items": [ALPHA, BRAVO, CHARLIE]}
+    _serve(page, state)
     _open(page, f"{base_url}/#/overview{WIN}")
-    assert page.locator("#promo").is_visible()
-    assert "start=2025-11-28" in page.locator("#promo a.promo-cta").get_attribute("href")
-    _open(page, f"{base_url}/#/crime/breaches{WIN}")
+    strip = _strip(page)
+    assert strip.get_attribute("role") == "region" and strip.get_attribute("aria-label") == "What's new"
+    assert "Alpha story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "1 of 3"
+    assert strip.locator(".promo-count").get_attribute("aria-live") == "off"
+    assert "start=2025-11-28" in strip.locator("a.promo-cta").get_attribute("href")        # keeps the window
+    assert strip.locator("a.promo-cta").get_attribute("href").startswith("#/news/story:alpha")
+    for name in ("Previous news item", "Next news item", "Dismiss this item"):
+        box = strip.get_by_role("button", name=name).bounding_box()
+        assert round(box["width"]) >= 32 and round(box["height"]) >= 32, name
+    strip.get_by_role("button", name="Next news item").click()
+    assert "Bravo story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "2 of 3"
+    strip.get_by_role("button", name="Dismiss this item").click()
+    assert "Charlie story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "2 of 2"
+    assert page.evaluate("document.activeElement.className") == "promo-cta"                # focus moved to the next item
     page.reload()
-    page.wait_for_selector("#main section.panel")
-    assert not page.locator("#promo").is_visible()
     _open(page, f"{base_url}/#/overview{WIN}")
-    page.get_by_role("button", name="Dismiss this announcement").click()
+    strip = _strip(page)
+    assert "Alpha story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "1 of 2"
+    strip.get_by_role("button", name="Next news item").click()
+    assert "Charlie story" in strip.inner_text() and "Bravo" not in strip.inner_text()
+    stored = page.evaluate("localStorage.getItem('whatsnew-dismissed')")
+    assert stored == '["%s"]' % BRAVO["id"], stored
+    ctx.close()
+
+
+def test_whatsnew_dismissing_the_last_item_hides_the_strip_and_keeps_focus_on_the_page(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _serve(page, {"items": [ALPHA]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    strip = _strip(page)
+    assert strip.locator(".promo-pager").is_hidden()                      # one item: no pager
+    strip.get_by_role("button", name="Dismiss this item").click()
     assert not page.locator("#promo").is_visible()
-    page.reload()
-    page.wait_for_selector("#explore .xcard")
+    assert page.evaluate("document.activeElement.id") == "main"
+    ctx.close()
+
+
+def test_whatsnew_old_dismissal_key_still_counts(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script("localStorage.setItem('promo-dismissed', 'bubbles-2026-12')")
+    page = ctx.new_page()
+    feature = _item("bubbles-2026-12", "Breaches, year by year.", ("crime", "breaches"), kind="feature", cta="Find out more", lead="New!")
+    _serve(page, {"items": [feature]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.wait_for_timeout(800)
     assert not page.locator("#promo").is_visible()
+    ctx.close()
+
+
+def test_whatsnew_strip_hides_on_the_shown_items_page(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _serve(page, {"items": [BRAVO, CHARLIE]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    _strip(page)
+    page.evaluate("location.hash = '#/crime/breaches%s'" % WIN)
+    page.wait_for_selector("#promo.hidden", state="attached", timeout=15_000)
+    assert not page.locator("#promo").is_visible()
+    page.evaluate("location.hash = '#/overview%s'" % WIN)
+    _strip(page)
+    ctx.close()
+
+
+def test_whatsnew_live_change_morphs_announces_and_only_on_new_data(base_url, browser):
+    for motion in ("no-preference", "reduce"):
+        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion=motion)
+        page = ctx.new_page()
+        state = {"items": [ALPHA]}
+        _serve(page, state)
+        _open(page, f"{base_url}/#/overview{WIN}")
+        strip = _strip(page)
+        n = len(state["urls"])
+        assert n == 1                                                      # one fetch at boot, nothing polls
+        assert "What's new" not in page.inner_text("#live")                # the first load is not announced
+        fresh = _item(9, "Fresh story, 12 outlets.", ("actors", ""), cta="Open the actors", lead="Rising:")
+        state["items"] = [fresh, ALPHA]
+        state["version"] = "v2"
+        page.evaluate("App.Promo.refresh({live: true})")
+        _until(lambda: "Fresh story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "1 of 2", timeout=10)
+        assert len(state["urls"]) == n + 1
+        _until(lambda: "What's new: Rising: Fresh story" in page.inner_text("#live"), timeout=10)
+        assert strip.locator("a.promo-cta").inner_text() == "Open the actors"
+        page.evaluate("document.getElementById('live').textContent = ''")
+        page.evaluate("App.Promo.refresh({live: true})")                  # the same answer again: nothing to announce
+        page.wait_for_timeout(500)
+        assert page.inner_text("#live") == ""
+        ctx.close()
+
+
+def test_whatsnew_refetches_when_new_data_is_applied_not_before(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.clock.install()
+    state = {"items": [ALPHA]}
+    _serve(page, state)
+
+    def meta(route):                                   # the real metadata, but "newer data" once state["newer"] is set
+        j = route.fetch().json()
+        if state.get("newer"):
+            j["data_version"] += "|newer"
+            j["claims"] += 5
+        route.fulfill(json=j)
+    page.route("**/api/meta", meta)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    strip = _strip(page)
+    assert len(state["urls"]) == 1
+    state["newer"] = True
+    state["items"] = [_item(7, "Newer story, 8 outlets.", ("actors", ""), cta="Open the actors"), ALPHA]
+    page.clock.fast_forward(61_000)                    # the dashboard's own 60-second look at /api/meta
+    page.wait_for_selector("#notice:not(.hidden)", timeout=15_000)
+    page.wait_for_timeout(400)
+    assert len(state["urls"]) == 1 and "Alpha story" in strip.inner_text()          # notice shown, nothing applied yet
+    page.click("#notice-apply")
+    _until(lambda: "Newer story" in strip.inner_text(), timeout=10)
+    assert len(state["urls"]) == 2
+    ctx.close()
+
+
+def test_whatsnew_on_the_real_database(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    errors = []
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    r = httpx.get(f"{base_url}/api/whatsnew", timeout=60)
+    assert r.status_code == 200
+    api = r.json()
+    assert set(api) == {"data_version", "as_of", "items"}
+    since = httpx.get(f"{base_url}/api/whatsnew", params={"since": "2026-11-20T00:00:00Z"}, timeout=60).json()
+    assert since["items"][0]["kind"] == "claims-since-visit", since["items"]
+    items = since["items"]
+    assert items and all(i["kind"] in {"claims-since-visit", "top-story", "surge", "big-breach", "feature"} for i in items)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    if api["items"]:
+        strip = _strip(page)
+        assert api["items"][0]["lead"] in strip.inner_text()
+    ok_pages = set(PAGES)
+    for i in items:                                                        # every call to action is a real in-app route
+        rt = i["route"]
+        assert rt["page"] in ok_pages, i
+        href = f"#/{rt['page']}{'/' + rt['rest'] if rt['rest'] else ''}?" + "&".join(f"{k}={v}" for k, v in {**{"start": "2025-11-28", "end": "2026-11-27"}, **rt["params"]}.items())
+        _open(page, f"{base_url}/{href}")
+        text = page.inner_text("#main")
+        assert "could not load" not in text and "Nothing here." not in text, (href, text[:200])
+    page.wait_for_timeout(300)
+    assert not errors, errors
+    ctx.close()
+
+
+def test_whatsnew_strip_fits_a_320px_screen(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 320, "height": 700})
+    page = ctx.new_page()
+    long = _item(1, "A very long story title that keeps going and going, well past what fits on one line of a small phone, " * 2, ("news", "story:alpha"))
+    _serve(page, {"items": [long, BRAVO, CHARLIE]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    strip = _strip(page)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 321
+    t, pg = strip.locator(".promo-main").bounding_box(), strip.locator(".promo-pager").bounding_box()
+    assert pg["y"] >= t["y"] + t["height"] - 1                            # the pager is on its own line, under the text
+    assert pg["x"] >= 0 and pg["x"] + pg["width"] <= 320
     ctx.close()
 
 
@@ -307,8 +481,11 @@ def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
     def audit(label):
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
+    _serve(page, {"items": [ALPHA, BRAVO, CHARLIE]})
     _open(page, f"{base_url}/#/overview{WIN}")
-    audit("overview")
+    _strip(page)
+    assert page.locator("#promo .promo-pager").is_visible()                 # the "What's new" strip with its pager
+    audit("overview, what's new strip with pager")
     _open(page, f"{base_url}/#/crime/breaches{ALLW}")
     page.wait_for_selector(".bub-svg .bubble circle")
     audit("crime/breaches")

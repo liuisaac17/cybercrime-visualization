@@ -390,6 +390,9 @@ const App = (() => {
   // ---------- site chrome that follows the route (promo strip, "More to explore" cards): each registers a hook here
   const renderHooks = [];
   const onRender = (fn) => { renderHooks.push(fn); };
+  // ... and to the moment newer data is switched in (the reader pressed "Show"): the "What's new" strip refetches then
+  const dataHooks = [];
+  const onData = (fn) => { dataHooks.push(fn); };
 
   // ---------- render loop
   // Postel's law for the address bar: 2025-1-5, 2025/01/05 and 20250105 all mean 2025-01-05 (null when it is not a real date)
@@ -762,6 +765,7 @@ const App = (() => {
       await Timebar.init($("#timebar"), meta);
       lastKey = ""; render();
       announce("Showing the new data.");
+      for (const fn of dataHooks) { try { fn(meta); } catch (e) { console.error(e); } }
     });
     $("#notice-dismiss").addEventListener("click", () => $("#notice").classList.add("hidden"));
   }
@@ -822,6 +826,6 @@ const App = (() => {
   }
 
   return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
-    bulkExcluded, setBulkExcluded, markWatchSeen, onRender, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
+    bulkExcluded, setBulkExcluded, markWatchSeen, onRender, onData, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();
