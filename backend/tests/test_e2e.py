@@ -7,6 +7,7 @@ database; skipped otherwise. A server is started on a copy of the database, so n
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -315,3 +316,315 @@ def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
     audit("crime/breaches, filter open")
     ctx.close()
     assert not found, found
+
+
+# ---------------------------------------------------------------- v9: motion and UX principles (docs/motion-ux.md)
+def _focused_id(page):
+    return page.evaluate("document.activeElement && document.activeElement.id")
+
+
+def test_search_shortcuts_escape_and_recent(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.locator(".find-key").is_visible()
+    page.focus('nav.pages a[data-page="news"]')
+    page.keyboard.press("/")
+    assert _focused_id(page) == "find"
+    assert not page.locator(".find-key").is_visible()          # the hint goes away once you are in the box
+    assert page.input_value("#find") == ""                      # the "/" itself was not typed
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.getAttribute('data-page')") == "news"      # focus is back where it was
+    page.keyboard.press("Control+k")
+    assert _focused_id(page) == "find"
+    page.keyboard.press("Escape")
+    assert _focused_id(page) != "find"
+    # typing "/" inside a field types it; the shortcut is ignored there
+    page.focus("#d-start")
+    page.keyboard.press("/")
+    assert _focused_id(page) == "d-start"
+    # nothing to recall yet: a few things to try, built from the data
+    page.focus("#find")
+    page.wait_for_selector("#find-results .try button")
+    assert page.locator("#find-results .grp").first.inner_text() == "Try"
+    assert page.locator("#find-results .try button").count() >= 2
+    # run one search, leave, come back: it is listed under Recent
+    page.fill("#find", "lockbit")
+    page.wait_for_selector('#find-results [role="option"]:not(.sug)')
+    page.press("#find", "Enter")
+    page.fill("#find", "")
+    page.wait_for_selector("#find-results .grp")
+    assert page.locator("#find-results .grp").first.inner_text() == "Recent"
+    assert "lockbit" in page.locator("#find-results [role='option']").first.inner_text().lower()
+    assert page.get_by_role("option", name="Clear recent searches").count() == 1
+    stored = page.evaluate("JSON.parse(localStorage.getItem('search-recent')).length")
+    assert 1 <= stored <= 6
+    page.get_by_role("option", name="Clear recent searches").click()
+    assert page.evaluate("JSON.parse(localStorage.getItem('search-recent')).length") == 0
+    ctx.close()
+
+
+@pytest.mark.parametrize("typed, said", [("hxxp://example[.]com", "Searching for http://example.com"),
+                                         ("user[at]acme[.]com", "Searching for user@acme.com"),
+                                         ("cve 2024 3400", "Searching for CVE-2024-3400")])
+def test_search_says_what_it_searched_for(base_url, browser, typed, said):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.fill("#find", typed)
+    page.wait_for_selector("#find-results .grp.norm")
+    assert page.inner_text("#find-results .grp").strip() == said
+    page.fill("#find", "lockbit")
+    _until(lambda: page.locator("#find-results .grp.norm").count() == 0)   # nothing was changed, so nothing is claimed
+    assert page.locator('#find-results [role="option"]').count() > 0
+    page.fill("#find", "look at example.com")                           # a bare "at" is the analyst's own word: never rewritten
+    page.wait_for_selector('#find-results .grp:has-text("Nothing matches"), #find-results [role="option"]')
+    assert page.locator("#find-results .grp.norm").count() == 0
+    page.close()
+
+
+def test_work_card_only_for_slow_pages(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    page.add_init_script("""window.__work = 0;
+      new MutationObserver(() => { const w = document.getElementById('work'); if (w && !w.classList.contains('hidden')) window.__work++; })
+        .observe(document, { subtree: true, attributes: true, childList: true });""")
+    _open(page, f"{base_url}/#/watchlist{WIN}")
+    _open(page, f"{base_url}/#/sources{WIN}")
+    page.evaluate("window.__work = 0")
+    _open(page, f"{base_url}/#/watchlist{WIN}")                            # warm and quick: no card, no matter what
+    assert page.evaluate("window.__work") == 0
+    # a slow server: the card appears after a second, says what is really happening, and goes when the page is drawn
+    page.route("**/api/crime/**", lambda route: (page.wait_for_timeout(1300), route.continue_()))   # a pause that does not block the browser
+    page.goto(f"{base_url}/#/crime/complaints{WIN}")
+    page.wait_for_selector("#work:not(.hidden) .work-card", timeout=15_000)
+    text = page.inner_text("#work")
+    assert "Loading Crime statistics" in text and "Asking the local server" in text and "Drawing the charts" in text
+    import re
+    assert re.search(r"Answers received: \d+ of \d+", text), text
+    assert page.get_attribute("#work", "role") == "status"
+    assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "hidden"     # the old page is gone, not behind the card
+    assert page.locator("#work .skel").count() >= 1
+    page.wait_for_selector("#work.hidden", state="attached", timeout=30_000)
+    assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "visible"
+    page.wait_for_selector('#main[aria-busy="false"] .panel')
+    ctx.close()
+
+
+def test_sticky_context_bar(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert not page.locator("#ctxbar.show").count()
+    page.evaluate("window.scrollTo(0, 1600)")
+    page.wait_for_selector("#ctxbar.show")
+    assert page.is_visible("#ctxbar")
+    assert page.inner_text("#ctx-page") == "Overview"
+    assert "28 Nov 2025" in page.inner_text("#ctx-win") and "365 days" in page.inner_text("#ctx-win")
+    assert re.search(r"Section \d+ of \d+", page.inner_text("#ctx-k")), page.inner_text("#ctxbar")
+    assert page.evaluate("document.documentElement.style.scrollPaddingTop") == "52px"
+    assert float(page.evaluate("getComputedStyle(document.getElementById('ctx-fill')).width.replace('px','')")) > 0
+    page.click("#ctx-change")
+    assert _focused_id(page) == "d-start"
+    _until(lambda: not page.locator("#ctxbar.show").count())
+    assert page.evaluate("document.documentElement.style.scrollPaddingTop") == ""
+    page.close()
+
+
+def test_narrow_screens_snap_horizontal_rows(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 375, "height": 812})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.wait_for_selector("#explore .xcard")
+    snap = lambda sel: page.eval_on_selector(sel, "e => getComputedStyle(e).scrollSnapType")
+    assert "x" in snap(".xgrid") and "mandatory" in snap(".xgrid")
+    assert "x" in snap("nav.pages")
+    assert "x" in snap("#presets")
+    # the explore cards are a carousel: one card at 82% width, the next one peeking in
+    w = page.eval_on_selector(".xgrid > li", "e => e.getBoundingClientRect().width")
+    assert 0.72 * 375 < w < 0.84 * 375, w                               # 82% of the row, so the next card shows
+    assert page.eval_on_selector(".xgrid", "e => e.scrollWidth > e.clientWidth")
+    assert page.eval_on_selector(".xgrid", "e => e.classList.contains('more-right')")
+    _open(page, f"{base_url}/#/crime/crypto{WIN}")
+    assert "x" in snap(".subnav")
+    # the active sub-tab was scrolled into view (the row only, not the page)
+    box = page.eval_on_selector('.subnav a[aria-current="page"]', "e => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }")
+    assert box[0] >= 0 and box[1] <= 376, box
+    ctx.close()
+
+
+def test_bubble_filter_shows_counts_and_disables_empty_options(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/crime/breaches{ALLW}")
+    page.wait_for_selector(".bub-svg .bubble circle")
+    page.locator(".bub-controls button.pill").click()
+    assert page.get_by_role("button", name="Clear filters").is_disabled()
+    labels = page.locator(".bub-pop label").all_inner_texts()
+    assert labels and all(re.search(r"\(\d+\)$", t.strip()) for t in labels), labels
+    sectors = page.locator(".bub-pop fieldset").nth(0).locator("input")
+    found = False
+    for i in range(sectors.count()):
+        sectors.nth(i).check()
+        off = page.locator(".bub-pop fieldset").nth(1).locator("input:disabled")
+        if off.count():
+            found = True
+            lab = off.first.locator("xpath=ancestor::label")
+            assert lab.inner_text().strip().endswith("(0)") and "off" in lab.get_attribute("class")
+            break
+        sectors.nth(i).uncheck()
+    assert found, "no sector excludes any method: nothing to disable"
+    assert page.get_by_role("button", name="Clear filters").is_enabled()
+    assert page.locator(".bub-svg .bubble circle").count() > 0            # the chart can never be emptied by a filter
+    page.close()
+
+
+def test_watchlist_add_refuses_a_term_already_watched(base_url, browser):
+    t = httpx.post(f"{base_url}/api/watchlist", json={"term": "Acme Poka Yoke", "kind": "name"}).json()
+    try:
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        _open(page, f"{base_url}/#/watchlist{WIN}")
+        assert page.is_disabled('form[aria-label="Add to the watchlist"] button[type=submit]')
+        page.fill("#wl-term", "a")
+        assert page.inner_text("#wl-hint") == "Type at least two characters."
+        page.fill("#wl-term", "  acme   POKA yoke ")
+        _until(lambda: "Already on your watchlist" in page.inner_text("#wl-hint"))
+        assert page.is_disabled('form[aria-label="Add to the watchlist"] button[type=submit]')
+        assert "wl-hint" in page.get_attribute("#wl-term", "aria-describedby")
+        page.fill("#wl-term", "Another Org")
+        _until(lambda: page.is_enabled('form[aria-label="Add to the watchlist"] button[type=submit]'))
+        page.select_option("#wl-kind", "domain")
+        page.fill("#wl-term", "hxxps://Example[.]org/page")
+        _until(lambda: "Will be watched as example.org" in page.inner_text("#wl-hint"))
+        page.close()
+    finally:
+        httpx.request("DELETE", f"{base_url}/api/watchlist/{t['id']}")
+
+
+def test_reduced_motion_means_no_animation_at_all(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.get_by_role("button", name="90 days").click()
+    _until(lambda: "start=2026-08-" in page.url)
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.getAnimations().length") == 0
+    assert page.evaluate("document.querySelector('#main').classList.contains('enter')") is False
+    ctx.close()
+
+
+def test_window_change_morphs_the_same_elements(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.locator("[data-key^='kpi-claims'][data-num]").count() == 1
+    assert page.locator(".hbar [data-key]").count() > 10
+    before = page.get_attribute("[data-key='kpi-claims']", "data-num")
+    page.get_by_role("button", name="90 days").click()
+    _until(lambda: "start=2026-08-" in page.url)
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    assert page.get_attribute("[data-key='kpi-claims']", "data-num") != before
+    page.wait_for_timeout(700)                                             # the glide and the count-up are over: real text again
+    shown = page.inner_text("[data-key='kpi-claims']").replace(",", "")
+    assert shown == page.get_attribute("[data-key='kpi-claims']", "data-num")
+    page.close()
+
+
+def test_directional_page_entrance(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/news{WIN}")
+    _open(page, f"{base_url}/#/crime{WIN}")
+    assert page.get_attribute("#main", "data-dir") == "below"          # lower in the sidebar: in from below
+    _open(page, f"{base_url}/#/crime/breaches{WIN}")
+    assert page.get_attribute("#main", "data-dir") == "right"          # the next sub-tab: in from the right
+    _open(page, f"{base_url}/#/crime/complaints{WIN}")
+    assert page.get_attribute("#main", "data-dir") == "left"
+    _open(page, f"{base_url}/#/news{WIN}")
+    assert page.get_attribute("#main", "data-dir") == "above"
+    page.close()
+
+
+def test_dates_in_the_address_are_read_liberally(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    page.goto(f"{base_url}/#/overview?start=2025-1-5&end=2025/12/9")
+    page.wait_for_selector('#main[aria-busy="false"] > *', timeout=30_000)
+    _until(lambda: "start=2025-01-05" in page.url and "end=2025-12-09" in page.url)
+    assert page.input_value("#d-start") == "2025-01-05"
+    page.close()
+
+
+def test_motion_surfaces_have_no_accessibility_violations(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True)
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    axe = axe_mod.Axe()
+    opts = {"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}}
+    found = {}
+
+    def audit(label):
+        for v in axe.run(page, options=opts).response["violations"]:
+            found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.evaluate("window.scrollTo(0, 1600)")
+    page.wait_for_selector("#ctxbar.show")
+    page.wait_for_timeout(400)
+    audit("overview, context bar showing")
+    page.evaluate("window.scrollTo(0, 0)")
+    page.fill("#find", "")
+    page.focus("#find")
+    page.wait_for_selector("#find-results .grp")
+    audit("search, empty list")
+    page.fill("#find", "lockbit")
+    page.wait_for_selector('#find-results [role="option"]:not(.sug)')
+    page.press("#find", "Enter")
+    page.fill("#find", "")
+    page.wait_for_selector("#find-results .grp")
+    assert page.locator("#find-results .grp").first.inner_text() == "Recent"
+    audit("search, Recent list open")
+    page.fill("#find", "cve 2024 3400")
+    page.wait_for_selector("#find-results .grp.norm")
+    audit("search, normalised")
+    ctx.close()
+    assert not found, found
+
+
+def test_an_empty_window_offers_the_datasets_last_twelve_months(base_url, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
+    _open(page, f"{base_url}/#/crime/complaints{WIN}")
+    btn = page.get_by_role("button", name=re.compile(r"Show its last 12 months \(to ")).first
+    assert btn.count() == 1
+    btn.click()
+    _until(lambda: "start=2024-" in page.url and "end=2025-" in page.url)
+    q = dict(p.split("=") for p in page.url.split("?")[1].split("&"))
+    import datetime
+    d0, d1 = (datetime.date.fromisoformat(q[k]) for k in ("start", "end"))
+    assert (d1 - d0).days in (364, 365), q                     # the last year of that dataset, ending where it ends
+    page.close()
+
+
+def test_work_card_is_a_one_line_strip_for_the_same_page(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.route("**/api/overview**", lambda route: (page.wait_for_timeout(1400), route.continue_()))
+    page.get_by_role("button", name="90 days").click()
+    page.wait_for_selector("#work .work-card.strip")
+    text = page.inner_text("#work")
+    assert re.search(r"Loading Overview · Answers received \d+ of \d+", text), text
+    assert page.locator("#work .skel").count() == 0
+    assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "visible"      # dimmed, not hidden
+    box = page.locator("#work .work-card").bounding_box()
+    first = page.evaluate("(() => { const r = document.querySelector('#main > *').getBoundingClientRect(); return r.top; })()")
+    assert box["y"] + box["height"] <= first + 0.5, (box, first)                                           # it covers nothing
+    page.wait_for_selector("#work.hidden", state="attached")
+    ctx.close()

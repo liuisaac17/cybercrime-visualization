@@ -9,7 +9,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261203b">
+  <link rel="stylesheet" href="app.css?v=20261203c">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -42,11 +42,19 @@
   <p class="fresh" id="fresh"><span class="dot" aria-hidden="true"></span><span id="fresh-text">Connecting to the local server…</span></p>
 </div>
 <div class="main-col">
+<!-- context bar: appears once the time-window section has scrolled away; fixed, so it never moves the page -->
+<div class="ctxbar" id="ctxbar" role="region" aria-label="Page context">
+  <p class="ctx-where"><b id="ctx-page"></b><span class="ctx-sep" aria-hidden="true"> · </span><span id="ctx-sec"></span><span class="ctx-k" id="ctx-k"></span></p>
+  <p class="ctx-win" id="ctx-win"></p>
+  <button class="btn small secondary" type="button" id="ctx-change">Change window</button>
+  <span class="ctx-rail" aria-hidden="true"><i id="ctx-fill"></i></span>
+</div>
 <header class="top">
   <div class="find">
     <label class="sr-only" for="find">Search news stories, actors, victims, CVEs, wallets and indicators</label>
     <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-results" aria-autocomplete="list"
-           placeholder="Search stories, actors, victims, CVEs, IoCs" autocomplete="off" maxlength="100">
+           placeholder="Search stories, actors, victims, CVEs, IoCs" autocomplete="off" maxlength="100" aria-keyshortcuts="/">
+    <kbd class="find-key" aria-hidden="true">/</kbd>
     <div class="results hidden" id="find-results" role="listbox" aria-label="Search results"></div>
   </div>
 </header>
@@ -61,11 +69,12 @@
 
 <section class="window" aria-labelledby="window-title">
   <div class="window-row">
-    <p class="window-title" id="window-title">Time window<span id="window-span"></span></p>
+    <p class="window-title" id="window-title">Time window<span id="window-span"></span><span id="window-ghost" aria-hidden="true"></span></p>
     <div class="presets" role="group" aria-label="Preset windows" id="presets"></div>
-    <div class="dates">
-      <label for="d-start">From</label><input type="date" id="d-start">
-      <label for="d-end">to</label><input type="date" id="d-end" aria-describedby="d-err">
+    <div class="dates" role="group" aria-labelledby="dates-label">
+      <span class="dates-label" id="dates-label">Custom range</span>
+      <span class="dpair"><label for="d-start">From</label><input type="date" id="d-start"></span>
+      <span class="dpair"><label for="d-end">to</label><input type="date" id="d-end" aria-describedby="d-err"></span>
       <span class="date-err" id="d-err" role="alert"></span>
     </div>
   </div>
@@ -73,6 +82,9 @@
        aria-label="Claims per week across all data, with the current window highlighted. Drag to choose a window, or use the keyboard: Left and Right arrows move it a week, Shift with an arrow changes its end, Home and End jump to the start or end of the data."></div>
 </section>
 
+<!-- the "work card": shown only when a page takes over a second to load, listing the real stages (js/workcard.js). Zero height and
+     sticky, so it floats over the page without moving anything -->
+<div class="work hidden" id="work" role="status" aria-live="polite"></div>
 <main id="main" tabindex="-1" aria-busy="false"></main>
 <p class="sr-only" id="live" aria-live="polite"></p>
 
@@ -153,20 +165,23 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261203b"></script>
-<script src="js/charts.js?v=20261203b"></script>
-<script src="js/timebar.js?v=20261203b"></script>
-<script src="js/promo.js?v=20261203b"></script>
-<script src="js/explore.js?v=20261203b"></script>
-<script src="js/pages/overview.js?v=20261203b"></script>
-<script src="js/pages/news.js?v=20261203b"></script>
-<script src="js/pages/watchlist.js?v=20261203b"></script>
-<script src="js/pages/timeline.js?v=20261203b"></script>
-<script src="js/pages/graph.js?v=20261203b"></script>
-<script src="js/pages/actors.js?v=20261203b"></script>
-<script src="js/bubbles.js?v=20261203b"></script>
-<script src="js/pages/crime.js?v=20261203b"></script>
-<script src="js/pages/sources.js?v=20261203b"></script>
-<script src="js/boot.js?v=20261203b"></script>
+<script src="js/core.js?v=20261203c"></script>
+<script src="js/motion.js?v=20261203c"></script>
+<script src="js/workcard.js?v=20261203c"></script>
+<script src="js/contextbar.js?v=20261203c"></script>
+<script src="js/charts.js?v=20261203c"></script>
+<script src="js/timebar.js?v=20261203c"></script>
+<script src="js/promo.js?v=20261203c"></script>
+<script src="js/explore.js?v=20261203c"></script>
+<script src="js/pages/overview.js?v=20261203c"></script>
+<script src="js/pages/news.js?v=20261203c"></script>
+<script src="js/pages/watchlist.js?v=20261203c"></script>
+<script src="js/pages/timeline.js?v=20261203c"></script>
+<script src="js/pages/graph.js?v=20261203c"></script>
+<script src="js/pages/actors.js?v=20261203c"></script>
+<script src="js/bubbles.js?v=20261203c"></script>
+<script src="js/pages/crime.js?v=20261203c"></script>
+<script src="js/pages/sources.js?v=20261203c"></script>
+<script src="js/boot.js?v=20261203c"></script>
 </body>
 </html>

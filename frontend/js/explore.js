@@ -116,6 +116,7 @@ const Explore = (() => {
         h("a", { class: "xcard", href: App.href(p), "data-page": p }, thumb(p),
           h("span", { class: "xbody" }, h("span", { class: "xt", text: INFO[p][0] }), h("span", { class: "xs", text: INFO[p][1] })))))));
     el.classList.remove("hidden");
+    App.watchEdges(el.querySelector(".xgrid"));          // below 640px the cards scroll sideways: an edge fades where there is more
   }
 
   App.onRender(update);

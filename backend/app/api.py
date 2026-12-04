@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from . import graph as kg
 from . import crime_api, news_api
 from .scheduler import enable_wal, sqlite_path
+from .searchnorm import normalize_query
 from . import queries as Q
 from .config import settings
 from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, ErLink, Extraction, Indicator, KgEdge, KgNode,
@@ -716,18 +717,34 @@ def documents(d=Depends(dates), actor: str | None = None, min_kinds: int = Query
 
 
 # ================================================================== search
+@api.get("/normalize")
+def normalize(q: str = Query("", max_length=200), kind: str | None = Query(None, pattern="^(name|domain|keyword)$")):
+    """The query as the search reads it (re-fanged, CVE ids in canonical form, ...). With `kind` it is the watchlist term as
+    it would be stored (a domain loses its scheme and www.): the watchlist form uses it to tell, as you type, whether a
+    term is already on the list."""
+    from . import watchlist
+    n = watchlist.normalize(q, kind) if kind else normalize_query(q)
+    return {"q": q, "normalized": n, "changed": n != q.strip()}
+
+
 @api.get("/search")
 def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depends(db)):
+    """Postel's law: the query is read liberally (searchnorm.normalize_query). `normalized` is present only when the
+    search used something other than what was typed, so the page can say "Searching for ..."."""
+    raw, q = q, normalize_query(q) or q.strip()
     gs = kg.store(s)
     nodes = gs.search(q, None, 30)
     snap = Q.DATA.get(s)
     ql = q.lower()
     hits = [r for r in snap.claims if ql in (r[5] or "").lower()]
     hits.sort(key=lambda r: r[0], reverse=True)
-    return {"entities": nodes, "stories": news_api.search(s, q),
-            "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
-                        "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
-            "claims_total": len(hits)}
+    out = {"entities": nodes, "stories": news_api.search(s, q),
+           "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
+                       "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
+           "claims_total": len(hits)}
+    if q != raw.strip():
+        out["normalized"] = q
+    return out
 
 
 app.include_router(api)

@@ -82,7 +82,20 @@ App.pages.crime = (() => {
     return p;
   }
 
-  const emptyIn = (p, text) => p.body.replaceChildren(h("p", { class: "empty", text }));
+  // The system does the work (Tesler's law): when the window is empty because the dataset ends before it, one button moves the
+  // window to the dataset's last 12 months, so the reader doesn't have to work out the dates.
+  const lastDay = (s) => (s.length === 4 ? `${s}-12-31` : s.length === 7 ? new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7), 0)).toISOString().slice(0, 10) : s.slice(0, 10));
+  function emptyIn(p, text, card) {
+    const kids = [h("p", { class: "empty", text })];
+    if (card && card.loaded && card.last && lastDay(card.last) < App.state.start) {
+      const to = lastDay(card.last), m = App.meta;
+      let from = new Date(Date.parse(to) - 365 * 864e5).toISOString().slice(0, 10);
+      if (m && from < m.first) from = m.first;
+      kids.push(h("p", {}, h("button", { class: "btn small secondary", type: "button", text: `Show its last 12 months (to ${fmt.month(to)})`,
+        onclick: () => App.setWindow(from, to) })));
+    }
+    p.body.replaceChildren(...kids);
+  }
   // why a window panel is empty: the dataset is not loaded, or it ends before the window starts
   function whyEmpty(card, what = "records") {
     if (!card || !card.loaded) return NOT_LOADED;
@@ -267,7 +280,7 @@ App.pages.crime = (() => {
           table: () => ({ columns: [{ key: "name", label: "Name" }, { key: "reports", label: "Reports", align: "r", fmt: fmt.int }, { key: "victims", label: "Victims", align: "r", fmt: fmt.int },
             { key: "loss_cad", label: "Losses (CA$)", align: "r", fmt: fmt.usd }], rows }) });
         if (rows.length) Charts.hbars(p.body, rows.slice(0, 12).map((r) => ({ name: r.name, value: r.reports, loss: r.loss_cad })), { kind, sub });
-        else emptyIn(p, whyEmpty(cards["cafc-fraud"], "reports"));
+        else emptyIn(p, whyEmpty(cards["cafc-fraud"], "reports"), cards["cafc-fraud"]);
         return p;
       };
       half("Canadian reports by province (in your window)", cw ? cw.by_region : [], (r) => h("small", { text: money(r.loss, "CA$") }), "victim");
@@ -277,7 +290,7 @@ App.pages.crime = (() => {
       if (cw && cw.by_category.length) Charts.renderTable(pc.body, { rows: cw.by_category, columns: [{ key: "name", label: "Category" },
         { key: "reports", label: "Reports", align: "r", fmt: fmt.int }, { key: "victims", label: "Victims", align: "r", fmt: fmt.int },
         { key: "loss_cad", label: "Losses (CA$)", align: "r", fmt: fmt.usd }], initialSort: { key: "reports", dir: -1 } });
-      else emptyIn(pc, whyEmpty(cards["cafc-fraud"], "reports"));
+      else emptyIn(pc, whyEmpty(cards["cafc-fraud"], "reports"), cards["cafc-fraud"]);
     },
 
     // ================================================================ breaches
@@ -322,17 +335,17 @@ App.pages.crime = (() => {
           caveat: "State of the reporting organisation, not of the people affected.",
           table: () => ({ columns: [{ key: "state", label: "State" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int },
             { key: "individuals", label: "People", align: "r", fmt: fmt.int }], rows: w.by_state }) });
-        if (states.length) Charts.hbars(p3.body, states, { kind: "victim", sub: (r) => h("small", { text: people(r.people) }) }); else emptyIn(p3, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        if (states.length) Charts.hbars(p3.body, states, { kind: "victim", sub: (r) => h("small", { text: people(r.people) }) }); else emptyIn(p3, whyEmpty(cards["hhs-ocr-breaches"], "breaches"), cards["hhs-ocr-breaches"]);
         const p4 = box(c, grid, { title: "Where the data was held (in your window)", span: 4, sources: ["hhs-ocr-breaches"],
           take: w.by_location.length ? `${w.by_location[0].location} was named in ${fmt.int(w.by_location[0].breaches)} breaches.` : "",
           caveat: "A breach can name several locations (email and a server), so these add up to more than the breaches.",
           table: () => ({ columns: [{ key: "location", label: "Location" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: w.by_location }) });
-        if (w.by_location.length) Charts.hbars(p4.body, w.by_location.map((r) => ({ name: r.location, value: r.breaches })), { kind: "actor" }); else emptyIn(p4, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        if (w.by_location.length) Charts.hbars(p4.body, w.by_location.map((r) => ({ name: r.location, value: r.breaches })), { kind: "actor" }); else emptyIn(p4, whyEmpty(cards["hhs-ocr-breaches"], "breaches"), cards["hhs-ocr-breaches"]);
         const p5 = box(c, grid, { title: "Who was breached (in your window)", span: 4, sources: ["hhs-ocr-breaches"],
           take: w.by_entity_type.length ? `${w.by_entity_type[0].entity_type} reported most: ${fmt.int(w.by_entity_type[0].breaches)} breaches.` : "",
           caveat: "A business associate is a company handling health data for a provider or plan; a breach at one can touch many clients.",
           table: () => ({ columns: [{ key: "entity_type", label: "Type of organisation" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: w.by_entity_type }) });
-        if (w.by_entity_type.length) Charts.hbars(p5.body, w.by_entity_type.map((r) => ({ name: r.entity_type, value: r.breaches })), { kind: "victim" }); else emptyIn(p5, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        if (w.by_entity_type.length) Charts.hbars(p5.body, w.by_entity_type.map((r) => ({ name: r.entity_type, value: r.breaches })), { kind: "victim" }); else emptyIn(p5, whyEmpty(cards["hhs-ocr-breaches"], "breaches"), cards["hhs-ocr-breaches"]);
         const mFam = [...new Set(hh.mentions_by_year.flatMap((r) => Object.keys(r.by_type)))];
         const lastM = hh.mentions_by_year[hh.mentions_by_year.length - 1];
         const p6 = box(c, grid, { title: "Breaches whose description names an attack type, by year", sources: ["hhs-ocr-breaches"],
@@ -351,7 +364,7 @@ App.pages.crime = (() => {
           { key: "submitted", label: "Reported", fmt: fmt.date, cls: "nowrap" }, { key: "breach_type", label: "Type" },
           { key: "description", label: "Description", render: (r) => (r.description ? h("details", {}, h("summary", { text: "Show" }), h("p", { class: "desc", text: r.description }))
             : h("span", { class: "muted", text: r.status === "archive" ? "none" : "case open" })) }] });
-        else emptyIn(p7, whyEmpty(cards["hhs-ocr-breaches"], "breaches"));
+        else emptyIn(p7, whyEmpty(cards["hhs-ocr-breaches"], "breaches"), cards["hhs-ocr-breaches"]);
       }
       // ---- Washington
       if (!d.loaded["wa-ag-breaches"]) notLoaded(grid, `Washington State breach notices: ${NOT_LOADED}`);
@@ -366,7 +379,7 @@ App.pages.crime = (() => {
         const p2 = box(c, grid, { title: "How long Washington organisations took (in your window)", span: 5, sources: ["wa-ag-breaches"],
           take: w.median_days_identify != null ? `The typical organisation took ${w.median_days_identify} days to find a breach and ${w.median_days_notify ?? "?"} days to notify.` : "No timing figures in this window.",
           caveat: "Medians of the notices that give both dates; they cover only breaches serious enough to be reported." });
-        if (w.by_attack.length) Charts.hbars(p2.body, w.by_attack.map((r) => ({ name: r.attack_type, value: r.notices })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["wa-ag-breaches"], "notices"));
+        if (w.by_attack.length) Charts.hbars(p2.body, w.by_attack.map((r) => ({ name: r.attack_type, value: r.notices })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["wa-ag-breaches"], "notices"), cards["wa-ag-breaches"]);
         if (wa.largest.length) {
           const p3 = box(c, grid, { title: "Largest Washington notices in your window", sources: ["wa-ag-breaches"],
             take: `${wa.largest[0].organization} affected the most Washington residents: ${fmt.int(wa.largest[0].residents)}.` });
@@ -391,7 +404,7 @@ App.pages.crime = (() => {
         const p2 = box(c, grid, { title: "What data the breaches exposed (in your window)", span: 5, sources: ["hibp-breaches"],
           take: hb.data_classes.length ? `${hb.data_classes[0].name} were exposed in ${fmt.int(hb.data_classes[0].breaches)} of ${fmt.int(w.breaches)} breaches.` : "",
           table: () => ({ columns: [{ key: "name", label: "Data" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: hb.data_classes }) });
-        if (hb.data_classes.length) Charts.hbars(p2.body, hb.data_classes.map((r) => ({ name: r.name, value: r.breaches })), { kind: "actor" }); else emptyIn(p2, whyEmpty(cards["hibp-breaches"], "breaches"));
+        if (hb.data_classes.length) Charts.hbars(p2.body, hb.data_classes.map((r) => ({ name: r.name, value: r.breaches })), { kind: "actor" }); else emptyIn(p2, whyEmpty(cards["hibp-breaches"], "breaches"), cards["hibp-breaches"]);
         const p3 = box(c, grid, { title: "Largest breaches in Have I Been Pwned (in your window)", sources: ["hibp-breaches"],
           take: hb.largest.length ? `${hb.largest[0].title} was the largest: ${people(hb.largest[0].accounts)} accounts.` : "",
           caveat: "A breach's date is when it happened, as best known; Have I Been Pwned may have added it years later." });
@@ -399,7 +412,7 @@ App.pages.crime = (() => {
           { key: "breach_date", label: "Breach date", fmt: fmt.date, cls: "nowrap" }, { key: "accounts", label: "Accounts", align: "r", fmt: fmt.int },
           { key: "data_classes", label: "Data", render: (r) => r.data_classes.join(", ") },
           { key: "flags", label: "Flags", render: (r) => (r.flags.length ? r.flags.join(", ") : "") }] });
-        else emptyIn(p3, whyEmpty(cards["hibp-breaches"], "breaches"));
+        else emptyIn(p3, whyEmpty(cards["hibp-breaches"], "breaches"), cards["hibp-breaches"]);
       }
       // ---- SEC
       if (!d.loaded["sec-8k-105"]) notLoaded(grid, `SEC cyber-incident filings: ${NOT_LOADED}`);
@@ -412,7 +425,7 @@ App.pages.crime = (() => {
           { key: "filed", label: "Filed", fmt: fmt.date, cls: "nowrap" }, { key: "company", label: "Company", render: (r) => (r.ticker ? `${r.company} (${r.ticker})` : r.company) },
           { key: "form", label: "Form" }, { key: "url", label: "Filing", render: (r) => refLink(r.url, "Open on sec.gov") },
           { key: "actor_name", label: "Possible leak-site match", render: (r) => (r.actor_id ? h("span", {}, actorLink(r.actor_id, r.actor_name), " ", App.officialBadge([{ dataset: "sec-8k-105", record_name: r.company, record_date: r.filed }])) : "") }] });
-        else emptyIn(p, whyEmpty(cards["sec-8k-105"], "filings"));
+        else emptyIn(p, whyEmpty(cards["sec-8k-105"], "filings"), cards["sec-8k-105"]);
       }
     },
 
@@ -433,7 +446,7 @@ App.pages.crime = (() => {
           take: jp.top_brands.length ? `${jp.top_brands[0].brand} was the most copied brand: ${fmt.int(jp.top_brands[0].urls)} URLs.` : "",
           caveat: "Brand names are JPCERT/CC's descriptions and some are generic ('other').",
           table: () => ({ columns: [{ key: "brand", label: "Brand" }, { key: "urls", label: "URLs", align: "r", fmt: fmt.int }], rows: jp.top_brands_all }) });
-        if (jp.top_brands.length) Charts.hbars(p2.body, jp.top_brands.map((r) => ({ name: r.brand, value: r.urls })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["jpcert-phishurl"], "phishing reports"));
+        if (jp.top_brands.length) Charts.hbars(p2.body, jp.top_brands.map((r) => ({ name: r.brand, value: r.urls })), { kind: "victim" }); else emptyIn(p2, whyEmpty(cards["jpcert-phishurl"], "phishing reports"), cards["jpcert-phishurl"]);
       }
       const fam = Object.fromEntries(d.ic3.families.map((f) => [f.id, f]));
       if (d.ic3.families.length) {
@@ -483,11 +496,11 @@ App.pages.crime = (() => {
           caveat: inWin ? "Receiver countries as coded; an incident can name several." : `No incidents in your window (EuRepoC runs to ${looseDate(cards.eurepoc.last)}), so the map shows all years.`,
           table: () => ({ columns: [{ key: "name", label: "Country" }, { key: "incidents", label: "Incidents", align: "r", fmt: fmt.int }], rows }) });
         if (rows.length) await Charts.worldMap(p2.body, rows.map((r) => ({ ...r, claims: r.incidents })), { label: "incidents", by: "targeted country" });
-        else emptyIn(p2, whyEmpty(cards.eurepoc, "incidents"));
+        else emptyIn(p2, whyEmpty(cards.eurepoc, "incidents"), cards.eurepoc);
         const p3 = box(c, grid, { title: "Who is behind the incidents (in your window)", span: 5, sources: ["eurepoc"],
           take: w.incidents ? `${fmt.pct(w.attributed / w.incidents)} of the incidents in your window carry an attribution.` : "",
           caveat: "Initiator categories as coded (state, non-state group, unknown)." });
-        if (w.initiator_categories.length) Charts.hbars(p3.body, w.initiator_categories.map((r) => ({ name: r.category, value: r.incidents })), { kind: "actor" }); else emptyIn(p3, whyEmpty(cards.eurepoc, "incidents"));
+        if (w.initiator_categories.length) Charts.hbars(p3.body, w.initiator_categories.map((r) => ({ name: r.category, value: r.incidents })), { kind: "actor" }); else emptyIn(p3, whyEmpty(cards.eurepoc, "incidents"), cards.eurepoc);
         const p4 = box(c, grid, { title: "DDoS incidents in your window", span: 7, sources: ["eurepoc"],
           take: w.ddos_total ? `${fmt.int(w.ddos_total)} denial-of-service incidents; the ${eu.ddos.length} most recent are listed.` : "",
           caveat: "Only politically relevant DDoS attacks are coded here; most DDoS attacks never appear in any dataset." });
@@ -495,7 +508,7 @@ App.pages.crime = (() => {
           { key: "name", label: "Incident", render: (r) => h("span", {}, r.name, r.description ? h("details", {}, h("summary", { text: "Show" }), h("p", { class: "desc", text: r.description })) : null) },
           { key: "receiver_countries", label: "Targeted", render: (r) => r.receiver_countries.join(", ") },
           { key: "actor_name", label: "Group", render: (r) => (r.actor_id ? actorLink(r.actor_id, r.actor_name) : r.initiator_categories.join(", ")) }] });
-        else emptyIn(p4, whyEmpty(cards.eurepoc, "DDoS incidents"));
+        else emptyIn(p4, whyEmpty(cards.eurepoc, "DDoS incidents"), cards.eurepoc);
       }
       if (!d.loaded.vcdb) notLoaded(grid, `VERIS Community Database: ${NOT_LOADED}`);
       else {
@@ -520,7 +533,7 @@ App.pages.crime = (() => {
           { key: "year", label: "When", render: (r) => (r.month ? `${fmt.month(`${r.year}-${String(r.month).padStart(2, "0")}`)}` : String(r.year)), cls: "nowrap" },
           { key: "industry", label: "Sector" }, { key: "country", label: "Country" },
           { key: "summary", label: "Summary", render: (r) => (r.reference ? App.extLink(r.reference, r.summary || "Source") : (r.summary || "")) }] });
-        else emptyIn(p3, whyEmpty(cards.vcdb, "denial-of-service incidents"));
+        else emptyIn(p3, whyEmpty(cards.vcdb, "denial-of-service incidents"), cards.vcdb);
       }
       if (d.ic3_dos.length) {
         const p = box(c, grid, { title: "IC3 denial-of-service complaints", sources: ["fbi-ic3"],
@@ -551,7 +564,7 @@ App.pages.crime = (() => {
           caveat: "Technique labels are DeFiLlama's own and one incident has one label.",
           table: () => ({ columns: [{ key: "name", label: "Technique" }, { key: "hacks", label: "Hacks", align: "r", fmt: fmt.int }, { key: "usd", label: "Stolen (USD)", align: "r", fmt: fmt.usd }], rows: dl.by_technique }) });
         if (dl.by_technique.length) Charts.hbars(p2.body, dl.by_technique.map((r) => ({ name: r.name, value: r.usd, hacks: r.hacks })), { kind: "victim", sub: () => null });
-        else emptyIn(p2, whyEmpty(cards["defillama-hacks"], "hacks"));
+        else emptyIn(p2, whyEmpty(cards["defillama-hacks"], "hacks"), cards["defillama-hacks"]);
         p2.body.querySelectorAll(".hbar .v").forEach((el, i) => { el.textContent = money(dl.by_technique[i].usd); });
         const p3 = box(c, grid, { title: "Largest crypto hacks in your window", sources: ["defillama-hacks"],
           take: dl.largest.length ? `${dl.largest[0].name} was the largest: ${money(dl.largest[0].amount_usd)} on ${fmt.date(dl.largest[0].date)}.` : "",
@@ -560,7 +573,7 @@ App.pages.crime = (() => {
           { key: "name", label: "Hack", render: (r) => refLink(r.reference, r.name) }, { key: "amount_usd", label: "Stolen", align: "r", fmt: (v) => money(v) },
           { key: "returned_usd", label: "Returned", align: "r", fmt: (v) => money(v) }, { key: "technique", label: "Technique" },
           { key: "actor_name", label: "Group", render: (r) => actorLink(r.actor_id, r.actor_name) }] });
-        else emptyIn(p3, whyEmpty(cards["defillama-hacks"], "hacks"));
+        else emptyIn(p3, whyEmpty(cards["defillama-hacks"], "hacks"), cards["defillama-hacks"]);
       }
       // ransom payments (Ransomwhere)
       if (!d.loaded.ransomwhere) notLoaded(grid, "Ransom payments (Ransomwhere): no payments loaded.");

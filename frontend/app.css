@@ -27,8 +27,14 @@
   --mono: "Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --r: 4px;
   --edge: #737a82; --link: #1a4fae; --select-wash: #fdf3d4; --shadow: 0 10px 30px rgba(20, 24, 29, .12);
-  --promo-grad: linear-gradient(90deg, #f2c230 0%, #ec9a4a 50%, #e889a8 100%);   /* the announcement strip and the footer's top rule */
+  --promo-grad: linear-gradient(90deg, #861F41 0%, #E5751F 100%);   /* the announcement strip and the footer's top rule */
   --bar-h: 68px;   /* header height = sidebar title block height, so their bottom rules meet */
+  /* motion tokens: the only easings and durations the dashboard uses (js/motion.js mirrors them). --ease-settle is the one
+     "spring", with at most 3% overshoot; nothing bounces, glows or lasts longer than --dur-3 (a fling's glide excepted). */
+  --ease-out: cubic-bezier(.2, .7, .2, 1); --ease-in-out: cubic-bezier(.4, 0, .2, 1); --ease-settle: cubic-bezier(.3, 1.15, .6, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
+  /* spacing scale (proximity: things that belong together sit closer than things that don't) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
 }
 
 * { box-sizing: border-box; }
@@ -61,12 +67,12 @@ nav.pages a { position: relative; display: flex; align-items: center; gap: 11px;
 nav.pages a:hover { background: var(--well); color: var(--ink); }
 nav.pages a:hover .ico, nav.pages a[aria-current="page"] .ico { color: var(--ink); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-.ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: color .15s; }
+.ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: color var(--dur-1) var(--ease-out); }
 nav.pages .nav-badge { display: inline-block; min-width: 18px; margin-left: auto; padding: 0 6px; border-radius: 9px; background: var(--ink); color: var(--surface); font-size: 11.5px; font-weight: 650; line-height: 18px; text-align: center; vertical-align: 1px; }
 nav.pages a[aria-current="page"] { background: var(--well); color: var(--ink); font-weight: 620; box-shadow: inset 3px 0 0 var(--ink); }
 nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding bar takes over */
 .nav-ind { position: absolute; top: 0; left: 0; background: var(--ink); pointer-events: none;
-  transition: transform .28s cubic-bezier(.2, .7, .2, 1), width .28s cubic-bezier(.2, .7, .2, 1), height .28s cubic-bezier(.2, .7, .2, 1); }
+  transition: transform var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out), height var(--dur-3) var(--ease-out); }
 .nav-ind.no-anim { transition: none; }
 /* narrow: the sidebar's pieces become rows (display: contents lets them join the shell grid) */
 @media (max-width: 899px) {
@@ -91,7 +97,7 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 }
 .find { position: relative; }
 .find input { width: min(375px, 60vw); padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
-.find .results { position: absolute; left: 0; top: calc(100% + 4px);   /* opens rightward, away from the sidebar */ width: min(440px, 92vw); max-height: 70vh; overflow: auto; z-index: 30;
+.find .results { position: absolute; left: 0; top: calc(100% + 4px);   /* opens rightward, away from the sidebar */ width: min(400px, 92vw); max-height: 70vh; overflow: auto; z-index: 30;
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.14); }
 .find .results a { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; text-decoration: none; color: var(--ink); }
 .find .results a:hover, .find .results a:focus { background: var(--well); outline: none; }
@@ -133,9 +139,16 @@ nav.pages.has-ind a[aria-current="page"] { box-shadow: none; }   /* the sliding 
 .timebar .nocover text { fill: var(--muted); font-size: 12px; font-style: italic; }
 
 main { padding: 32px 24px 64px; max-width: 1480px; }
-.loading main { opacity: .55; transition: opacity .2s; }
-@keyframes page-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-main.enter { animation: page-enter .24s ease-out; }
+.loading main { opacity: .55; transition: opacity var(--dur-2) var(--ease-out); }
+/* the page enters from where it sits on the map (spatial model): lower in the sidebar = from below, a tab to the right = from
+   the right, a detail = from the right; 12px, opacity with the move, the old view is not animated out */
+@keyframes enter-below { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes enter-above { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+@keyframes enter-right { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes enter-left { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+main.enter { animation: var(--enter, enter-below) var(--dur-2) var(--ease-out); }
+main[data-dir="below"] { --enter: enter-below; } main[data-dir="above"] { --enter: enter-above; }
+main[data-dir="right"] { --enter: enter-right; } main[data-dir="left"] { --enter: enter-left; }
 
 /* ---------------------------------------------------------------- page type */
 .lede { font-stretch: 112%; font-weight: 640; font-size: clamp(21px, 2.2vw, 28px); line-height: 1.22; letter-spacing: -.012em;
@@ -164,12 +177,12 @@ h3 { font-weight: 620; font-size: 14.5px; margin: 14px 0 6px; }
 .disclose { all: unset; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; max-width: 100%; border-radius: var(--r); }
 .disclose:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .disclose:hover span { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
-.disclose .chev { flex: none; display: inline-flex; color: var(--muted); transition: transform .18s ease; }
+.disclose .chev { flex: none; display: inline-flex; color: var(--muted); transition: transform var(--dur-2) var(--ease-out); }
 .panel.collapsed .disclose .chev { transform: rotate(-90deg); }
-.panel-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease; }
+.panel-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-2) var(--ease-out); }
 .panel-inner { min-height: 0; overflow: hidden; padding: 3px; margin: -3px; }   /* padding keeps focus rings unclipped */
 .panel.collapsed .panel-body { grid-template-rows: 0fr; }
-.panel.collapsed .panel-inner { visibility: hidden; transition: visibility 0s .2s; }  /* out of tab order once closed */
+.panel.collapsed .panel-inner { visibility: hidden; transition: visibility 0s var(--dur-2); }  /* out of tab order once closed */
 .panel.collapsed .toggle { display: none; }
 .panel.collapsible.collapsed { padding-bottom: 20px; }
 .panel.collapsible .panel-head h2 { margin: 0; }
@@ -509,24 +522,25 @@ summary { cursor: pointer; color: var(--link); }
 
 /* ---------------------------------------------------------------- announcement strip */
 .promo { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px;
-  padding: 14px 48px; background: var(--promo-grad); color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.35; text-align: center; }
+  padding: 14px 48px; background: var(--promo-grad); color: #ffffff; font-size: 19px; font-weight: 700; line-height: 1.35; text-align: center; }
 .promo p { margin: 0; }
-.promo .promo-cta { padding: 5px 12px; border-radius: 3px; background: #fff7d1; color: var(--ink); font-weight: 700; text-decoration: none;
+.promo .promo-cta { padding: 12px 20px; border-radius: 3px; background: #ffffff; color: #861F41; font-weight: 700; text-decoration: none;
   white-space: nowrap; box-shadow: 0 1px 2px rgba(20, 24, 29, .25); }
-.promo .promo-cta:hover { background: #ffffff; text-decoration: underline; }
+.promo .promo-cta:hover, .promo .promo-cta:focus-visible { background: #fde9d9; text-decoration: underline; }
 .promo .promo-x { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-radius: var(--r);
-  background: none; color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
-.promo .promo-x:hover { background: rgba(20, 24, 29, .14); }
-.promo a:focus-visible, .promo button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-@media (max-width: 640px) { .promo { padding: 12px 44px 12px 14px; font-size: 15px; } }
+  background: none; color: #ffffff; font-size: 24px; line-height: 1; cursor: pointer; }
+.promo .promo-x:hover { background: rgba(255, 255, 255, .2); }
+.promo a:focus-visible, .promo button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+@media (max-width: 640px) { .promo { padding: 12px 44px 12px 14px; } }
 
 /* ---------------------------------------------------------------- More to explore */
 .explore { max-width: 1480px; padding: 0 24px 40px; }
 .explore h2 { margin: 0 0 14px; font-size: 18px; }
 .xgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
 .xcard { display: block; height: 100%; overflow: hidden; background: var(--surface); color: var(--ink); text-decoration: none;
-  border-radius: 0 0 var(--r) var(--r); box-shadow: 0 2px 2px rgba(0, 0, 0, .1); transition: box-shadow .15s; }
-.xcard:hover { box-shadow: 0 6px 16px rgba(20, 24, 29, .14); }
+  border-radius: 0 0 var(--r) var(--r); box-shadow: 0 2px 2px rgba(0, 0, 0, .1); transition: box-shadow var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+/* the lift waits 60ms on hover-in only (no delay on the way out), so crossing the cards doesn't make them twitch */
+.xcard:hover { box-shadow: 0 6px 16px rgba(20, 24, 29, .14); transform: translateY(-2px); transition-delay: 60ms; }
 .xcard:hover .xt { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
 .xcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .xbody { display: block; padding: 12px 16px 16px; }
@@ -601,9 +615,144 @@ summary { cursor: pointer; color: var(--link); }
 .bub-svg .spine { stroke: var(--rule); stroke-width: 2; }
 .bub-svg .ypill { fill: var(--surface); stroke: var(--rule); stroke-width: 1; }
 .bub-svg .ytext { fill: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bub-svg .bubble circle { stroke: var(--surface); stroke-width: 1; transition: opacity .15s; }
+.bub-svg .bubble { transition: opacity var(--dur-1) var(--ease-out); }
+.bub-svg .bubble circle { stroke: var(--surface); stroke-width: 1; }
 .bub-svg .bubble.ring circle { stroke: var(--select); stroke-width: 3; cursor: pointer; }
 .bub-svg .bubble:hover circle { stroke: var(--ink); stroke-width: 2; }
 .bub-svg .bubble text { pointer-events: none; font-weight: 600; }
 .bub-svg .bubble.dim { opacity: .15; }
 .bub-msg { padding: 24px 0; color: var(--muted); }
+
+/* ================================================================ v9: motion and UX principles (docs/motion-ux.md)
+   Tokens are in :root. Motion comes from something already on screen and goes somewhere; the reduced-motion rule above
+   switches every transition and animation off, and the scripts (js/motion.js) check the same preference. */
+
+/* ---------------------------------------------------------------- scroll snap: a horizontal row never rests half cut off
+   Only ever sideways, and only on the rows that scroll: the tab row, the Crime sub-tabs, the presets, the explore cards. */
+@media (max-width: 899px) {
+  nav.pages { scroll-snap-type: x proximity; }
+  nav.pages a { scroll-snap-align: start; scroll-margin-inline: 14px; }
+}
+@media (max-width: 640px) {
+  .subnav { position: relative; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .subnav a { scroll-snap-align: start; scroll-margin-inline: 14px; flex: none; }
+  .window .presets { position: relative; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .window .presets button { flex: none; white-space: nowrap; scroll-snap-align: start; scroll-margin-inline: 14px; }
+  /* the explore cards become a carousel: the 18% of the next card showing is the cue that there is more */
+  .xgrid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
+    scrollbar-width: none; margin: 0 -12px; padding: 4px 12px 10px; }
+  .xgrid > li { scroll-snap-align: center; min-width: 0; }
+}
+
+/* ---------------------------------------------------------------- signifiers: an edge fades where a row scrolls on */
+.edge.more-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.edge.more-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.edge.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+/* the timebar: how to use it */
+.timebar svg .grips line { stroke: var(--surface); stroke-width: 1; pointer-events: none; }
+.timebar svg .cgrip rect { fill: var(--surface); fill-opacity: .8; pointer-events: none; }
+.timebar svg .cgrip line { stroke: var(--select-ink); stroke-width: 1; pointer-events: none; }
+.timebar[data-drag="move"], .timebar[data-drag="move"] * { cursor: grabbing !important; }
+.timebar .ghostwin { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 3; pointer-events: none; }
+#window-span.ghost { color: var(--muted); font-style: italic; }
+/* the preview of a preset sits just under the current window text, out of the flow: showing it must never move the presets
+   (a shift between mouse-down and mouse-up would swallow the click) */
+.window-title { position: relative; }
+.window-title #window-ghost { position: absolute; left: 0; top: 100%; margin: 0; white-space: nowrap; pointer-events: none; color: var(--muted); font-style: italic; font-weight: 450; font-size: 13px; }
+#window-ghost:empty { display: none; }
+.sug .hist { display: inline-flex; flex: none; color: var(--muted); align-self: center; }
+.graph-canvas svg.panning { cursor: grabbing; }
+
+/* ---------------------------------------------------------------- Jakob's law: search and links work the way they do elsewhere */
+.find input { padding-right: 34px; }
+.find-key { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); padding: 2px 6px 3px; border: 1px solid var(--rule); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--page); color: var(--muted); font: 600 12px/1 var(--mono); pointer-events: none; }
+.find input:focus ~ .find-key, .find input:not(:placeholder-shown) ~ .find-key { display: none; }
+.find .results .sug { display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 7px 12px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.find .results .sug:hover, .find .results .sug:focus { background: var(--well); outline: none; }
+.find .results [aria-selected="true"] { background: var(--well); box-shadow: inset 3px 0 0 var(--ink); }
+.find .results .grp.norm { color: var(--ink-2); font-style: italic; }
+.find .results .try { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 10px; }
+.find .results .try .sug { width: auto; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 12px; }
+.find .results .sug.clear { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--grid); color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+/* a link that leaves the dashboard says so; the arrow is decoration (empty alternative text), the link's own name says "opens in a new tab" */
+a[target="_blank"]:not(.btn):not(.foot-btn):not(.promo-cta):not(.xcard)::after { content: "↗"; content: "↗" / ""; display: inline-block; margin-left: .25em;
+  font-size: .85em; color: var(--muted); text-decoration: none; }
+.site-foot a[target="_blank"]::after { color: #a9aeb8; }
+/* sortable column headers: ▲ ▼ on the sorted one (the markup), a faint ↕ on the others when you reach for them */
+th button::after { content: "↕"; content: "↕" / ""; position: absolute; margin-left: .35em; opacity: 0; color: var(--muted); transition: opacity var(--dur-1) var(--ease-out); }
+th:not([aria-sort]) button:hover::after, th:not([aria-sort]) button:focus-visible::after { opacity: .6; }
+
+/* ---------------------------------------------------------------- common region and proximity */
+.facts.region { margin: 0 0 var(--s4); padding: var(--s4); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); gap: var(--s3) var(--s6); }
+.window .presets { position: relative; gap: 2px; padding: 3px; background: var(--well); border-radius: var(--r); }
+.window .presets button:hover { background: #e7e7e1; }
+.window .presets button[aria-pressed="true"] { background: var(--surface); border-color: var(--ink); }
+.window .dates { gap: var(--s2) var(--s3); }
+.dates-label { color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.dpair { display: inline-flex; align-items: center; gap: var(--s1); }
+.bub-controls { gap: var(--s2); margin: 0 0 var(--s2); padding: var(--s2); background: var(--well); border-radius: var(--r); }
+.bub-controls .pill { background: var(--surface); border: 1px solid var(--rule); }
+.bub-controls .pill:hover { background: var(--page); }
+.bub-pop { border: 1px solid var(--rule); }
+.bub-legend { margin: 0 0 var(--s4); }
+.bub-stage.loading { opacity: .55; transition: opacity var(--dur-2) var(--ease-out); }
+.bub-list label.off { color: var(--muted); cursor: default; }
+.bub-list label.off input { opacity: .45; cursor: default; }
+.bub-list .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.bub-foot:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+/* a panel's head: title, takeaway 4px under it, the caveat 8px under that, the chart 16px under that */
+.panel.collapsible .panel-inner > .note.takeaway:first-child { margin: var(--s1) 0 var(--s2); }
+.caveat { margin: 0 0 var(--s4); }
+.panel, .window { scroll-margin-top: 52px; }
+
+/* ---------------------------------------------------------------- aesthetic-usability: one pressed state, one focus ring */
+:where(button, .btn, .foot-btn, .promo-cta):not(:disabled):not(.disclose):not(.linklike):not(.promo-x) { transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out); }
+:where(button, .btn, .foot-btn, .promo-cta):not(:disabled):not(.disclose):not(.linklike):not(.promo-x):active { transform: translateY(1px); }
+.btn:disabled, button:disabled { cursor: default; }
+.form-hint { margin: var(--s1) 0 0; color: var(--ink-2); font-size: 13px; }
+.form-hint:empty { display: none; }
+.btn:disabled, .filters .btn:disabled { opacity: .45; }
+
+/* ---------------------------------------------------------------- the work card: what a slow page is really doing */
+.work { position: relative; z-index: 35; height: 0; margin: 0 24px; }
+/* a view change: the old page is hidden (no animation) and the card takes the whole column where <main> starts */
+main.stale { visibility: hidden; }
+.work-card { position: absolute; top: 0; left: 0; width: 100%; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: var(--r); box-shadow: var(--shadow); }
+/* the same page drawn again (a new window or filter): a one-line strip inside main's top padding, over nothing; the page below is dimmed */
+.work-card.strip { padding: 0; height: 24px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.work-line { margin: 0; font-size: 13px; line-height: 22px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-card.strip .work-rail { position: absolute; left: 0; right: 0; bottom: 0; }
+.work-title { margin: 0 0 var(--s2); font-weight: 650; }
+.work-steps { display: grid; gap: var(--s1); margin: 0 0 var(--s3); padding: 0; list-style: none; font-size: 14px; color: var(--ink-2); }
+.work-steps li { display: flex; align-items: center; gap: var(--s2); }
+.work-steps .wmark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border: 1.5px solid var(--axis); border-radius: 50%; color: #fff; font-size: 9px; line-height: 1; }
+.work-steps .done { color: var(--ink); }
+.work-steps .done .wmark { background: var(--down); border-color: var(--down); }
+.work-steps .done .wmark::before { content: "✓"; }
+.work-rail { height: 3px; overflow: hidden; border-radius: 2px; background: var(--grid); }
+.work-rail i { display: block; width: 8%; height: 100%; background: var(--ink); transition: width var(--dur-2) var(--ease-out); }
+.work-facts { margin: var(--s2) 0 0; color: var(--muted); font-size: 12.5px; }
+.work-skel { display: grid; grid-template-columns: 7fr 5fr; gap: var(--s3); margin-top: var(--s4); }
+.skel { display: block; height: 72px; border-radius: var(--r); background: var(--well); animation: skel 1.4s var(--ease-in-out) infinite; }
+.skel.wide { grid-column: 1 / -1; height: 96px; }
+@keyframes skel { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+@media (max-width: 640px) { .work { margin: 0 12px; } .work-card.strip { height: 20px; } .work-line { line-height: 18px; } }
+
+/* ---------------------------------------------------------------- the context bar */
+.ctxbar { position: fixed; top: 0; left: 240px; right: 0; z-index: 40; display: flex; align-items: center; gap: var(--s4); height: 44px; padding: 0 var(--s5);
+  background: var(--surface); border-bottom: 1px solid var(--rule);
+  transform: translateY(-100%); visibility: hidden; transition: transform var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+.ctxbar.show { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease-out), visibility 0s; }
+.ctx-where { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-where b { font-weight: 650; }
+.ctx-k { margin-left: var(--s3); color: var(--muted); font-size: 12.5px; }
+.ctx-win { margin: 0; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctxbar .btn { flex: none; }
+.ctx-rail { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--grid); }
+.ctx-rail i { display: block; width: 0; height: 100%; background: var(--ink); transition: width var(--dur-2) var(--ease-out); }
+@media (max-width: 899px) { .ctxbar { left: 0; padding: 0 var(--s4); } }
+@media (max-width: 640px) { .ctx-win, .ctx-k { display: none; } }
+@media print { .ctxbar, .work { display: none; } }

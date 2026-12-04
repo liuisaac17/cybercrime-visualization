@@ -20,15 +20,17 @@ App.pages.overview = {
       + (ch && ch.c != null ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${priorDays} days before.`
         : ch && ch.incomparable ? `. The ${priorDays} days before had ${fmt.int(ov.prior.claims)}, but no trend can be read from that: ${ov.prior.why_not}.`
           : "."));
-    const facts = h("div", { class: "facts" },
-      h("div", {}, h("b", { text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
-      h("div", {}, h("b", { text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
-      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", text: ch && ch.c != null ? ch.text : "—" }),
+    // the KPI values are keyed (data-key) and numeric (data-num): when the window changes they count from the old value to the new
+    const kpi = (id, n, f = "int") => ({ "data-key": `kpi-${id}`, "data-num": n, "data-fmt": f });
+    const facts = h("div", { class: "facts region" },
+      h("div", {}, h("b", { ...kpi("claims", ov.claims), text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
+      h("div", {}, h("b", { ...kpi("actors", ov.actors), text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
+      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", ...(ch && ch.c != null ? kpi("change", ch.c * 100, "pct") : {}), text: ch && ch.c != null ? ch.text : "—" }),
         h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${priorDays} days${ch && ch.incomparable ? " (not comparable: different sources or missing data)" : ""}` })) : null,
-      ov.top_actor ? h("div", {}, h("b", {}, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
+      ov.top_actor ? h("div", {}, h("b", { "data-key": "kpi-top" }, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
         h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
-      h("div", {}, h("b", { text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
-      ov.seen_by_2plus_sources ? h("div", {}, h("b", { text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
+      h("div", {}, h("b", { ...kpi("countries", ov.countries), text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
+      ov.seen_by_2plus_sources ? h("div", {}, h("b", { ...kpi("twosrc", ov.seen_by_2plus_sources), text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
     main.appendChild(facts);
     // data caveats in the window: bulk dumps (with the switch to leave them out) and days with no data at all
     const notes = [];
@@ -36,7 +38,8 @@ App.pages.overview = {
       notes.push(h("span", {}, ov.bulk.excluded
         ? `${fmt.plural(ov.bulk.claims, "claim")} that arrived in bulk dumps (one group, ${ov.bulk.min_per_day} or more in a day) are left out of every count. `
         : `${fmt.plural(ov.bulk.claims, "claim")} (${fmt.pct(ov.bulk.claims / (ov.claims || 1))}) arrived in bulk dumps: one group, ${ov.bulk.min_per_day} or more in a day. Some are campaigns posted at once, some re-posted old breaches. `,
-        h("button", { class: "btn small secondary", type: "button", text: ov.bulk.excluded ? "Count them again" : "Leave them out",
+        h("button", { class: "btn small secondary", type: "button",
+          text: ov.bulk.excluded ? "Count them again" : `Leave them out (−${fmt.int(ov.bulk.claims)} claims)`,       // feedforward: say what pressing it does
           onclick: () => App.setBulkExcluded(!ov.bulk.excluded) })));
     }
     if (ov.no_data_days) notes.push(h("span", { text: `The crawlers recorded nothing on ${fmt.plural(ov.no_data_days, "day")} of this window; the chart marks those periods as missing data. ` }));

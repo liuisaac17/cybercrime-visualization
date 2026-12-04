@@ -13,27 +13,48 @@ App.pages.watchlist = {
         ? `${fmt.plural(withHits.length, "of your terms matches", "of your terms match")} in the window. A match is a lead to check, not a confirmed breach: leak sites post claims, and different organisations can share a name.`
         : "Add the organisations, suppliers, domains or topics you care about. Every leak-site claim and news document is searched for them, in whatever time window you pick.");
 
-    // add a term
+    // add a term. Poka-yoke: the term is read the way search reads it (a defanged domain is re-fanged), compared with what is
+    // already watched as you type, and "Watch" stays off until it is a new term of at least two characters.
     const status = h("p", { class: "form-status", role: "status" });
     const term = h("input", { id: "wl-term", type: "text", required: true, minlength: 2, maxlength: 120, autocomplete: "off",
-      placeholder: "e.g. Acme Corporation, acme.com, MOVEit", "aria-describedby": "wl-help" });
+      placeholder: "e.g. Acme Corporation, acme.com, MOVEit", "aria-describedby": "wl-help wl-hint" });
     const kind = h("select", { id: "wl-kind" },
       h("option", { value: "name", text: "Organisation name (whole words)" }),
       h("option", { value: "domain", text: "Domain (and its subdomains)" }),
       h("option", { value: "keyword", text: "Keyword (anywhere in the text)" }));
+    const hint = h("p", { class: "form-hint", id: "wl-hint", role: "status" });
+    const watch = h("button", { class: "btn", type: "submit", text: "Watch", disabled: true });
+    let norm = "", seq = 0, timer = null;
+    const have = (t, k) => list.terms.some((x) => x.kind === k && x.term.toLowerCase() === t.toLowerCase());
+    function check() {
+      const raw = term.value.trim(), k = kind.value, my = ++seq;
+      if (!raw) { norm = ""; watch.disabled = true; hint.textContent = ""; return; }
+      if (raw.length < 2) { norm = ""; watch.disabled = true; hint.textContent = "Type at least two characters."; return; }
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const r = await fetch(`/api/normalize?${new URLSearchParams({ q: raw, kind: k })}`).then((x) => x.json()).catch(() => null);
+        if (my !== seq) return;
+        norm = (r && r.normalized) || raw;
+        if (norm.length < 2) { watch.disabled = true; hint.textContent = "Type at least two characters."; }
+        else if (have(norm, k)) { watch.disabled = true; hint.textContent = "Already on your watchlist."; }
+        else { watch.disabled = false; hint.textContent = norm !== raw ? `Will be watched as ${norm}.` : ""; }
+      }, 120);
+    }
+    term.addEventListener("input", () => { status.textContent = ""; check(); });
+    kind.addEventListener("change", check);
     const form = h("form", { class: "filters", "aria-label": "Add to the watchlist", onsubmit: async (e) => {
       e.preventDefault();
-      const v = term.value.trim();
-      if (v.length < 2) { status.textContent = "Type at least two characters."; term.focus(); return; }
+      const v = (norm || term.value).trim();
+      if (watch.disabled) { term.focus(); return; }
       try {
         const t = await App.send("POST", "/watchlist", { term: v, kind: kind.value });
         App.announce(`Now watching ${t.term}.`);
         App.rerender();
       } catch (err) { status.textContent = `Not added: ${err.message}.`; }
     } },
-      h("div", { class: "field grow" }, h("label", { for: "wl-term", text: "Name, domain or keyword" }), term),
+      h("div", { class: "field grow" }, h("label", { for: "wl-term", text: "Name, domain or keyword" }), term, hint),
       h("div", { class: "field" }, h("label", { for: "wl-kind", text: "Match as" }), kind),
-      h("button", { class: "btn", type: "submit", text: "Watch" }));
+      watch);
     main.append(form, h("p", { class: "note", id: "wl-help", text: "Names match whole words, so \"Ace\" doesn't match \"Grace\". Domains match with or without www. and include subdomains. The list is kept in the local database on this computer." }), status);
     App.markWatchSeen();          // what is on this page now counts as seen; new matches later show on the menu
     if (!list.terms.length) return;

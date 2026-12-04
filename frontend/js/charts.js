@@ -285,17 +285,22 @@ const Charts = (() => {
   }
 
   // ---------- horizontal bars (HTML: wraps and reads well at any width)
+  // Rows are keyed (data-key) so that when the same chart is drawn again for another window or filter, each row's name, bar and
+  // number glides from where it was (App.motion.flip) instead of blinking out and back in: the bar grows from its left edge
+  // (data-flip="width") and the number counts from the old value to the new (data-num).
   function hbars(el, rows, { kind, href, sub, max } = {}) {
     el.replaceChildren();
     if (!rows.length) { el.appendChild(h("p", { class: "empty", text: "Nothing in this window." })); return; }
     const m = max || d3.max(rows, (r) => r.value) || 1;
+    const scope = el.closest("section.panel")?.querySelector("h2")?.textContent?.trim() || kind || "bars";
     const grid = h("div", { class: "hbar" });
     for (const r of rows) {
-      const name = href ? h("a", { href: href(r), title: r.name, text: r.name }) : h("span", { class: "l", title: r.name, text: r.name });
+      const k = `${scope}|${r.name}`;
+      const name = href ? h("a", { href: href(r), title: r.name, text: r.name, "data-key": `${k}|n` }) : h("span", { class: "l", title: r.name, text: r.name, "data-key": `${k}|n` });
       grid.append(name,
         h("div", { class: "track", role: "img", "aria-label": `${r.name}: ${fmt.int(r.value)}` },
-          h("div", { class: `fill ${kind || ""}`, style: { width: `${Math.max(0.5, (r.value / m) * 100)}%` } })),
-        h("div", { class: "v" }, fmt.int(r.value), sub ? sub(r) : null));
+          h("div", { class: `fill ${kind || ""}`, "data-key": `${k}|f`, "data-flip": "width", style: { width: `${Math.max(0.5, (r.value / m) * 100)}%` } })),
+        h("div", { class: "v" }, h("span", { "data-key": `${k}|v`, "data-num": r.value, "data-fmt": "int", text: fmt.int(r.value) }), sub ? sub(r) : null));
     }
     el.appendChild(grid);
   }
