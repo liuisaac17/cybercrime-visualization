@@ -11,44 +11,117 @@ App.pages.overview = {
     const crime = await api("/crime/summary", w).catch(() => null);      // one cheap call; the strip is left out if it fails
     main.replaceChildren();
 
-    // lede: a fixed "Bottom Line Up Front" heading over the key numbers (the trend, counts and dates live in
-    // the numbers row below and the time-window bar above)
-    const ch = ov.prior ? fmt.change(ov.claims, ov.prior.claims, ov.prior.comparable) : null;
-    const priorDays = ov.prior ? fmt.int(fmt.days(ov.prior.start, ov.prior.end)) : "";
-    App.head(main, `Overview · ${fmt.date(ov.start)} to ${fmt.date(ov.end)}`, "Bottom Line Up Front",
-      `${fmt.int(ov.claims)} leak-site claims by ${fmt.plural(ov.actors, "group")} between ${fmt.date(ov.start)} and ${fmt.date(ov.end)}`
-      + (ch && ch.c != null ? `, ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${priorDays} days before.`
-        : ch && ch.incomparable ? `. The ${priorDays} days before had ${fmt.int(ov.prior.claims)}, but no trend can be read from that: ${ov.prior.why_not}.`
-          : "."));
-    // the KPI values are keyed (data-key) and numeric (data-num): when the window changes they count from the old value to the new
-    const kpi = (id, n, f = "int") => ({ "data-key": `kpi-${id}`, "data-num": n, "data-fmt": f });
-    const facts = h("div", { class: "facts region" },
-      h("div", {}, h("b", { ...kpi("claims", ov.claims), text: fmt.int(ov.claims) }), h("span", { text: "claims (resolved across crawlers)" })),
-      h("div", {}, h("b", { ...kpi("actors", ov.actors), text: fmt.int(ov.actors) }), h("span", { text: ov.actors === 1 ? "group posting" : "groups posting" })),
-      ov.prior ? h("div", {}, h("b", { class: ch && ch.c != null ? ch.cls : "", ...(ch && ch.c != null ? kpi("change", ch.c * 100, "pct") : {}), text: ch && ch.c != null ? ch.text : "—" }),
-        h("span", { text: `vs ${fmt.int(ov.prior.claims)} in the previous ${priorDays} days${ch && ch.incomparable ? " (not comparable: different sources or missing data)" : ""}` })) : null,
-      ov.top_actor ? h("div", {}, h("b", { "data-key": "kpi-top" }, h("a", { href: href("actors", ov.top_actor.id), text: ov.top_actor.name })),
-        h("span", { text: `posted the most: ${fmt.int(ov.top_actor.claims)}` })) : null,
-      h("div", {}, h("b", { ...kpi("countries", ov.countries), text: fmt.int(ov.countries) }), h("span", { text: `victim countries (known for ${fmt.pct(ov.with_country / (ov.claims || 1))})` })),
-      ov.seen_by_2plus_sources ? h("div", {}, h("b", { ...kpi("twosrc", ov.seen_by_2plus_sources), text: fmt.int(ov.seen_by_2plus_sources) }), h("span", { text: "claims seen by two crawlers" })) : null);
-    main.appendChild(facts);
+    // the hero (js/hero.js): the page's only h1. The claims, groups, change on the previous period, countries and top group
+    // all live there, so no "facts" row follows it
+    App.hero.render({ ov, ser });
+    // v17: the Bottom line, in the Intelligence Community's BLUF form: the judgment first, then key points, then confidence and gaps.
+    // Every figure comes from the responses above; nothing is predicted. The confidence level follows fixed rules, never a guess.
+    {
+      const pri = ov.prior, chg = pri ? fmt.change(ov.claims, pri.claims, pri.comparable) : null;
+      const span = `the ${fmt.plural(fmt.days(ov.start, ov.end), "day")} to ${fmt.date(ov.end)}`;
+      const pd = pri ? fmt.plural(fmt.days(pri.start, pri.end), "day") : "";
+      const trendOk = !!(chg && chg.c != null);                          // a percentage can be read: comparable, and the earlier count is large enough
+      const lead = top[0] || ov.top_actor, cr = ctry.rows[0], sr = sect.rows[0], story = news && news.rows[0];
+      const the = (n) => (/^(United |The )|^(Netherlands|Philippines|Bahamas|Gambia|Maldives|Seychelles|Comoros|Czech Republic)$/.test(n) ? "the " : "") + n;
+      const lc = (n) => (/[A-Z]{2}/.test(n) ? n : n.toLowerCase());
+      const actorLink = (a) => h("a", { href: href("actors", a.id), text: a.name });
+      const ctryLink = () => h("a", { href: href("overview", "", { country: cr.a2 }), text: the(cr.name) });
+      const sectLink = () => h("a", { href: href("overview", "", { sector: sr.id }), text: lc(sr.name) });
+      const hasC = !!(cr && ctry.with_country), pct0 = (x) => fmt.pct(x, 0);
+      // 1. the judgment, bold: direction and size of the change, then the scale, then the leader and the main targets
+      const scale = [`${fmt.int(ov.claims)} leak-site ${ov.claims === 1 ? "claim" : "claims"} by ${fmt.plural(ov.actors, "group")}`, lead ? [", led by ", actorLink(lead)] : "", "."];
+      let judge;
+      if (trendOk) {
+        const dir = Math.abs(chg.c) < 0.02 ? "was level (within \u00b12%)" : `${chg.c > 0 ? "rose" : "fell"} ${fmt.int(Math.abs(chg.c) * 100)}%`;
+        judge = [`Ransomware and data-extortion activity ${dir} in ${span}: `, ...scale];
+      } else if (chg && chg.incomparable) {
+        judge = [`Ransomware and data-extortion activity cannot be compared with the previous period (different sources); in ${span} there were `, ...scale];
+      } else if (pri && chg) {
+        judge = [`Ransomware and data-extortion activity cannot be put as a percentage change (the previous period had only ${fmt.int(pri.claims)} claims); in ${span} there were `, ...scale];
+      } else {
+        judge = [`Ransomware and data-extortion activity has no earlier period here to compare with; in ${span} there were `, ...scale];
+      }
+      if (hasC || sr) {
+        judge.push(" Named victims were most often in ");
+        if (hasC) judge.push(ctryLink());
+        if (hasC && sr) judge.push(" and in ");
+        if (sr) judge.push(sectLink());
+        judge.push(".");
+      }
+      // 2. the key points
+      const pts = [];
+      let trend;
+      if (trendOk) trend = [`${fmt.int(ov.claims)} claims, ${Math.abs(chg.c) < 0.02 ? "level with" : chg.c > 0 ? `up ${fmt.int(chg.c * 100)}% on` : `down ${fmt.int(-chg.c * 100)}% on`} ${fmt.int(pri.claims)} in the previous ${pd}.`];
+      else if (chg && chg.incomparable) trend = [`${fmt.int(ov.claims)} claims; the previous ${pd} had ${fmt.int(pri.claims)}, but no trend can be read from that: ${pri.why_not || "its sources differ"}.`];
+      else if (pri && chg) trend = [`${fmt.int(ov.claims)} claims; the previous ${pd} had ${fmt.int(pri.claims)}, too few for a percentage.`];
+      else trend = [`${fmt.int(ov.claims)} claims; there is no earlier period to compare with.`];
+      pts.push(["Trend", trend]);
+      const grow = top.filter((r) => r.comparable !== false && r.prior >= 20 && r.claims !== r.prior)
+        .map((r) => ({ r, c: (r.claims - r.prior) / r.prior })).sort((x, y) => y.c - x.c)[0];
+      if (lead) {
+        const a = [actorLink(lead), ` posted the most (${fmt.int(lead.claims)})`];
+        if (grow && grow.c > 0) a.push(`; `, actorLink(grow.r), ` grew fastest among the ${fmt.int(top.length)} most active (+${fmt.int(grow.c * 100)}%)`);
+        a.push(".");
+        pts.push(["Actors", a]);
+      }
+      if (hasC || sr) {
+        const g = [];
+        if (hasC) g.push(`where the country is known (${pct0(ctry.with_country / (ctry.total || 1))} of claims), `, ctryLink(), ` accounts for ${pct0(cr.claims / ctry.with_country)}`);
+        if (sr) g.push(hasC ? "; " : "", sectLink(), ` is the most named sector (${fmt.int(sr.claims)})`);
+        g.push(".");
+        pts.push(["Targeting", g]);
+      }
+      if (story) pts.push(["Reporting", ["the most covered story was \u201c", h("a", { href: href("news", story.id), text: story.title }), `\u201d (${fmt.plural(story.outlets, "outlet")}).`]]);
+      // 3. confidence: High when the earlier period is comparable, at least 30% of claims were seen by two crawlers and the country is known
+      // for at least 60%; Moderate when it is comparable but either coverage test fails; Low when it is not comparable or there is none.
+      const two = ov.claims ? (ov.seen_by_2plus_sources || 0) / ov.claims : 0, known = ov.claims ? (ov.with_country || 0) / ov.claims : 0;
+      const fails = [];
+      if (!trendOk) fails.push(!pri ? "there is no earlier period to compare with" : chg && chg.incomparable ? "the previous period came from different sources"
+        : `the previous period had only ${fmt.int(pri.claims)} claims, too few to compare`);
+      if (two < 0.3) fails.push(`only ${pct0(two)} of claims were seen by two crawlers (30% needed)`);
+      if (known < 0.6) fails.push(`the country is known for only ${pct0(known)} of claims (60% needed)`);
+      const level = !trendOk ? "Low" : fails.length ? "Moderate" : "High";
+      const floors = "leak sites list only organisations that did not pay, so counts are floors";
+      const why = level === "High" ? `The trend compares like with like, ${pct0(two)} of claims were seen by two crawlers and the country is known for ${pct0(known)}; still, ${floors}.`
+        : level === "Moderate" ? `The trend compares like with like, but ${fails.join(" and ")}; ${floors}.`
+        : `No trend can be read: ${fails.join("; ")}; ${floors}.`;
+      const winKey = `${ov.start}|${ov.end}`, changed = App.pages.overview._win != null && App.pages.overview._win !== winKey;
+      App.pages.overview._win = winKey;
+      const body = h("div", { class: "bluf-body" },
+        h("p", { class: "bluf-text" }, h("b", { text: "BLUF: " }), ...judge.flat(3)),
+        h("h3", { class: "bluf-sub", text: "Key points" }),
+        h("ul", { class: "bluf-points" }, pts.map(([k, v]) => h("li", {}, h("span", { class: "bluf-k", text: `${k}: ` }), ...v.flat(3)))),
+        h("p", { class: "bluf-conf" }, h("b", { text: `Confidence: ${level}. ` }), why),
+        h("p", { class: "note", text: "Claims are statements by criminal groups, not confirmed breaches." }));
+      main.appendChild(h("section", { class: "bluf panel", "aria-labelledby": "bluf-h" },
+        h("div", { class: "bluf-head" }, h("h2", { id: "bluf-h", text: "Bottom line up front" }),
+          h("span", { class: "tlp", title: "Traffic Light Protocol: CLEAR. May be shared freely; the data is open source.", text: "TLP:CLEAR" }),
+          h("span", { class: "bluf-asof" }, "As of ", h("time", { datetime: ov.end, text: fmt.date(ov.end) }))),
+        body));
+      if (changed && typeof App.decrypt === "function") requestAnimationFrame(() => App.decrypt(body));
+    }
     // data caveats in the window: bulk dumps (with the switch to leave them out) and days with no data at all
     const notes = [];
+    let bulkSwitch = null;
     if (ov.bulk && ov.bulk.claims) {
-      notes.push(h("span", {}, ov.bulk.excluded
-        ? `${fmt.plural(ov.bulk.claims, "claim")} that arrived in bulk dumps (one group, ${ov.bulk.min_per_day} or more in a day) are left out of every count. `
-        : `${fmt.plural(ov.bulk.claims, "claim")} (${fmt.pct(ov.bulk.claims / (ov.claims || 1))}) arrived in bulk dumps: one group, ${ov.bulk.min_per_day} or more in a day. Some are campaigns posted at once, some re-posted old breaches. `,
-        h("button", { class: "btn small secondary", type: "button",
-          text: ov.bulk.excluded ? "Count them again" : `Leave them out (−${fmt.int(ov.bulk.claims)} claims)`,       // feedforward: say what pressing it does
-          onclick: () => App.setBulkExcluded(!ov.bulk.excluded) })));
+      // v14: a real on/off setting, so the one switch (js/switch.js); checked = counted. The text beside it says what the state is.
+      const bulkText = ov.bulk.excluded
+        ? `${fmt.plural(ov.bulk.claims, "claim")} that arrived in bulk dumps (one group, ${ov.bulk.min_per_day} or more in a day) are left out of every count.`
+        : `${fmt.plural(ov.bulk.claims, "claim")} (${fmt.pct(ov.bulk.claims / (ov.claims || 1))}) arrived in bulk dumps: one group, ${ov.bulk.min_per_day} or more in a day. Some are campaigns posted at once, some re-posted old breaches.`;
+      const bulkSw = App.switch({ label: "Count bulk dumps", checked: !ov.bulk.excluded, describedBy: "bulk-text", onchange: (on) => { App.switchRefocus = "bulk"; App.setBulkExcluded(!on); } });
+      bulkSwitch = bulkSw;
+      notes.push(h("span", { class: "switch-line" }, bulkSw.el, h("span", { class: "muted", id: "bulk-text", text: ` ${bulkText} ` })));
     }
     if (ov.no_data_days) notes.push(h("span", { text: `The crawlers recorded nothing on ${fmt.plural(ov.no_data_days, "day")} of this window; the chart marks those periods as missing data. ` }));
-    if (notes.length) main.appendChild(h("div", { class: "callout", role: "note" }, ...notes));
+    if (ov.seen_by_2plus_sources) notes.push(h("span", { text: `${fmt.int(ov.seen_by_2plus_sources)} of these claims were seen by two crawlers. ` }));
+    if (notes.length) main.appendChild(h("div", { class: "callout", role: "note" }, h("b", { text: "Note. " }), ...notes));
+    if (bulkSwitch && App.switchRefocus === "bulk") bulkSwitch.button.focus({ preventScroll: true });   // the page redrew under the switch: keep the keyboard where it was
+    App.switchRefocus = null;
     // the watchlist, when anything on it shows up in this window
     const hits = (watch?.terms || []).filter((t) => t.claims_total || t.news_total);
     if (hits.length) {
       main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {},
-        h("b", { text: "Watchlist: " }),
+        h("b", { text: "Watchlist. " }),
         hits.slice(0, 4).map((t) => `${t.term} (${fmt.plural(t.claims_total, "claim")}, ${fmt.plural(t.news_total, "news document")})`).join("; ")
           + (hits.length > 4 ? `; and ${hits.length - 4} more` : "") + " in this window. "),
         h("a", { href: href("watchlist", "", {}), text: "See the matches" })));
@@ -94,7 +167,7 @@ App.pages.overview = {
       const ul = h("ol", { class: "news-mini" });
       for (const s of news.rows) {
         ul.appendChild(h("li", {}, h("a", { href: href("news", s.id), text: s.title }),
-          h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), " · ", fmt.plural(s.outlets, "outlet"),
+          h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), `, ${fmt.plural(s.outlets, "outlet")}`,
             ...s.categories.slice(0, 2).map((c) => h("span", { class: "tag", text: c.label })),
             ...s.actors.slice(0, 2).map((a) => h("a", { class: "tag actor", href: href("actors", a.id) }, App.kindChip("actor", a.name))))));
       }
@@ -165,7 +238,7 @@ App.pages.overview = {
     const paintStatus = () => {
       const sel = fac.selected(), parts = KEYS.filter((k) => sel[k] && sel[k].size)
         .map((k) => `${fx0.facets.find((f) => f.key === k).label}: ${[...sel[k]].map((v) => (k === "country" && v !== "-" ? region(v) : (labels[k] && labels[k][v]) || v)).join(", ")}`);
-      status.replaceChildren(...(parts.length ? [`Showing ${fmt.int(total)} claims · ${parts.join(" · ")} `,
+      status.replaceChildren(...(parts.length ? [`Showing ${fmt.int(total)} claims. ${parts.join("; ")}. `,
         h("button", { class: "linklike", type: "button", text: "Clear filters", onclick: () => fac.clear() })] : []));
     };
     const draw = (res) => {
@@ -178,9 +251,9 @@ App.pages.overview = {
         { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName(r.sector) },
         { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
       pager.replaceChildren(
-        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - 100); load(); }, text: "Newer" }),
+        h("button", { class: "btn secondary small", type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - 100); load(); }, text: "Newer" }),
         h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + 100, res.total))} of ${fmt.int(res.total)}` }),
-        h("button", { type: "button", disabled: offset + 100 >= res.total, onclick: () => { offset += 100; load(); }, text: "Older" }));
+        h("button", { class: "btn small", type: "button", disabled: offset + 100 >= res.total, onclick: () => { offset += 100; load(); }, text: "Older" }));
       paintStatus();
     };
     // the options' counts and the list move together; a later answer never overwrites an earlier question's newer one

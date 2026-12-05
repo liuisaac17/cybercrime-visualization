@@ -15,7 +15,7 @@ App.pages.graph = {
     const [nb] = await Promise.all([api("/graph/neighborhood", { id: center, ...win(), caps })]);
     main.replaceChildren();
     const cnode = nb.nodes.find((n) => n.id === center);
-    App.head(main, "Knowledge graph", `Connections of ${cnode?.label || center}`,
+    App.head(main, `Connections of ${cnode?.label || center}`,
       "Claims and reports are limited to the time window; tools, techniques and CVEs come from ATT&CK and the tool/vulnerability matrices and aren't dated. Click or Tab to a node for its details; the buttons on the canvas zoom and re-centre.");
 
     // ---- tools: centre search + path finder
@@ -45,7 +45,7 @@ App.pages.graph = {
     const from = picker("Path from…", () => {});
     const to = picker("…to", () => {});
     from.inp.value = cnode?.label || ""; from.inp.dataset.id = center;
-    const pathBtn = h("button", { type: "button", text: "Find connection" });
+    const pathBtn = h("button", { class: "btn", type: "button", text: "Find connection" });
     const pathNote = h("span", { class: "muted", role: "status" });
     tools.append(go.wrap, h("span", { class: "muted", text: "or" }), from.wrap, to.wrap, pathBtn, pathNote);
     main.appendChild(tools);
@@ -213,7 +213,7 @@ App.pages.graph = {
         return;
       }
       side.replaceChildren();
-      side.append(kindChip(n.kind), h("h2", { text: n.label, style: { marginTop: "6px" } }));
+      side.append(h("h2", { text: n.label }), h("p", { class: "aka", text: `${App.KIND_LABEL[n.kind] || n.kind}.` }));
       App.announce(`${App.KIND_LABEL[n.kind] || "Node"} ${n.label} selected; details are in the panel beside the graph.`);
       const dl = h("dl");
       const add = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(h("dt", { text: k }), h("dd", {}, v)); };
@@ -233,7 +233,7 @@ App.pages.graph = {
       add("STIX objects", (n.stix_ids || []).length ? h("div", {}, ...(n.stix_ids || []).slice(0, 6).map((s) => h("div", { class: "mono", text: s }))) : null);
       side.appendChild(dl);
       const btns = h("div", { class: "graph-tools" },
-        n.id !== center ? h("button", { type: "button", text: "Centre here", onclick: () => App.go("graph", "", { node: n.id }) }) : null,
+        n.id !== center ? h("button", { class: "btn", type: "button", text: "Centre here", onclick: () => App.go("graph", "", { node: n.id }) }) : null,
         h("button", { class: "btn secondary", type: "button", text: "Expand", onclick: async () => {
           const d = await api("/graph/neighborhood", { id: n.id, ...win() });
           addData(d); draw();

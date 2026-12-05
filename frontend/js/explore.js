@@ -1,4 +1,4 @@
-// "More to explore": three related-page cards under every page, each with a flat decorative thumbnail.
+// "More to explore" (v15): three separate rounded cards in a row under every page: the page's thumbnail on top, then its name and one sentence. The whole card is one link.
 // The section is a sibling of <main> (not inside the node the pages replace), so a page render never wipes it; the
 // onRender hook rebuilds it on every route render so the links carry the current time window.
 // Thumbnails are static: fixed coordinates or fixed formulas, nothing random, nothing at runtime that varies.
@@ -187,10 +187,10 @@ const Explore = (() => {
     el.replaceChildren(
       h("h2", { id: "explore-h", text: "More to explore" }),
       h("ul", { class: "xgrid" }, list.map((p) => h("li", {},
-        h("a", { class: "xcard", href: App.href(p), "data-page": p }, thumb(p),
+        h("a", { class: "xcard", href: App.href(p), "data-page": p },
+          h("span", { class: "xthumb" }, thumb(p)),
           h("span", { class: "xbody" }, h("span", { class: "xt", text: INFO[p][0] }), h("span", { class: "xs", text: INFO[p][1] })))))));
     el.classList.remove("hidden");
-    App.watchEdges(el.querySelector(".xgrid"));          // below 640px the cards scroll sideways: an edge fades where there is more
   }
 
   App.onRender(update);

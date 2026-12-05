@@ -29,7 +29,7 @@ App.pages.news = (() => {
     main.replaceChildren();
     const t = sm.totals;
     const ch = fmt.change(t.stories, t.prior_stories, t.prior_comparable);
-    App.head(main, `News & clusters · ${fmt.date(sm.start)} to ${fmt.date(sm.end)}`, "Cybercrime in the news",
+    App.head(main, "Cybercrime in the news",
       t.stories
         ? `${fmt.plural(t.stories, "story", "stories")} from ${fmt.plural(t.outlets, "outlet")} in the window, grouped from ${fmt.plural(t.documents, "article, post and digest", "articles, posts and digests")}.`
           + (ch && ch.c != null ? ` That is ${ch.c > 0 ? "up" : "down"} ${Math.abs(ch.c * 100).toFixed(0)}% on the ${fmt.int(fmt.days(sm.prior.start, sm.prior.end))} days before.`
@@ -52,7 +52,7 @@ App.pages.news = (() => {
         `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. Run `, h("span", { class: "mono", text: "refresh.bat" }),
         ` (or `, h("span", { class: "mono", text: "python -m app.news refresh" }), `) to read ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds; it repeats every 30 minutes.`));
     } else {
-      callout.append(h("span", {}, `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
+      callout.append(h("span", {}, h("b", { text: "Feeds. " }), `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
         h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
     }
     // an empty window outside the news coverage (before it starts, or after the last item): one click to the news
@@ -154,7 +154,7 @@ App.pages.news = (() => {
         fac.refreshFooter();
       },
       onClose: () => { if (!same(fac.selected())) apply(); },
-      footer: () => (total == null ? "" : h("button", { class: "btn small", type: "button", disabled: total === 0, onclick: apply,
+      footer: () => (total == null ? "" : h("button", { class: "btn", type: "button", disabled: total === 0, onclick: apply,
         text: total === 0 ? "No stories match" : `Show ${fmt.plural(total, "story", "stories")}` })) });
     bar.append(
       h("div", { class: "field bub-anchor" }, fac.wrap, fac.pop),
@@ -187,9 +187,9 @@ App.pages.news = (() => {
       list.setAttribute("start", String(offset + 1));
       if (!res.rows.length) list.appendChild(h("li", { class: "empty", text: "No stories match. Widen the window or clear a filter." }));
       pager.replaceChildren(
-        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Previous" }),
+        h("button", { class: "btn secondary small", type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Previous" }),
         h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + N, res.total))} of ${fmt.int(res.total)}` }),
-        h("button", { type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Next" }));
+        h("button", { class: "btn small", type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load().then(() => list.firstElementChild?.querySelector("a")?.focus()); }, text: "Next" }));
     };
     await load();
   }
@@ -203,8 +203,8 @@ App.pages.news = (() => {
       h("div", { class: "story-body" },
         h("h3", {}, h("a", { href: href("news", s.id), text: s.title })),
         h("p", { class: "story-meta" },
-          h("time", { datetime: s.first_seen, text: dates }), " · ",
-          h("span", { text: fmt.plural(s.outlets, "outlet") }), " · ",
+          h("time", { datetime: s.first_seen, text: dates }), ", ",
+          h("span", { text: fmt.plural(s.outlets, "outlet") }), ", ",
           h("span", { text: fmt.plural(s.docs, "document") }), " ",
           h("span", { class: "chips" }, types.map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`)))),
         s.summary ? h("p", { class: "story-sum", text: s.summary }) : null,
@@ -227,13 +227,13 @@ App.pages.news = (() => {
       Charts.renderTable(tbl, { sortable: false, rows: res.rows, caption: "Documents in the window, newest first", columns: [
         { key: "date", label: "Date", cls: "nowrap", render: (d) => (d.estimated ? "≈ " : "") + fmt.date(d.date) },
         { key: "title", label: "Headline", render: (d) => d.url ? App.extLink(d.url, d.title, { dead: d.link_dead }) : d.title },
-        { key: "outlet", label: "Outlet", render: (d) => [d.outlet, d.author && d.type !== "digest" ? h("span", { class: "muted", text: ` · ${d.author}` }) : null].filter(Boolean) },
+        { key: "outlet", label: "Outlet", render: (d) => [d.outlet, d.author && d.type !== "digest" ? h("span", { class: "muted", text: `, ${d.author}` }) : null].filter(Boolean) },
         { key: "type", label: "Source", render: (d) => typeChip(d.type) },
         { key: "story", label: "Story", render: (d) => d.story ? h("a", { href: href("news", d.story), text: d.story_title === d.title ? "Open story" : d.story_title }) : "" }] });
       pager.replaceChildren(
-        h("button", { type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load(); }, text: "Newer" }),
+        h("button", { class: "btn secondary small", type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - N); load(); }, text: "Newer" }),
         h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + N, res.total))} of ${fmt.int(res.total)}` }),
-        h("button", { type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load(); }, text: "Older" }));
+        h("button", { class: "btn small", type: "button", disabled: offset + N >= res.total, onclick: () => { offset += N; load(); }, text: "Older" }));
     };
     await load();
   }
@@ -244,7 +244,7 @@ App.pages.news = (() => {
     const s = await api(`/news/stories/${encodeURIComponent(st.rest)}`);
     main.replaceChildren();
     main.appendChild(h("p", { class: "crumbs" }, h("a", { href: href("news", "", {}), text: "News & clusters" }), h("span", { "aria-hidden": "true", text: " / " }), "Story"));
-    App.head(main, `Story · ${fmt.date(s.first_seen)}${s.last_seen !== s.first_seen ? ` to ${fmt.date(s.last_seen)}` : ""}`, s.title, null);
+    App.head(main, s.title, null);
     if (s.summary) main.appendChild(h("p", { class: "sub story-lead", text: s.summary }));
     const outside = s.last_seen < App.state.start || s.first_seen > App.state.end;
     const facts = h("dl", { class: "facts" },
@@ -253,7 +253,7 @@ App.pages.news = (() => {
       fact(fmt.int(fmt.days(s.first_seen, s.last_seen)), fmt.days(s.first_seen, s.last_seen) === 1 ? "day of coverage" : "days of coverage"),
       fact(h("span", { class: "chips" }, TYPES.filter((x) => s.kinds[x.key]).map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`))), ""));
     main.appendChild(facts);
-    if (outside) main.appendChild(h("div", { class: "callout", role: "note" }, h("span", { text: "This story is outside the current time window." }),
+    if (outside) main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {}, h("b", { text: "Note. " }), "This story is outside the current time window."),
       h("button", { class: "btn small", type: "button", text: "Move the window to it", onclick: () => App.setWindow(
         new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10) < App.meta.first ? App.meta.first : new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10),
         new Date(Date.parse(s.last_seen) + 14 * 864e5).toISOString().slice(0, 10) > App.meta.last ? App.meta.last : new Date(Date.parse(s.last_seen) + 14 * 864e5).toISOString().slice(0, 10)) })));
@@ -266,10 +266,10 @@ App.pages.news = (() => {
     for (const m of s.members) {
       ul.appendChild(h("li", {},
         h("p", { class: "m-head" }, typeChip(m.type), " ",
-          h("time", { datetime: m.date, text: (m.estimated ? "≈ " : "") + fmt.date(m.date) }), " · ",
+          h("time", { datetime: m.date, text: (m.estimated ? "≈ " : "") + fmt.date(m.date) }), ", ",
           h("span", { text: m.type === "digest" ? `ThreatCluster, grouping ${fmt.plural(m.outlets.length, "outlet")}` : (m.outlet || "") }),
-          m.author && m.type !== "digest" ? h("span", { class: "muted", text: ` · ${m.author}` }) : null,
-          h("span", { class: "muted", text: m.similarity >= 1 ? " · founded the story" : ` · joined at ${(m.similarity || 0).toFixed(2)}` })),
+          m.author && m.type !== "digest" ? h("span", { class: "muted", text: `, ${m.author}` }) : null,
+          h("span", { class: "muted", text: m.similarity >= 1 ? ", founded the story" : `, joined at ${(m.similarity || 0).toFixed(2)}` })),
         h("p", { class: "m-title" }, m.url ? App.extLink(m.url, m.title, { dead: m.link_dead }) : m.title),
         m.excerpt && m.excerpt !== m.title ? h("p", { class: "m-ex", text: m.excerpt }) : null,
         h("p", {}, h("button", { class: "toggle", type: "button", text: "What was extracted", "aria-label": `Show what was extracted from: ${m.title}`, onclick: () => showDocId(m.id) }))));

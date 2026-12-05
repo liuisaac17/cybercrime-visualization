@@ -119,8 +119,8 @@ const Bubbles = (() => {
       const mf = d.facets.find((f) => f.key === "method");
       st.colors = new Map((mf ? o.seriesFor(mf.values) : []).map((s) => [s.key, s.color]));
       buildPop(d);
-      meta.replaceChildren(d.updated ? h("i", { text: `Updated: ${fmt.date(d.updated)}` }) : "",
-        d.loaded ? ` · the ${PER_YEAR} largest per year, bubble area proportional to size` : "");
+      meta.replaceChildren([d.updated ? `Updated ${fmt.date(d.updated)}.` : "",
+        d.loaded ? `${d.updated ? " " : ""}The ${PER_YEAR} largest per year are shown, with bubble area proportional to size.` : ""].join(""));
       o.onLoaded && o.onLoaded(d, summary(d));
       draw();
     }

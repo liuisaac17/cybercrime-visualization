@@ -7,8 +7,7 @@ App.pages.watchlist = {
     const [list, res] = await Promise.all([api("/watchlist"), api("/watchlist/matches", win())]);
     main.replaceChildren();
     const withHits = res.terms.filter((t) => t.claims_total || t.news_total);
-    App.head(main, `Watchlist · ${fmt.date(App.state.start)} to ${fmt.date(App.state.end)}`,
-      "Is anything you watch on a leak site or in the news?",
+    App.head(main, "Is anything you watch on a leak site or in the news?",
       list.terms.length
         ? `${fmt.plural(withHits.length, "of your terms matches", "of your terms match")} in the window. A match is a lead to check, not a confirmed breach: leak sites post claims, and different organisations can share a name.`
         : "Add the organisations, suppliers, domains or topics you care about. Every leak-site claim and news document is searched for them, in whatever time window you pick.");
@@ -97,7 +96,7 @@ App.pages.watchlist = {
         p.body.appendChild(h("h3", { text: `News (${fmt.int(t.news_total)})` }));
         p.body.appendChild(h("ul", { class: "news-mini" }, t.news.slice(0, 50).map((d) => h("li", {},
           d.story ? h("a", { href: href("news", d.story), text: d.title }) : App.extLink(d.url, d.title, { dead: d.link_dead }),
-          h("p", { class: "story-meta" }, h("time", { datetime: d.date, text: fmt.date(d.date) }), " · ", d.outlet || "", " ",
+          h("p", { class: "story-meta" }, h("time", { datetime: d.date, text: fmt.date(d.date) }), ", ", d.outlet || "", " ",
             App.pages.news.typeChip(d.type))))));
         if (t.news.length > 50) p.body.appendChild(h("p", { class: "note", text: `The 50 newest of ${fmt.int(t.news_total)}; narrow the window to see others.` }));
       }

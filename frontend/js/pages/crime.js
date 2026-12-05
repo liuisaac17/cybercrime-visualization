@@ -102,7 +102,7 @@ App.pages.crime = (() => {
     if (card.last && card.last < App.state.start) return `No ${what} in this window: ${card.title} runs only to ${looseDate(card.last)}. Widen the window to see its data.`;
     return `No ${what} in this window.`;
   }
-  const notLoaded = (grid, text) => grid.appendChild(h("div", { class: "callout", role: "note" }, h("span", { text: text || NOT_LOADED })));
+  const notLoaded = (grid, text) => grid.appendChild(h("div", { class: "callout", role: "note" }, h("span", {}, h("b", { text: "Note. " }), text || NOT_LOADED)));
 
   function subnav(tab) {
     return h("nav", { class: "subnav", "aria-label": "Crime statistics sections" },
@@ -127,7 +127,7 @@ App.pages.crime = (() => {
         ["coverage", "sources"].includes(id) ? null : api(`/crime/${id === "matches" ? "matches" : id}`, { ...w, ...params })]);
       const cards = Object.fromEntries(sum.cards.map((c) => [c.id, c]));
       main.replaceChildren();
-      App.head(main, `Crime statistics · ${fmt.date(App.state.start)} to ${fmt.date(App.state.end)}`, tab[2], tab[3]);
+      App.head(main, tab[2], tab[3]);
       main.appendChild(subnav(id));
       const grid = h("div", { class: "grid" });
       main.appendChild(grid);
@@ -398,9 +398,12 @@ App.pages.crime = (() => {
           table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int },
             { key: "accounts", label: "Accounts", align: "r", fmt: fmt.int }], rows: hb.by_year, initialSort: { key: "year", dir: -1 } }) });
         Charts.timeBars(p.body, bars(hb.by_year, "accounts"), { granularity: "year", height: 200, color: "var(--k-indicator)", label: "accounts", valueFmt: people, tickFmt: compact });
-        p.el.querySelector(".panel-inner").append(h("p", { class: "note" }, st.params.flagged
-          ? h("span", {}, "Fabricated and spam-list breaches are included. ", link("crime", "breaches", { flagged: null }, "Leave them out"))
-          : h("span", {}, "Fabricated and spam-list breaches are left out. ", link("crime", "breaches", { flagged: "1" }, "Include them"))));
+        // v14: a real on/off setting (it takes effect at once, by the same link as before), so the one switch
+        const flagSw = App.switch({ label: "Include fabricated and spam-list breaches", checked: !!st.params.flagged, describedBy: "flagged-text",
+          onchange: (on) => { App.switchRefocus = "flagged"; location.hash = App.href("crime", "breaches", { flagged: on ? "1" : null }); } });
+        if (App.switchRefocus === "flagged") { App.switchRefocus = null; let tries = 0; const back = () => { if (flagSw.button.isConnected) flagSw.button.focus({ preventScroll: true }); else if (++tries < 40) requestAnimationFrame(back); }; requestAnimationFrame(back); }   // the page redrew under the switch: keep the keyboard where it was
+        p.el.querySelector(".panel-inner").append(h("p", { class: "note switch-line" }, flagSw.el,
+          h("span", { class: "muted", id: "flagged-text", text: st.params.flagged ? " Fabricated and spam-list breaches are included." : " Fabricated and spam-list breaches are left out." })));
         const p2 = box(c, grid, { title: "What data the breaches exposed (in your window)", span: 5, sources: ["hibp-breaches"],
           take: hb.data_classes.length ? `${hb.data_classes[0].name} were exposed in ${fmt.int(hb.data_classes[0].breaches)} of ${fmt.int(w.breaches)} breaches.` : "",
           table: () => ({ columns: [{ key: "name", label: "Data" }, { key: "breaches", label: "Breaches", align: "r", fmt: fmt.int }], rows: hb.data_classes }) });
@@ -610,7 +613,7 @@ App.pages.crime = (() => {
         table: () => ({ columns: [{ key: "program", label: "Programme" }, { key: "designations", label: "Designations", align: "r", fmt: fmt.int }], rows: d.by_program }) });
       const bar = h("div", { class: "tablebar" });
       const q = h("input", { type: "search", placeholder: "Filter by name, programme or country", "aria-label": "Filter designations", maxlength: 80 });
-      bar.append(q, h("span", { class: "muted", text: d.by_program.slice(0, 6).map((x) => `${x.program}: ${fmt.int(x.designations)}`).join(" · ") }));
+      bar.append(q, h("span", { class: "muted", text: d.by_program.slice(0, 6).map((x) => `${x.program}: ${fmt.int(x.designations)}`).join(", ") }));
       const box2 = h("div", { class: "scroll" });
       p.body.append(bar, box2);
       const draw = () => {
@@ -661,7 +664,7 @@ App.pages.crime = (() => {
         const tab = s.tab && TABS.find((t) => t[0] === s.tab);
         list.appendChild(h("article", { class: "srccard" },
           h("h3", { text: s.title }),
-          h("p", { class: "muted" }, s.publisher || "", s.homepage ? [" · ", App.extLink(s.homepage, "Homepage", { label: `${s.title} homepage` })] : null),
+          h("p", { class: "muted" }, s.publisher || "", s.homepage ? [", ", App.extLink(s.homepage, "Homepage", { label: `${s.title} homepage` })] : null),
           h("p", {}, s.what_it_is || (s.layer === "leak-site" ? "Claims posted on ransomware groups' leak sites, as collected by crawlers." : "")),
           h("dl", { class: "side-dl" },
             h("dt", { text: "Licence" }), h("dd", {}, s.license_url ? App.extLink(s.license_url, s.license || "terms") : (s.license || "not stated"),

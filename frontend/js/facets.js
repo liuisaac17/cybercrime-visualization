@@ -1,4 +1,4 @@
-// The "filter" pill and its popover (the IIB pattern): one pill, a badge with how many boxes are ticked, and under it one
+// The "Filter" button and its popover (the IIB pattern): one pill, a badge with how many boxes are ticked, and under it one
 // fieldset per facet with round dot checkboxes. AND across facets, OR within a facet. Shared by the biggest-breaches chart
 // (bubbles.js), the Claims list (overview.js), News & clusters (news.js) and the Actors directory (actors.js).
 //
@@ -23,10 +23,12 @@ App.Facets = (() => {
     const rows = new Map();                     // facet key -> { f, fs, list, find, items: Map(value -> item) }
     let open = false, clearBtn = null;
 
-    const badge = h("span", { class: "badge hidden", "aria-hidden": "true" });
-    const badgeSr = h("span", { class: "sr-only" });
-    const btn = h("button", { class: "pill", type: "button", "aria-expanded": "false", "aria-controls": `${id}-pop`, onclick: () => setOpen(!open, false) },
-      h("b", { text: "filter" }), badge, badgeSr);
+    const label = h("span", { text: "Filter" });
+    const funnel = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linejoin": "round", "stroke-linecap": "round", "aria-hidden": "true", focusable: "false" })) funnel.setAttribute(k, v);
+    const fp = document.createElementNS("http://www.w3.org/2000/svg", "path"); fp.setAttribute("d", "M3 5h18l-7 8v6l-4 2v-8z"); funnel.appendChild(fp);
+    const btn = h("button", { class: "btn secondary small filter-btn", type: "button", "aria-expanded": "false", "aria-controls": `${id}-pop`, onclick: () => setOpen(!open, false) },
+      funnel, label);
     const wrap = h("div", { class: "bub-filter" }, btn);
     const pop = h("div", { class: "bub-pop hidden", id: `${id}-pop`, role: "group", "aria-label": o.label || "Filter" });
     const footHost = h("span", { class: "bub-foot-extra" });
@@ -66,9 +68,7 @@ App.Facets = (() => {
     }
     function paint() {
       const n = active();
-      badge.textContent = n ? String(n) : "";
-      badge.classList.toggle("hidden", !n);
-      badgeSr.textContent = n ? ` (${n} active)` : "";
+      label.textContent = n ? `Filters: ${n}` : "Filter";
       pop.classList.toggle("many", rows.size > 2);         // more than two facets: shorter lists, so the popover fits the screen
       for (const r of rows.values()) for (const it of r.items.values()) paintItem(it);
       if (clearBtn) clearBtn.disabled = n === 0;

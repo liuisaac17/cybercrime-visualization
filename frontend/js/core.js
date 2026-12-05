@@ -31,9 +31,9 @@ const App = (() => {
   }
   const $ = (sel, root = document) => root.querySelector(sel);
 
-  // Every page starts the same way: a small-caps eyebrow, the headline (the page's h1), an optional sentence.
-  function head(main, eyebrow, lede, sub, { wide = true } = {}) {
-    main.append(h("p", { class: "eyebrow", text: eyebrow }), h("h1", { class: `lede${wide ? " lede-wide" : ""}`, text: lede }));
+  // Every page starts the same way: the headline (the page's h1), then an optional sentence. No eyebrow line.
+  function head(main, lede, sub, { wide = true } = {}) {
+    main.append(h("h1", { class: `lede${wide ? " lede-wide" : ""}`, text: lede }));
     if (sub) main.appendChild(h("p", { class: "sub", text: sub }));
   }
 
@@ -293,11 +293,11 @@ const App = (() => {
     if (el.dataset.real) { el.textContent = el.dataset.real; delete el.dataset.real; }
     el.classList.remove("ghost");
   }
-  // the preview of a preset goes after the current window text, in its own muted italic span: the "from" state stays readable
+  // the preview of a preset goes after the current window text, in its own muted span: the "from" state stays readable
   const previewLabel = (text) => { const g = $("#window-ghost"); if (g) g.textContent = text ? ` ${text}` : ""; };
   // feedforward: hovering or focusing a preset shows what it would do (a dashed outline on the time bar, the dates in the label)
   const presetHint = () => presetHint.i || (presetHint.i = App.motion.hoverIntent({
-    show: ([s, e]) => { Timebar.ghost(s, e); previewLabel(`→ ${fmt.date(s)} – ${fmt.date(e)} (${fmt.plural(fmt.days(s, e), "day")})`); },
+    show: ([s, e]) => { Timebar.ghost(s, e); previewLabel(`Preview: ${fmt.date(s)} to ${fmt.date(e)} (${fmt.plural(fmt.days(s, e), "day")})`); },
     hide: () => { Timebar.ghost(null); previewLabel(""); } }));
   function drawWindowControls() {
     const box = $("#presets");
@@ -315,77 +315,66 @@ const App = (() => {
     $("#d-start").min = $("#d-end").min = meta.first; $("#d-start").max = $("#d-end").max = meta.last;
     realLabel();
     $("#window-span").textContent = spanText(state.start, state.end);
-    // bulk dumps left out: say so on every page, with the way back
+    // bulk dumps left out: say so on every page, with the switch that counts them again (a switch: it takes effect at once)
     let bn = $("#bulk-note");
     if (bulkExcluded()) {
-      if (!bn) { bn = h("p", { class: "bulk-note", id: "bulk-note", role: "status" }); $(".window-row").appendChild(bn); }
-      bn.replaceChildren("Claims from bulk dumps are left out. ",
-        h("button", { class: "linklike", type: "button", text: "Count them again", onclick: () => setBulkExcluded(false) }));
-    } else if (bn) bn.remove();
-    // the time bar itself: shown where the window's shape matters, folded away on Graph and Sources (the presets and
-    // dates stay); the reader's choice per page wins
+      if (!bn) {
+        bulkSw = App.switch({ label: "Count bulk dumps", checked: false, id: "bulk-switch", describedBy: "bulk-note-text",
+          onchange: (on) => { if (on) { App.announce("Bulk dumps are counted again."); setBulkExcluded(false); } } });
+        bn = h("p", { class: "bulk-note", id: "bulk-note" }, h("span", { id: "bulk-note-text", text: "Claims from bulk dumps are left out." }), bulkSw.el);
+        $(".window-row").appendChild(bn);
+      }
+      bulkSw.set(false);
+    } else if (bn) {
+      const had = bn.contains(document.activeElement);
+      bn.remove(); bulkSw = null;
+      if (had) $("#timebar-toggle")?.focus({ preventScroll: true });   // the switch the reader used is gone: stay in the same row
+    }
+    // the time bar itself: shown where the window's shape matters, folded away on Graph, Sources and Crime (the presets and
+    // dates stay); the reader's choice per page wins. A switch: shown / hidden.
     const sec = $("section.window");
     let pref = null;
     try { pref = localStorage.getItem(`cdash.timebar.${state.page}`); } catch (e) { /* private mode */ }
     const folded = pref ? pref === "hide" : ["graph", "sources", "crime"].includes(state.page);
     sec.classList.toggle("folded", folded);
-    let tg = $("#timebar-toggle");
-    if (!tg) {
-      tg = h("button", { class: "linklike timebar-toggle", id: "timebar-toggle", type: "button", "aria-controls": "timebar",
-        onclick: () => {
-          const now = !sec.classList.contains("folded");
-          try { localStorage.setItem(`cdash.timebar.${state.page}`, now ? "hide" : "show"); } catch (e) { /* private mode */ }
+    if (!barSw) {
+      barSw = App.switch({ label: "Time bar", checked: !folded, id: "timebar-toggle",
+        onchange: (shown) => {
+          try { localStorage.setItem(`cdash.timebar.${state.page}`, shown ? "show" : "hide"); } catch (e) { /* private mode */ }
           drawWindowControls();
-          if (!now) Timebar.redraw();
+          if (shown) Timebar.redraw();
         } });
-      $(".window-row").appendChild(tg);
+      barSw.el.classList.add("timebar-switch");
+      barSw.el.querySelector("button")?.setAttribute("aria-controls", "timebar");
     }
-    tg.textContent = folded ? "Show the time bar" : "Hide the time bar";
-    tg.setAttribute("aria-expanded", String(!folded));
+    barSw.set(!folded);
+    const row = $(".window-row");
+    if (row.lastElementChild !== barSw.el) row.appendChild(barSw.el);   // the last item of the row, after the bulk note (moving it would drop focus)
   }
+  let bulkSw = null, barSw = null;
 
-  // ---------- menu marker: one bar that slides to the active page
-  // Sidebar (column): a 3px bar on the left of the item. Tab row (narrow screens): a 2px underline.
+  // ---------- menu marker: one pill that slides to the active page
+  // Sidebar (column): a rose pill behind the whole active link (behind the active sub-page instead, when the Crime list is open
+  // and the reader is on one of its tabs). Tab row (narrow screens): the dark pill of the segmented track. Collapsed rail: a
+  // 44x40 square under the icon. Positions are measured with rects, so the nested list and the scrolled tab row both work.
   // Progressive enhancement: CSS marks the active page itself until nav gets .has-ind.
   let navInd = null;
   function placeNavIndicator(animate) {
-    const nav = $("nav.pages"), cur = nav && nav.querySelector('a[aria-current="page"]');
+    const nav = $("nav.pages");
+    const cur = nav && (nav.querySelector(".nav-group.sub-on a.nsub[aria-current='true']") || nav.querySelector('a[aria-current="page"]'));
     if (!nav || !cur) return;
     if (!navInd) { navInd = h("span", { class: "nav-ind", "aria-hidden": "true" }); nav.appendChild(navInd); nav.classList.add("has-ind"); }
     navInd.classList.toggle("no-anim", !animate);
-    if (getComputedStyle(nav).flexDirection === "column") {
-      navInd.style.width = "3px"; navInd.style.height = cur.offsetHeight + "px";
-      navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop}px)`;
-    } else {
-      navInd.style.width = cur.offsetWidth + "px"; navInd.style.height = "2px";
-      navInd.style.transform = `translate(${cur.offsetLeft}px, ${cur.offsetTop + cur.offsetHeight - 2}px)`;
-    }
+    const n = nav.getBoundingClientRect(), c = cur.getBoundingClientRect();
+    const x = c.left - n.left + nav.scrollLeft - nav.clientLeft, y = c.top - n.top + nav.scrollTop - nav.clientTop;
+    navInd.style.width = c.width + "px"; navInd.style.height = c.height + "px";
+    navInd.style.transform = `translate(${x}px, ${y}px)`;
     if (!animate) void navInd.offsetWidth;   // commit the jump before transitions are re-enabled
     navInd.classList.remove("no-anim");
     revealIn(nav, cur);                      // narrow screens: the active tab is never left half cut off
   }
 
-  // ---------- page entrance (spatial model): the dashboard is a map. The sidebar is a vertical list, the sub-tabs a horizontal
-  // row, a detail is one level "in". The new page enters from where it sits relative to the old one; the old one is not animated out.
-  let lastView = "", lastViewObj = null;
-  const PAGE_ORDER = Object.keys(PAGE_TITLE);
-  function direction(from, to) {
-    if (!from) return "below";
-    if (from.page !== to.page) return PAGE_ORDER.indexOf(to.page) > PAGE_ORDER.indexOf(from.page) ? "below" : "above";
-    if (to.page === "crime") {                                   // sub-tabs sit side by side, in this order
-      const tabs = (pages.crime && pages.crime.TABS || []).map((t) => t[0]);
-      const at = (r) => Math.max(0, tabs.indexOf(r || "coverage"));
-      return at(to.rest) >= at(from.rest) ? "right" : "left";
-    }
-    return from.rest && !to.rest ? "left" : "right";             // list -> detail goes in (right); detail -> list comes back (left)
-  }
-  function playEnter(main, dir) {
-    if (!App.motion.ok()) return;             // the CSS disables the animation too; skip so the class never lingers
-    main.dataset.dir = dir;
-    main.classList.remove("enter");
-    void main.offsetWidth;                    // restart the animation if it is already running
-    main.classList.add("enter");
-  }
+  let lastView = "";
 
   // ---------- site chrome that follows the route (promo strip, "More to explore" cards): each registers a hook here
   const renderHooks = [];
@@ -413,9 +402,10 @@ const App = (() => {
       return;
     }
     Object.assign(state, r, { start, end });
-    document.querySelectorAll("nav.pages a").forEach((a) => a.setAttribute("aria-current", a.dataset.page === state.page ? "page" : "false"));
+    document.querySelectorAll("nav.pages a[data-page]").forEach((a) => a.setAttribute("aria-current", a.dataset.page === state.page ? "page" : "false"));
+    if (App.nav) App.nav.sync(state);            // sidebar.js: the Crime sub-pages, their current one, and which row the pill sits on
     placeNavIndicator(!!navInd);
-    document.title = `${PAGE_TITLE[state.page] || "Overview"} · Cybercrime Visualization`;
+    document.title = `${PAGE_TITLE[state.page] || "Overview"} – Cybercrime Visualization`;
     drawWindowControls();
     for (const fn of renderHooks) { try { fn(state); } catch (e) { console.error(e); } }
     Timebar.setMode(state.page === "news" ? "news" : "claims");   // News draws news volume, the rest draw claims
@@ -447,12 +437,12 @@ const App = (() => {
       ok = true;
       renderFailed = false;
       markScrollables(main);
-      if (fresh) { lastView = view; const now = { page: state.page, rest: state.rest }; playEnter(main, direction(lastViewObj, now)); lastViewObj = now; }
+      if (fresh) lastView = view;
       else App.motion.flip.play(main, snap);
       announce(`${title} loaded, ${windowText()}.`);
     } catch (e) {
       if (e.name !== "AbortError") {
-        const missing = /^404/.test(e.message || "");
+        const missing = /^404\b/.test(e.message || "");
         renderFailed = !missing;                  // pollMeta re-renders when the server answers again
         main.replaceChildren(h("h1", { class: "lede", text: missing ? "Nothing here." : "This view could not load." }),
           h("p", { class: "sub", text: missing
@@ -645,40 +635,42 @@ const App = (() => {
   // ---------- freshness: the header line, and a notice when the database changed underneath us
   let pending = null;          // meta of the newer data, until the user asks to see it
   function describeFresh(m) {
-    const parts = [`Data to ${fmt.date(m.last)}`, `${fmt.int(m.claims)} claims`];
-    if (m.news?.stories) parts.push(`${fmt.int(m.news.stories)} news stories to ${fmt.date(m.news.last)}`);
-    if (m.news?.bootstrap === "running") parts.push("preparing news clusters…");
+    const parts = [`Data runs to ${fmt.date(m.last)}`, `${fmt.int(m.claims)} claims are loaded`];
+    if (m.news?.stories) parts.push(`${fmt.int(m.news.stories)} news stories run to ${fmt.date(m.news.last)}`);
+    if (m.news?.bootstrap === "running") parts.push("Preparing news clusters");
     const ago = fmt.ago(m.updated_at);
-    if (ago) parts.push(`updated ${ago}`);
+    if (ago) parts.push(`Updated ${ago}`);
     const r = m.refresh;
-    let dot = "";
+    let state = "";
     if (r && r.heartbeat) {
       const alive = r.running && (Date.now() - Date.parse(r.heartbeat)) < 5 * 60e3;
       if (alive) {
-        dot = "on";
+        state = "on";
         const every = r.posts?.every_s;
-        parts.push(every ? `live refresh every ${every >= 3600 ? `${Math.round(every / 3600)} h` : every >= 60 ? `${Math.round(every / 60)} min` : `${every} s`}` : "live refresh on");
-        if (r.full?.phase === "running") parts.push("full rebuild running");
+        parts.push(every ? `Live refresh runs every ${every >= 3600 ? `${Math.round(every / 3600)} h` : every >= 60 ? `${Math.round(every / 60)} min` : `${every} s`}` : "Live refresh is on");
+        if (r.full?.phase === "running") parts.push("Full rebuild running");
       } else {
-        dot = "off";
-        parts.push("live refresh stopped");
+        state = "off";
+        parts.push("Not updating: the live refresh stopped");
       }
     }
     // source health: a live crawler that went quiet, feeds that fail (details on the Sources page)
     const hl = m.health || {};
     const quiet = (hl.crawlers || []).filter((c) => c.live && c.status === "quiet");
     for (const c of quiet) {
-      parts.push(c.last ? `${c.crawler}: nothing new for ${fmt.plural(c.days_silent, "day")}` : `${c.crawler}: no posts yet`);
-      if (dot !== "off") dot = "warn";
+      parts.push(c.last ? `${c.crawler} has had nothing new for ${fmt.plural(c.days_silent, "day")}` : `${c.crawler} has no posts yet`);
+      if (state !== "off") state = "warn";
     }
     if ((hl.feeds_failed || []).length) parts.push(`${fmt.plural(hl.feeds_failed.length, "news feed")} failing`);
-    return { text: parts.join(" · "), dot };
+    return { text: parts.join(". ") + ".", state };
   }
+  // no dot: the words carry the meaning; a problem state is set heavier on the rail
+  function setFreshState(state) { const f = $("#fresh"); if (f) f.dataset.state = state || ""; }
   function paintFresh(m) {
     if (!$("#fresh-text")) return;
-    const { text, dot } = describeFresh(m);
+    const { text, state } = describeFresh(m);
     $("#fresh-text").textContent = text;
-    $("#fresh .dot").className = `dot ${dot}`;
+    setFreshState(state);
   }
   // /api/meta, told apart: null = no answer at all (server stopped), "busy" = it answered with an error (usually a
   // long write in progress), else the metadata.
@@ -695,11 +687,11 @@ const App = (() => {
   }
   async function pollMeta() {
     const m = await fetchMeta();
-    if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; $("#fresh .dot").className = "dot off"; } return; }
-    if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying…"; return; }
+    if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; setFreshState("off"); } return; }
+    if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying."; return; }
     if (!m) {
       serverDown = true;
-      if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; $("#fresh .dot").className = "dot off"; }
+      if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; setFreshState("off"); }
       clearTimeout(retryTimer); retryTimer = setTimeout(pollMeta, 5000);   // look again soon, not in a minute
       return;
     }
@@ -711,6 +703,8 @@ const App = (() => {
       const more = m.claims - meta.claims;
       $("#notice-text").textContent = more > 0 ? `${fmt.plural(more, "new claim")} arrived since this page loaded.` : "The database was updated since this page loaded.";
       $("#notice").classList.remove("hidden");
+      // the same news goes to the notifications panel (notify.js); its action is the same "show the new data"
+      if (App.Notify) App.Notify.setData({ id: `data:${m.data_version}`, more, since: loadedAt, apply: applyPending });
     }
     paintFresh(pending || m);
   }
@@ -727,7 +721,7 @@ const App = (() => {
     for (const t of terms) {
       const k = `${t.kind}:${t.term}`, now = (t.claims_all || 0) + (t.news_all || 0);
       if (!(k in seen)) { seen[k] = now; continue; }                  // a new term starts from what it has today
-      if (now > seen[k]) fresh.push({ term: t.term, more: now - seen[k] });
+      if (now > seen[k]) fresh.push({ term: t.term, more: now - seen[k], claims: t.claims_all || 0, news: t.news_all || 0 });
     }
     writeSeen(seen);
     const total = fresh.reduce((a, f) => a + f.more, 0);
@@ -736,10 +730,11 @@ const App = (() => {
       let b = link.querySelector(".nav-badge");
       if (total && state.page !== "watchlist") {
         if (!b) { b = h("span", { class: "nav-badge" }); link.appendChild(b); }
-        b.textContent = fmt.int(total);
-        b.setAttribute("aria-label", `${fmt.plural(total, "new match", "new matches")}`);
+        // the count is drawn (aria-hidden); the link's name carries it: "Watchlist, 3 new matches"
+        b.replaceChildren(h("span", { "aria-hidden": "true", text: fmt.int(total) }), h("span", { class: "sr-only", text: `, ${fmt.plural(total, "new match", "new matches")}` }));
       } else if (b) b.remove();
     }
+    if (App.Notify) App.Notify.setWatch(state.page === "watchlist" ? [] : fresh);
     if (total > watchNew && state.page !== "watchlist" && "Notification" in window && Notification.permission === "granted") {
       try {
         new Notification("Cybercrime dashboard: watchlist", { body: fresh.map((f) => `${f.term}: ${fmt.plural(f.more, "new match", "new matches")}`).join("\n"), tag: "watchlist" });
@@ -754,19 +749,23 @@ const App = (() => {
     writeSeen(Object.fromEntries(terms.map((t) => [`${t.kind}:${t.term}`, (t.claims_all || 0) + (t.news_all || 0)])));
     watchNew = 0;
     document.querySelector('nav.pages a[data-page="watchlist"] .nav-badge')?.remove();
+    if (App.Notify) App.Notify.setWatch([]);
   }
 
+  let loadedAt = new Date();      // when the data on screen was fetched (the notifications panel says "since 10:40")
+  async function applyPending() {
+    if (!pending) return;
+    meta = pending; pending = null; loadedAt = new Date();
+    $("#notice").classList.add("hidden");
+    if (App.Notify) App.Notify.setData(null);
+    await Timebar.init($("#timebar"), meta);
+    lastKey = ""; render();
+    announce("Showing the new data.");
+    for (const fn of dataHooks) { try { fn(meta); } catch (e) { console.error(e); } }
+  }
   function wireNotice() {
     if (!$("#notice-apply")) return;           // an older index.html without the notice bar
-    $("#notice-apply").addEventListener("click", async () => {
-      if (!pending) return;
-      meta = pending; pending = null;
-      $("#notice").classList.add("hidden");
-      await Timebar.init($("#timebar"), meta);
-      lastKey = ""; render();
-      announce("Showing the new data.");
-      for (const fn of dataHooks) { try { fn(meta); } catch (e) { console.error(e); } }
-    });
+    $("#notice-apply").addEventListener("click", applyPending);
     $("#notice-dismiss").addEventListener("click", () => $("#notice").classList.add("hidden"));
   }
 
@@ -791,13 +790,13 @@ const App = (() => {
       const m = await fetchMeta();
       if (m && m.problem) {
         $("#main").replaceChildren(h("h1", { class: "lede", text: "The database isn't available." }), h("p", { class: "sub", text: m.problem }));
-        if ($("#fresh-text")) { $("#fresh-text").textContent = "No database."; $("#fresh .dot").className = "dot off"; }
+        if ($("#fresh-text")) { $("#fresh-text").textContent = "There is no database."; setFreshState("off"); }
         return;
       }
       if (m && m !== "busy" && !m.first) {        // answered, but there is no data to show (e.g. an empty database)
         $("#main").replaceChildren(h("h1", { class: "lede", text: "The database has no data yet." }),
           h("p", { class: "sub", text: "The server is running but found no leak-site claims to show. Close this window's server (Ctrl+C) and run start.bat again: it builds the database from the bundled datasets when it is missing or empty." }));
-        if ($("#fresh-text")) { $("#fresh-text").textContent = "No data in the database."; $("#fresh .dot").className = "dot off"; }
+        if ($("#fresh-text")) { $("#fresh-text").textContent = "No data in the database."; setFreshState("off"); }
         return;
       }
       if (m && m !== "busy") { meta = m; break; }
@@ -819,13 +818,12 @@ const App = (() => {
     let rt = null;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { lastKey = ""; render(); Timebar.redraw(); placeNavIndicator(false); }, 200); });
     document.fonts?.ready.then(() => placeNavIndicator(false));   // tab widths change once the web font loads
-    $("#main").addEventListener("animationend", (e) => { if (e.target.id === "main") e.target.classList.remove("enter"); });
     setInterval(pollMeta, 60e3);
     checkWatchlist();
     render();
   }
 
   return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
-    bulkExcluded, setBulkExcluded, markWatchSeen, onRender, onData, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
+    bulkExcluded, setBulkExcluded, markWatchSeen, placeNav: placeNavIndicator, applyNewData: applyPending, onRender, onData, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

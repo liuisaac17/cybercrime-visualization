@@ -12,7 +12,7 @@ App.pages.actors = {
     const { h, fmt, api, win, href } = App;
     const res = await api("/actors", win());
     main.replaceChildren();
-    App.head(main, "Actors", `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window`,
+    App.head(main, `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window`,
       `Each row is one actor after entity resolution: leak-site names from different crawlers, MITRE ATT&CK groups and software, MISP families, the Ransomware Tool/Vulnerability Matrices and names used in news are merged when the evidence says they are the same. ${fmt.int(res.total)} actors in all.`);
     // The filter pill (facets.js), applied in the browser: the whole directory is fetched once. Counts follow the same rule as
     // the server's facets: each facet counts the rows that pass the search and every OTHER facet's ticks, not its own.
@@ -64,13 +64,12 @@ App.pages.actors = {
     const a = await api(`/actors/${id}`, win());
     main.replaceChildren();
     const kindKey = a.kind === "threat-group" ? "group" : a.kind === "malware" ? "malware" : "actor";
-    main.appendChild(h("p", { class: "eyebrow" }, h("a", { href: href("actors", ""), text: "← All actors" })));
+    main.appendChild(h("a", { class: "backlink", href: href("actors", ""), text: "All actors" }));
     const seen = new Set([a.name.toLowerCase()]);
     const aka = a.aliases.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     main.appendChild(h("div", { class: "profile-head" }, h("div", {},
-      App.kindChip(kindKey, { actor: "Ransomware operation", group: "Threat group", malware: "Malware" }[kindKey]),
       h("h1", { text: a.name }),
-      aka.length ? h("p", { class: "aka", text: `Also called ${aka.slice(0, 18).join(", ")}${aka.length > 18 ? ", …" : ""}` }) : null,
+      h("p", { class: "aka", text: `${{ actor: "Ransomware operation", group: "Threat group", malware: "Malware" }[kindKey]}.${aka.length ? ` Also called ${aka.slice(0, 18).join(", ")}${aka.length > 18 ? ", …" : ""}.` : ""}` }),
       a.review ? h("p", { class: "note", text: `Needs a check: ${a.review}` }) : null)));
     const fact = (value, label) => h("div", {}, h("dt", { text: label }), h("dd", {}, value));
     main.appendChild(h("dl", { class: "facts" },
@@ -79,10 +78,10 @@ App.pages.actors = {
       fact(fmt.int(a.techniques.length), "ATT&CK techniques"),
       fact(fmt.int(a.tools.length), "tools"),
       fact(fmt.int(a.cves.length), "exploited CVEs"),
-      fact(h("span", {}, h("a", { href: href("timeline", "", { actor: a.id }), text: "Timeline" }), " · ", h("a", { href: href("graph", "", { node: a.id }), text: "Graph" })), "see also")));
+      fact(h("span", {}, h("a", { href: href("timeline", "", { actor: a.id }), text: "Timeline" }), ", ", h("a", { href: href("graph", "", { node: a.id }), text: "Graph" })), "see also")));
 
     if (a.first && a.claims < a.claims_all * 0.5 && (a.first < App.state.start || a.last > App.state.end)) {
-      main.appendChild(h("p", { class: "callout" }, `${a.claims ? "Most" : "All"} of ${a.name}'s ${fmt.int(a.claims_all)} claims fall outside the window. `,
+      main.appendChild(h("p", { class: "callout" }, h("b", { text: "Note. " }), `${a.claims ? "Most" : "All"} of ${a.name}'s ${fmt.int(a.claims_all)} claims fall outside the window. `,
         h("button", { class: "btn secondary", type: "button", text: `Show ${fmt.date(a.first)} to ${fmt.date(a.last)}`, onclick: () => App.setWindow(a.first, a.last) })));
     }
     const grid = h("div", { class: "grid" });
@@ -123,7 +122,7 @@ App.pages.actors = {
       }
       pt.body.appendChild(h("h3", { text: `Tools (${a.tools.length})` }));
       pt.body.appendChild(h("div", { class: "ttp" }, [...byC.entries()].map(([c, ts]) => h("section", {}, h("h4", { text: c }),
-        h("ul", {}, ts.map((t) => h("li", { title: t.sources.join(", ") }, t.name)))))));
+        h("ul", {}, ts.map((t) => h("li", { title: t.sources.join(", ") }, h("b", { text: t.name }))))))));
     }
     const pv = Charts.panel(grid, { title: "Vulnerabilities exploited", span: 6,
       note: "From the Ransomware Vulnerability Matrix, with CISA KEV status." });
@@ -155,7 +154,7 @@ App.pages.actors = {
     const nres = await App.api("/news/stories", { ...App.win(), actor: a.id, limit: 8 }).catch(() => null);
     if (nres && nres.rows.length) {
       pn.body.appendChild(h("ol", { class: "news-mini" }, nres.rows.map((s) => h("li", {}, h("a", { href: href("news", s.id), text: s.title }),
-        h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), " · ", fmt.plural(s.outlets, "outlet"), " · ", fmt.plural(s.docs, "document"))))));
+        h("p", { class: "story-meta" }, h("time", { datetime: s.first_seen, text: fmt.date(s.first_seen) }), ", ", fmt.plural(s.outlets, "outlet"), ", ", fmt.plural(s.docs, "document"))))));
       if (nres.total > nres.rows.length) pn.body.appendChild(h("p", {}, h("a", { href: href("news", "", { actor: a.id }), text: `All ${fmt.int(nres.total)} stories` })));
     } else pn.body.appendChild(h("p", { class: "empty", text: "No news stories name it in this window." }));
 

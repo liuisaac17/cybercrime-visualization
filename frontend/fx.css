@@ -1,0 +1,21 @@
+/* v17 Breach (js/fx-shatter.js): a fixed layer over the page that holds the cracks and the falling pieces. It is made, animated and removed
+   within 0.7 s, and never takes a click or focus (inert, aria-hidden). */
+.fx-shatter { position: fixed; inset: 0; z-index: 90; pointer-events: none; overflow: hidden; contain: layout paint; }
+.fx-shard { position: fixed; overflow: hidden; pointer-events: none; backface-visibility: hidden; }
+.fx-cut { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }   /* holds the polygon, so the moving layer above it only moves */
+.fx-frame { position: absolute; contain: layout; pointer-events: none; }
+.fx-snap { position: absolute; margin: 0; padding: 0; pointer-events: none; user-select: none; }
+.fx-snap, .fx-snap * { animation: none !important; transition: none !important; caret-color: transparent; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.fx-snap .fx-paint, .fx-snap.fx-paint { background: var(--page); }
+.fx-snap .fx-gone { visibility: hidden; }
+.fx-cracks { position: absolute; left: 0; top: 0; pointer-events: none; overflow: hidden; }
+/* the few rules that named an id (the clones carry it as data-fxid) */
+.fx-snap [data-fxid="window-ghost"]:empty { display: none; }
+.fx-snap [data-fxid="ctx-sec"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 500; }
+.fx-snap [data-fxid="window-span"].ghost { color: var(--muted); }
+.fx-snap [data-fxid="window-ghost"] { position: absolute; left: 0; top: 100%; margin: 0; white-space: nowrap; pointer-events: none; color: var(--muted); font-weight: 450; font-size: 13px; }
+/* the header switch (js/fx.js) */
+.fx-toggle { flex: none; display: inline-flex; align-items: center; margin-left: auto; margin-right: 8px; font-size: 13px; }
+.fx-toggle + .bell-wrap { margin-left: 0; }
+@media (max-width: 899px) { .fx-toggle .switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+html.fx-off .fx-shatter { display: none; }

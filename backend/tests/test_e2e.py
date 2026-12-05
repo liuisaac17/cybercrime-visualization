@@ -121,13 +121,18 @@ def test_every_page_loads_without_errors(base_url, browser, viewport):
 def test_time_window_and_bulk_switch_work(base_url, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27")
-    claims = page.inner_text(".facts b")
-    page.get_by_role("button", name="Leave them out").click()
+    num = lambda: page.get_attribute("#hero .hero-num", "data-num")
+    claims = num()
+    sw = page.locator("#main").get_by_role("switch", name="Count bulk dumps")      # v14: an on/off switch, on = counted
+    assert sw.get_attribute("aria-checked") == "true"
+    sw.click()
     page.wait_for_selector("#bulk-note")
-    _until(lambda: page.inner_text(".facts b") != claims)
-    page.get_by_role("button", name="Count them again").first.click()
-    _until(lambda: page.inner_text(".facts b") == claims)
-    page.get_by_role("button", name="90 days").click()
+    _until(lambda: num() != claims)
+    sw = page.locator("#main").get_by_role("switch", name="Count bulk dumps")
+    _until(lambda: sw.get_attribute("aria-checked") == "false")
+    sw.click()
+    _until(lambda: num() == claims)
+    page.locator("#presets").get_by_role("button", name="90 days").click()
     _until(lambda: "start=2026-08-" in page.url)
     page.close()
 
@@ -201,7 +206,7 @@ def test_sidebar_links_carry_a_decorative_icon(base_url, browser):
         assert href.startswith("#") and href[1:] in symbols, (key, href)
         assert page.locator("nav.pages").get_by_role("link", name=label, exact=True).count() == 1, label
         box = icons.bounding_box()
-        assert round(box["width"]) == 18 and round(box["height"]) == 18, (key, box)
+        assert round(box["width"]) == 20 and round(box["height"]) == 20, (key, box)          # v14: 20px rail icons
     page.close()
 
 
@@ -274,6 +279,7 @@ def test_whatsnew_strip_pages_dismisses_and_remembers(base_url, browser):
     strip.get_by_role("button", name="Next news item").click()
     assert "Bravo story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "2 of 3"
     strip.get_by_role("button", name="Dismiss this item").click()
+    page.get_by_role("button", name="Acknowledge").click()
     assert "Charlie story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "2 of 2"
     assert page.evaluate("document.activeElement.className") == "promo-cta"                # focus moved to the next item
     page.reload()
@@ -295,6 +301,7 @@ def test_whatsnew_dismissing_the_last_item_hides_the_strip_and_keeps_focus_on_th
     strip = _strip(page)
     assert strip.locator(".promo-pager").is_hidden()                      # one item: no pager
     strip.get_by_role("button", name="Dismiss this item").click()
+    page.get_by_role("button", name="Acknowledge").click()
     assert not page.locator("#promo").is_visible()
     assert page.evaluate("document.activeElement.id") == "main"
     ctx.close()
@@ -431,11 +438,12 @@ def test_more_to_explore_cards(base_url, browser):
     for here, want in (("overview", ["news", "actors", "crime"]), ("crime", ["actors", "overview", "sources"])):
         _open(page, f"{base_url}/#/{here}{WIN}")
         page.wait_for_selector("#explore .xcard")
-        cards = page.locator("#explore a.xcard")
+        cards = page.locator("#explore a.xcard")                # v15: three separate rounded cards again (the user's choice)
         assert cards.count() == 3
+        assert page.locator("#explore .xrow, #explore .xlist").count() == 0
         hrefs = [cards.nth(i).get_attribute("href") for i in range(3)]
         assert hrefs == [f"#/{p}?start=2025-11-28&end=2026-11-27" for p in want], hrefs
-        assert page.locator("#explore svg[aria-hidden='true']").count() == 3
+        assert page.locator("#explore .xthumb svg[aria-hidden='true']").count() == 3           # one thumbnail per card (v17 adds effect glyphs)
     page.close()
 
 
@@ -455,13 +463,13 @@ def test_bubble_chart_source_filter_and_escape(base_url, browser):
     _until(lambda: page.locator(".bub-svg .bubble").count() and first.get_attribute("data-name") != hhs_first)
     page.select_option(".bub-controls select", "hhs")
     _until(lambda: page.locator(".bub-svg .bubble circle").count() == n_hhs)
-    btn = page.locator(".bub-controls button.pill")
+    btn = page.locator(".bub-controls button.filter-btn")
     btn.click()
     assert btn.get_attribute("aria-expanded") == "true"
     assert page.locator(".bub-pop fieldset").count() == 2
     page.keyboard.press("Escape")
     assert btn.get_attribute("aria-expanded") == "false"
-    assert page.evaluate("document.activeElement.textContent.includes('filter')")
+    assert page.evaluate("document.activeElement.textContent.includes('Filter')")
     btn.click()
     page.locator(".bub-pop fieldset").nth(1).locator("input").first.check()
     _until(lambda: page.locator(".bub-svg .bubble circle").count() < n_hhs)
@@ -492,7 +500,7 @@ def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
     _open(page, f"{base_url}/#/crime/breaches{ALLW}")
     page.wait_for_selector(".bub-svg .bubble circle")
     audit("crime/breaches")
-    page.locator(".bub-controls button.pill").click()
+    page.locator(".bub-controls button.filter-btn").click()
     audit("crime/breaches, filter open")
     ctx.close()
     assert not found, found
@@ -508,11 +516,11 @@ def test_search_shortcuts_escape_and_recent(base_url, browser):
     page = ctx.new_page()
     page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
     _open(page, f"{base_url}/#/overview{WIN}")
-    assert page.locator(".find-key").is_visible()
+    assert page.locator(".find-key").count() == 0                # v15: no visible "/" hint; the shortcut itself stays
+    assert page.get_attribute("#find", "aria-keyshortcuts") == "/"
     page.focus('nav.pages a[data-page="news"]')
     page.keyboard.press("/")
     assert _focused_id(page) == "find"
-    assert not page.locator(".find-key").is_visible()          # the hint goes away once you are in the box
     assert page.input_value("#find") == ""                      # the "/" itself was not typed
     page.keyboard.press("Escape")
     assert page.evaluate("document.activeElement.getAttribute('data-page')") == "news"      # focus is back where it was
@@ -584,6 +592,8 @@ def test_work_card_only_for_slow_pages(base_url, browser):
     assert "Loading Crime statistics" in text and "Asking the local server" in text and "Drawing the charts" in text
     import re
     assert re.search(r"Answers received: \d+ of \d+", text), text
+    assert re.search(r"Charging \d+%", text), text                                  # v16: the power-core readout (the honest share)
+    assert page.locator("#work svg.reactor").count() >= 1
     assert page.get_attribute("#work", "role") == "status"
     assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "hidden"     # the old page is gone, not behind the card
     assert page.locator("#work .skel").count() >= 1
@@ -598,13 +608,15 @@ def test_sticky_context_bar(base_url, browser):
     page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
     _open(page, f"{base_url}/#/overview{WIN}")
     assert not page.locator("#ctxbar.show").count()
-    page.evaluate("window.scrollTo(0, 1600)")
+    page.evaluate("window.scrollTo(0, document.querySelector('section.window').getBoundingClientRect().bottom + scrollY + 300)")   # just past the time window (v16: the hero is taller)
     page.wait_for_selector("#ctxbar.show")
     assert page.is_visible("#ctxbar")
     assert page.inner_text("#ctx-page") == "Overview"
     assert "28 Nov 2025" in page.inner_text("#ctx-win") and "365 days" in page.inner_text("#ctx-win")
-    assert re.search(r"Section \d+ of \d+", page.inner_text("#ctx-k")), page.inner_text("#ctxbar")
-    assert page.evaluate("document.documentElement.style.scrollPaddingTop") == "52px"
+    assert page.inner_text("#ctx-sec").strip(), page.inner_text("#ctxbar")
+    assert not re.search(r"Section \d+ of \d+", page.inner_text("#ctxbar")), page.inner_text("#ctxbar")
+    assert "\u00b7" not in page.inner_text("#ctxbar")
+    assert page.evaluate("document.documentElement.style.scrollPaddingTop") == "62px"    # v14: the floating glass capsule, 10px down
     assert float(page.evaluate("getComputedStyle(document.getElementById('ctx-fill')).width.replace('px','')")) > 0
     page.click("#ctx-change")
     assert _focused_id(page) == "d-start"
@@ -620,14 +632,15 @@ def test_narrow_screens_snap_horizontal_rows(base_url, browser):
     _open(page, f"{base_url}/#/overview{WIN}")
     page.wait_for_selector("#explore .xcard")
     snap = lambda sel: page.eval_on_selector(sel, "e => getComputedStyle(e).scrollSnapType")
-    assert "x" in snap(".xgrid") and "mandatory" in snap(".xgrid")
     assert "x" in snap("nav.pages")
     assert "x" in snap("#presets")
-    # the explore cards are a carousel: one card at 82% width, the next one peeking in
-    w = page.eval_on_selector(".xgrid > li", "e => e.getBoundingClientRect().width")
-    assert 0.72 * 375 < w < 0.84 * 375, w                               # 82% of the row, so the next card shows
-    assert page.eval_on_selector(".xgrid", "e => e.scrollWidth > e.clientWidth")
-    assert page.eval_on_selector(".xgrid", "e => e.classList.contains('more-right')")
+    # the explore cards stack on a phone: each the full width, one under the other, the thumbnail on top; no carousel
+    w = page.eval_on_selector(".xgrid > li", "e => [e.getBoundingClientRect().width, e.parentElement.clientWidth]")
+    assert w[0] >= w[1] - 1, w
+    assert page.eval_on_selector(".xgrid", "e => e.scrollWidth <= e.clientWidth")
+    stacked = page.eval_on_selector(".xgrid", "e => { const [a, b] = e.querySelectorAll(':scope > li'); return b.getBoundingClientRect().top >= a.getBoundingClientRect().bottom; }")
+    on_top = page.eval_on_selector(".xcard", "e => e.querySelector('.xthumb').getBoundingClientRect().bottom <= e.querySelector('.xbody').getBoundingClientRect().top + 1")
+    assert stacked and on_top
     _open(page, f"{base_url}/#/crime/crypto{WIN}")
     assert "x" in snap(".subnav")
     # the active sub-tab was scrolled into view (the row only, not the page)
@@ -641,7 +654,7 @@ def test_bubble_filter_shows_counts_and_disables_empty_options(base_url, browser
     page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
     _open(page, f"{base_url}/#/crime/breaches{ALLW}")
     page.wait_for_selector(".bub-svg .bubble circle")
-    page.locator(".bub-controls button.pill").click()
+    page.locator(".bub-controls button.filter-btn").click()
     assert page.get_by_role("button", name="Clear filters").is_disabled()
     labels = page.locator(".bub-pop label").all_inner_texts()
     assert labels and all(re.search(r"\(\d+\)$", t.strip()) for t in labels), labels
@@ -689,7 +702,7 @@ def test_reduced_motion_means_no_animation_at_all(base_url, browser):
     page = ctx.new_page()
     page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
     _open(page, f"{base_url}/#/overview{WIN}")
-    page.get_by_role("button", name="90 days").click()
+    page.locator("#presets").get_by_role("button", name="90 days").click()
     _until(lambda: "start=2026-08-" in page.url)
     page.wait_for_selector('#main[aria-busy="false"] > *')
     page.wait_for_timeout(500)
@@ -705,28 +718,30 @@ def test_window_change_morphs_the_same_elements(base_url, browser):
     assert page.locator("[data-key^='kpi-claims'][data-num]").count() == 1
     assert page.locator(".hbar [data-key]").count() > 10
     before = page.get_attribute("[data-key='kpi-claims']", "data-num")
-    page.get_by_role("button", name="90 days").click()
+    page.locator("#presets").get_by_role("button", name="90 days").click()
     _until(lambda: "start=2026-08-" in page.url)
     page.wait_for_selector('#main[aria-busy="false"] > *')
-    assert page.get_attribute("[data-key='kpi-claims']", "data-num") != before
-    page.wait_for_timeout(700)                                             # the glide and the count-up are over: real text again
-    shown = page.inner_text("[data-key='kpi-claims']").replace(",", "")
-    assert shown == page.get_attribute("[data-key='kpi-claims']", "data-num")
+    _until(lambda: page.get_attribute("[data-key='kpi-claims']", "data-num") != before, 10)   # the re-render starts a beat after the URL changes
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    # the hero's count lands on the new figure (480ms; polled, so a slow machine does not fail it)
+    _until(lambda: page.inner_text("[data-key='kpi-claims']").replace(",", "") == page.get_attribute("[data-key='kpi-claims']", "data-num"), 5)
     page.close()
 
 
-def test_directional_page_entrance(base_url, browser):
+def test_pages_swap_without_an_entrance_animation(base_url, browser):
+    # v13: motion is kept for the Overview hero; other pages appear drawn, with no fade, slide or scroll reveal
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(15_000)               # a failure fails fast; nothing here may hang
     _open(page, f"{base_url}/#/news{WIN}")
-    _open(page, f"{base_url}/#/crime{WIN}")
-    assert page.get_attribute("#main", "data-dir") == "below"          # lower in the sidebar: in from below
-    _open(page, f"{base_url}/#/crime/breaches{WIN}")
-    assert page.get_attribute("#main", "data-dir") == "right"          # the next sub-tab: in from the right
-    _open(page, f"{base_url}/#/crime/complaints{WIN}")
-    assert page.get_attribute("#main", "data-dir") == "left"
-    _open(page, f"{base_url}/#/news{WIN}")
-    assert page.get_attribute("#main", "data-dir") == "above"
+    for target in ("crime", "crime/breaches", "news", "actors"):
+        page.goto(f"{base_url}/#/{target}{WIN}")
+        page.wait_for_selector('#main[aria-busy="false"] > *', timeout=30_000)
+        page.wait_for_timeout(100)
+        assert page.get_attribute("#main", "data-dir") is None, target
+        assert page.evaluate("document.querySelector('#main').classList.contains('enter')") is False, target
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(150)
+        assert page.evaluate("document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#main')).length") == 0, target
     page.close()
 
 
@@ -753,7 +768,7 @@ def test_motion_surfaces_have_no_accessibility_violations(base_url, browser):
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
-    page.evaluate("window.scrollTo(0, 1600)")
+    page.evaluate("window.scrollTo(0, document.querySelector('section.window').getBoundingClientRect().bottom + scrollY + 300)")   # just past the time window (v16: the hero is taller)
     page.wait_for_selector("#ctxbar.show")
     page.wait_for_timeout(400)
     audit("overview, context bar showing")
@@ -797,10 +812,10 @@ def test_work_card_is_a_one_line_strip_for_the_same_page(base_url, browser):
     page.set_default_timeout(15_000)
     _open(page, f"{base_url}/#/overview{WIN}")
     page.route("**/api/overview**", lambda route: (page.wait_for_timeout(1400), route.continue_()))
-    page.get_by_role("button", name="90 days").click()
+    page.locator("#presets").get_by_role("button", name="90 days").click()
     page.wait_for_selector("#work .work-card.strip")
     text = page.inner_text("#work")
-    assert re.search(r"Loading Overview · Answers received \d+ of \d+", text), text
+    assert re.search(r"Loading Overview\. Answers received: \d+ of \d+", text), text
     assert page.locator("#work .skel").count() == 0
     assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "visible"      # dimmed, not hidden
     box = page.locator("#work .work-card").bounding_box()
@@ -822,7 +837,7 @@ def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     _open(page, f"{base_url}/#/overview{WIN}")
-    pill = page.locator(".bub-controls button.pill")
+    pill = page.locator(".bub-controls button.filter-btn")
     page.locator(".bub-controls").evaluate("e => e.closest('.panel').scrollIntoView({block: 'start'})")     # the Claims panel at the top
     page.wait_for_timeout(300)
     pill.click()
@@ -837,7 +852,7 @@ def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
     name = re.sub(r"\s*\([\d,]+\)\s*$", "", first.inner_text().strip())
     group.locator("input[type=checkbox]").first.check()
     _until(lambda: "group=" in page.url, 10)
-    assert page.locator(".bub-controls .badge").inner_text() == "1"
+    _until(lambda: pill.inner_text().strip() == "Filters: 1", 10)
     _until(lambda: page.locator("#main .scroll tbody tr").count() > 0, 10)
 
     def rows_all_match():
@@ -849,17 +864,17 @@ def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
     assert page.locator(".bub-pop input:disabled").count() >= 1
     page.keyboard.press("Escape")
     assert pill.get_attribute("aria-expanded") == "false"
-    assert page.evaluate("document.activeElement.textContent.includes('filter')")
+    assert page.evaluate("document.activeElement.textContent.includes('Filter')")
     page.reload()
     page.wait_for_selector('#main[aria-busy="false"] > *')
-    page.wait_for_selector(".bub-controls button.pill")
-    assert page.locator(".bub-controls .badge").inner_text() == "1"
-    page.locator(".bub-controls button.pill").click()
+    page.wait_for_selector(".bub-controls button.filter-btn")
+    _until(lambda: page.locator(".bub-controls button.filter-btn").inner_text().strip() == "Filters: 1", 10)
+    page.locator(".bub-controls button.filter-btn").click()
     assert page.locator(".bub-pop fieldset").nth(0).locator("input[type=checkbox]:checked").count() == 1
     # an old link that sets one country shows up as a ticked box
     _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27&country=DE")
-    page.wait_for_selector(".bub-controls button.pill")
-    page.locator(".bub-controls button.pill").click()
+    page.wait_for_selector(".bub-controls button.filter-btn")
+    page.locator(".bub-controls button.filter-btn").click()
     assert page.locator('.bub-pop input[name$="-country"][value="DE"]').is_checked()
     assert not errors, errors
     page.close()
@@ -869,7 +884,7 @@ def test_news_filter_feeds_forward_then_applies(base_url, browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(15_000)
     _open(page, f"{base_url}/#/news{WIN}")
-    pill = page.locator(".filters button.pill")
+    pill = page.locator(".filters button.filter-btn")
     pill.click()
     assert page.locator(".bub-pop fieldset").count() == 3
     assert page.locator(".bub-pop legend").all_inner_texts() == ["source", "category", "group"]
@@ -892,7 +907,7 @@ def test_news_filter_feeds_forward_then_applies(base_url, browser):
         m = re.match(r"^([\d,]+) stor", page.locator("#main .tablebar .muted").first.inner_text() or "")
         return int(m.group(1).replace(",", "")) if m else None
     _until(lambda: listed() == n, 15)                       # the page re-renders with the ticks applied: the list's count is N
-    assert listed() == n and "Show" not in (page.locator(".filters .pill").inner_text() or "")
+    assert listed() == n and "Show" not in (page.locator(".filters .filter-btn").inner_text() or "")
     page.close()
 
 
@@ -903,7 +918,7 @@ def test_actors_filter_by_kind_in_the_browser(base_url, browser):
     page.wait_for_selector("#main .scroll tbody tr")
     before = page.locator(".claims-status").inner_text()
     assert re.match(r"Showing [\d,]+ of [\d,]+ actors", before), before
-    page.locator(".bub-controls button.pill").click()
+    page.locator(".bub-controls button.filter-btn").click()
     assert page.locator(".bub-pop legend").all_inner_texts() == ["kind", "activity", "evidence"]
     page.locator('.bub-pop input[value="threat-group"]').check()
     _until(lambda: page.locator(".claims-status").inner_text() != before, 10)
@@ -942,7 +957,7 @@ def test_every_explore_thumbnail_shows_its_page_icon_and_no_text(base_url, brows
             card = cards.nth(i)
             pg = card.get_attribute("data-page")
             seen.add(pg)
-            svg = card.locator("svg[aria-hidden='true']")
+            svg = card.locator(".xthumb svg[aria-hidden='true']")
             assert svg.count() == 1 and svg.get_attribute("viewBox") == "0 0 360 120" and svg.get_attribute("preserveAspectRatio") == "xMidYMid meet"
             assert f"#i-{pg}" in svg.locator("use").evaluate_all("els => els.map(e => e.getAttribute('href'))")
             assert svg.locator("text").count() == 0
@@ -963,14 +978,726 @@ def test_filter_popovers_have_no_accessibility_violations(base_url, browser):
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
-    page.locator(".bub-controls button.pill").scroll_into_view_if_needed()
-    page.locator(".bub-controls button.pill").click()
+    page.locator(".bub-controls button.filter-btn").scroll_into_view_if_needed()
+    page.locator(".bub-controls button.filter-btn").click()
     audit("overview, claims filter open")
     _open(page, f"{base_url}/#/news{WIN}")
-    page.locator(".filters button.pill").click()
+    page.locator(".filters button.filter-btn").click()
     audit("news, filter open")
     _open(page, f"{base_url}/#/actors{WIN}")
-    page.locator(".bub-controls button.pill").click()
+    page.locator(".bub-controls button.filter-btn").click()
     audit("actors, filter open")
     ctx.close()
     assert not found, found
+
+# ---------------------------------------------------------------- v12 "unslop": no eyebrows, loud primary buttons, orange pill, owl, demos
+ORANGE = "rgb(229, 117, 31)"          # the footer's VT orange rule
+CRIMSON = "rgb(220, 38, 38)"           # v14: --cta, Crimson Rose #DC2626
+ROSE_100 = "rgb(254, 226, 226)"
+AXE_TAGS = {"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}}
+
+
+def test_no_eyebrows_or_uppercase(base_url, browser):
+    actor = httpx.get(f"{base_url}/api/actors/top", params={"limit": 1}).json()[0]["id"]
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    js = """() => [...document.querySelectorAll('main *, .window *, footer *')].filter(el =>
+        el.offsetParent !== null && [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
+        && getComputedStyle(el).textTransform === 'uppercase').map(el => el.tagName + '.' + el.className + ': ' + el.textContent.trim().slice(0, 40))"""
+    for target in ("overview", "news", "graph", "crime", "actors", f"actors/{actor}"):
+        _open(page, f"{base_url}/#/{target}{WIN}")
+        assert page.locator(".eyebrow").count() == 0, target
+        if target == "overview":                                     # the hero's h1 is the page's only h1
+            assert page.locator("#hero h1").count() == 1 and page.locator("main h1").count() == 0, target
+        else:
+            assert page.locator("main h1").count() >= 1, target
+        assert page.evaluate(js) == [], target
+    assert page.locator("a.backlink").inner_text() == "All actors"
+    page.close()
+
+
+def test_primary_buttons_stand_out(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/graph{WIN}")
+    btn = page.get_by_role("button", name="Find connection")
+    css = btn.evaluate("el => { const c = getComputedStyle(el); return { bg: c.backgroundColor, ink: c.color, r: parseFloat(c.borderTopLeftRadius), bw: c.borderTopWidth }; }")
+    assert css["bg"] == CRIMSON and css["ink"] == "rgb(255, 255, 255)", css
+    assert css["r"] >= 16 and css["bw"] in ("0px", "0"), css            # a rounded pill, no v12 ink border
+    assert btn.bounding_box()["height"] >= 40
+    page.close()
+
+
+def test_sidebar_active_pill(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.wait_for_timeout(700)                                       # the indicator slides in
+    link = page.locator('nav.pages a[aria-current="page"]').bounding_box()
+    ind = page.locator("nav.pages .nav-ind")
+    box = ind.bounding_box()
+    assert abs(box["width"] - link["width"]) <= 1 and abs(box["height"] - link["height"]) <= 1, (box, link)
+    assert ind.evaluate("el => getComputedStyle(el).backgroundColor") == ROSE_100
+    page.set_viewport_size({"width": 800, "height": 900})
+    page.wait_for_timeout(900)                                       # the resize handler re-places it after 200 ms
+    link = page.locator('nav.pages a[aria-current="page"]').bounding_box()
+    box = page.locator("nav.pages .nav-ind").bounding_box()
+    assert abs(box["height"] - link["height"]) <= 2 and abs(box["width"] - link["width"]) <= 2, (box, link)   # a segmented pill
+    page.close()
+
+
+def test_pixel_field_in_the_footer_corner(base_url, browser):
+    # v15: an abstract pixel field in the footer's own colours (no character), static, never behind text
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    svg = page.locator('footer .pixel-pal[aria-hidden="true"] svg[shape-rendering="crispEdges"]')
+    assert svg.count() == 1
+    assert svg.locator("rect").count() >= 40
+    fills = set(svg.locator("rect").evaluate_all("els => els.map(e => (e.getAttribute('fill') || getComputedStyle(e).fill).toLowerCase())"))
+    allowed = {"#861f41", "#9e2a50", "#b8436a", "#f2d4dd", "#f7b27a", "#e5751f", "#6b1834"}
+    assert fills and fills <= allowed | {f for f in fills if f.startswith("rgb")} and fills & allowed, fills
+    first = svg.inner_html()
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    assert page.locator("footer .pixel-pal svg").inner_html() == first                      # seeded: the same every load
+    overlap = page.evaluate("""(() => { const f = document.querySelector('.pixel-pal svg').getBoundingClientRect();
+        const hits = [], w = document.createTreeWalker(document.querySelector('.foot-base'), NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode());) {                                   // the text itself, not its (full-width) block box
+          if (!n.textContent.trim() || n.parentElement.closest('.pixel-pal')) continue;
+          const rg = document.createRange(); rg.selectNodeContents(n);
+          for (const r of rg.getClientRects()) if (!(r.right <= f.left || r.left >= f.right || r.bottom <= f.top || r.top >= f.bottom)) hits.push(n.textContent.trim().slice(0, 30));
+        }
+        return hits; })()""")
+    assert overlap == [], overlap
+    assert svg.evaluate("el => el.tabIndex < 0 && !el.querySelector('a, button, [tabindex]')")
+    page.locator("footer.site-foot").scroll_into_view_if_needed()
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('.pixel-pal')).length") == 0
+    ctx.close()
+
+
+def test_search_hint_and_timebar_demo(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    find = page.locator("#find")
+    assert find.get_attribute("placeholder") == "Search, e.g. Qilin or CVE-2024-21762"
+    page.wait_for_timeout(1500)                                      # v13: a static hint, no typewriter
+    assert find.get_attribute("placeholder") == "Search, e.g. Qilin or CVE-2024-21762"
+    assert find.input_value() == ""
+    page.locator("section.window").scroll_into_view_if_needed()    # under the hero the timebar starts below the fold; the tip waits for it
+    tip = page.locator(".tb-tip")
+    tip.wait_for(state="visible", timeout=10_000)
+    close = tip.get_by_role("button", name=re.compile("dismiss", re.I))
+    assert close.count() == 1
+    close.click()
+    _until(lambda: page.locator(".tb-tip").count() == 0, 5)
+    assert page.evaluate("localStorage.getItem('alive-timebar-demo')") == "1"
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(2500)                                      # the tip would appear 1.2 s after render
+    assert page.locator(".tb-tip").count() == 0
+    ctx.close()
+
+
+def test_restyled_pages_have_no_serious_accessibility_violations(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    page = ctx.new_page()
+    axe = axe_mod.Axe()
+    bad = {}
+    for target in ("overview", "graph", "crime"):
+        _open(page, f"{base_url}/#/{target}{WIN}")
+        for v in axe.run(page, options=AXE_TAGS).response["violations"]:
+            if v["impact"] in ("serious", "critical"):
+                bad[f"{target}: {v['id']}"] = [n["target"] for n in v["nodes"]][:3]
+    ctx.close()
+    assert not bad, bad
+
+
+def test_whatsnew_x_asks_first_cancel_and_escape_keep_the_item(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _serve(page, {"items": [BRAVO, CHARLIE]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    strip = _strip(page)
+    x = strip.get_by_role("button", name="Dismiss this item")
+    dlg = page.locator("dialog.promo-confirm")
+    for how in ("cancel", "escape"):
+        x.click()
+        assert dlg.is_visible()
+        assert page.evaluate("document.activeElement.textContent") == "Cancel"       # the safe choice has focus
+        assert dlg.get_attribute("aria-labelledby") and dlg.get_attribute("aria-describedby")
+        assert dlg.evaluate("d => document.getElementById(d.getAttribute('aria-labelledby')).textContent") == "Hide this item?"
+        assert "News & clusters" in dlg.evaluate("d => document.getElementById(d.getAttribute('aria-describedby')).textContent")
+        if how == "cancel":
+            dlg.get_by_role("button", name="Cancel").click()
+        else:
+            page.keyboard.press("Escape")
+        assert not dlg.is_visible()
+        assert "Bravo story" in strip.inner_text() and strip.locator(".promo-count").inner_text() == "1 of 2"
+        assert page.evaluate("document.activeElement.className") == "promo-x"          # focus is back on the x
+    assert page.evaluate("localStorage.getItem('whatsnew-dismissed')") is None
+    x.click()
+    dlg.get_by_role("button", name="Acknowledge").click()
+    assert "Charlie story" in strip.inner_text() and "Bravo" not in strip.inner_text()
+    ctx.close()
+
+
+def test_whatsnew_news_page_shows_everything_and_cannot_be_closed(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _serve(page, {"items": [BRAVO, CHARLIE]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    strip = _strip(page)
+    strip.get_by_role("button", name="Dismiss this item").click()
+    page.get_by_role("button", name="Acknowledge").click()
+    assert "Charlie story" in strip.inner_text() and "Bravo" not in strip.inner_text()
+    assert page.evaluate("localStorage.getItem('whatsnew-dismissed')") == '["%s"]' % BRAVO["id"]
+    page.evaluate(f"location.hash = '#/news{WIN}'")
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    strip = _strip(page)
+    _until(lambda: strip.locator(".promo-count").inner_text() == "2 of 2", 10)         # the hidden item is back here (Charlie stays on show)
+    assert not strip.get_by_role("button", name="Dismiss this item").is_visible()
+    strip.get_by_role("button", name="Next news item").click()                          # the pager still works
+    assert strip.locator(".promo-count").inner_text() == "1 of 2" and "Bravo story" in strip.inner_text()
+    page.evaluate(f"location.hash = '#/overview{WIN}'")
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    _until(lambda: "Bravo story" not in strip.inner_text(), 10)
+    assert strip.get_by_role("button", name="Dismiss this item").is_visible()
+    ctx.close()
+
+
+# ---------------------------------------------------------------- v13: monumental Overview hero; the last AI-slop tells
+def test_overview_hero(base_url, browser):
+    ov = httpx.get(f"{base_url}/api/overview", params={"start": "2025-11-28", "end": "2026-11-27"}).json()
+    for vp in ({"width": 1440, "height": 900}, {"width": 375, "height": 812}):
+        page = browser.new_page(viewport=vp)
+        _open(page, f"{base_url}/#/overview{WIN}")
+        hero = page.locator("#hero")
+        assert hero.is_visible()
+        _until(lambda: page.inner_text("#hero .hero-num").strip() == f"{ov['claims']:,}", 5)    # the count-up has landed
+        assert page.locator("#hero .hero-spec").count() == 4
+        assert page.locator("#hero .hero-spec dd").first.inner_text().strip() == f"{ov['actors']:,}"
+        assert page.locator("#hero svg.hero-obj[aria-hidden='true']").count() == 1
+        dock = page.locator("#hero .hero-dock[role='group']")
+        assert dock.locator("button").all_inner_texts() == ["30 days", "90 days", "12 months", "All", "Custom dates"]
+        # v16: the number fills the width unless its height cap binds (it sits under the illustration now); never wider
+        w = page.evaluate("""(() => { const h = document.getElementById('hero'), s = getComputedStyle(h);
+            const inner = h.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+            return [document.querySelector('#hero .hero-num').getBoundingClientRect().width, inner]; })()""")
+        assert 0.5 * w[1] <= w[0] <= w[1] + 3, w
+        # the ribbon sits under the digits: it starts at the content edge and spans the number's ink width (--ink-w)
+        rib = page.evaluate("""(() => { const h = document.getElementById('hero'), s = getComputedStyle(h), r = h.querySelector('.hero-obj').getBoundingClientRect();
+            const ink = parseFloat(getComputedStyle(h.querySelector('.hero-h')).getPropertyValue('--ink-w'));
+            return [r.left - h.getBoundingClientRect().left - parseFloat(s.paddingLeft), r.width, ink]; })()""")
+        assert abs(rib[0]) <= 2 and abs(rib[1] - rib[2]) <= 2, rib
+        # v16: the illustration sits above the number, with one link per crime icon (eight on desktop, four on a phone)
+        art, nb0 = page.locator("#hero .hero-art").bounding_box(), page.locator("#hero .hero-num").bounding_box()
+        assert art["y"] + art["height"] <= nb0["y"] + 1, (art, nb0)
+        links = page.locator("#hero a.hero-art-link")
+        assert links.count() == (8 if vp["width"] >= 900 else 4)
+        assert all(links.nth(i).get_attribute("aria-label") for i in range(links.count()))
+        assert any((links.nth(i).get_attribute("href") or "").startswith("#/crime/breaches") for i in range(links.count()))
+        # v15: the ribbon sits below the number, never over the digits; four corner icons; the latest bar is gold
+        nb, ob = page.locator("#hero .hero-num").bounding_box(), page.locator("#hero .hero-obj").bounding_box()
+        assert ob["y"] >= nb["y"] + nb["height"] - 1, (nb, ob)
+        assert page.locator("#hero .hero-spec dt svg").count() == 4
+        assert "#FBBF24" in page.locator("#hero .hero-obj").inner_html().upper()
+        if vp["width"] >= 900:
+            tops = {round(b["y"]) for b in (page.locator("#hero .hero-dock button").nth(i).bounding_box() for i in range(5))}
+            assert len(tops) == 1, tops
+        # the dock never sits over the number or the ribbon
+        boxes = [page.locator(s).bounding_box() for s in ("#hero .hero-dock", "#hero .hero-num", "#hero .hero-obj")]
+        d = boxes[0]
+        for b in boxes[1:]:
+            assert d["y"] >= b["y"] + b["height"] or d["y"] + d["height"] <= b["y"] or d["x"] >= b["x"] + b["width"] or d["x"] + d["width"] <= b["x"], (d, b)
+        assert page.evaluate("document.documentElement.scrollWidth") <= vp["width"] + 1
+        page.locator("#hero .hero-dock").get_by_role("button", name="90 days").click()
+        _until(lambda: "start=2026-08-" in page.url)
+        _until(lambda: page.get_attribute("#hero .hero-dock button[aria-pressed='true']", "aria-pressed") == "true"
+               and page.inner_text("#hero .hero-dock button[aria-pressed='true']") == "90 days", 10)
+        _open(page, f"{base_url}/#/news{WIN}")
+        assert not page.locator("#hero").is_visible()
+        page.close()
+
+
+def test_hero_motion_stops_and_respects_reduced_motion(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.evaluate("document.getAnimations().length") == 0
+    assert page.inner_text("#hero .hero-num").replace(",", "") == page.get_attribute("#hero .hero-num", "data-num")
+    ctx.close()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.wait_for_timeout(1500)                                      # the one hero moment lasts under 1.2 s, then all is still
+    assert page.evaluate("document.getAnimations().filter(a => a.playState === 'running').length") == 0
+    page.close()
+
+
+def test_no_slop_tells_on_any_page(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    js = r"""() => {
+        const own = (el) => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+        const vis = (el) => el.getClientRects().length > 0;
+        const all = [...document.querySelectorAll('body *')].filter(vis);
+        return {
+            dots: (document.body.innerText.match(/\u00b7/g) || []).length,
+            italic: all.filter(el => own(el) && getComputedStyle(el).fontStyle === 'italic').map(el => el.tagName + ': ' + el.textContent.trim().slice(0, 40)),
+            stripes: all.filter(el => !el.closest('[aria-hidden="true"]')).filter(el => { const s = getComputedStyle(el); return parseFloat(s.borderLeftWidth) >= 2 && parseFloat(s.borderRightWidth) === 0
+                && parseFloat(s.borderTopWidth) === 0 && s.borderLeftColor !== 'rgba(0, 0, 0, 0)'; }).map(el => el.tagName + '.' + el.className),
+            sections: /Section \d+ of \d+/.test(document.body.innerText),
+            dot: document.querySelectorAll('#fresh .dot').length,
+        };
+    }"""
+    for target in _targets(base_url):
+        _open(page, f"{base_url}/{target}")
+        r = page.evaluate(js)
+        assert r == {"dots": 0, "italic": [], "stripes": [], "sections": False, "dot": 0}, (target, r)
+    page.close()
+
+
+# ---------------------------------------------------------------- v14: Apple-style sidebar, notifications, the switch, Crimson Rose
+def test_sidebar_collapses_to_icons_and_remembers(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    tog = page.locator("#side-toggle")
+    assert tog.get_attribute("aria-expanded") == "true"
+    tog.click()
+    _until(lambda: page.evaluate("document.documentElement.classList.contains('sb-collapsed')"), 5)
+    assert tog.get_attribute("aria-expanded") == "false" and "Expand" in tog.get_attribute("aria-label")
+    assert page.evaluate("localStorage.getItem('sidebar-collapsed')") == "1"
+    _until(lambda: abs(page.locator(".sidebar").bounding_box()["width"] - 72) <= 2, 5)
+    assert page.locator("nav.pages").get_by_role("link", name="Overview").count() == 1    # labels stay the accessible names
+    crime = page.locator('nav.pages a[data-page="crime"]')
+    crime.hover()
+    tip = page.locator("#side-tip[role='tooltip']")
+    tip.wait_for(state="visible")
+    assert "Crime statistics" in tip.inner_text()
+    tb, cb = tip.bounding_box(), crime.bounding_box()
+    assert tb["x"] >= cb["x"] + cb["width"]                                            # to the right of the rail
+    crime.click()
+    menu = page.locator("#crime-menu[role='menu']")
+    menu.wait_for(state="visible")
+    assert menu.get_by_role("menuitem").count() >= 6 and menu.bounding_box()["x"] >= cb["x"] + cb["width"]
+    page.keyboard.press("Escape")
+    menu.wait_for(state="hidden")
+    assert page.evaluate("document.activeElement.dataset.page") == "crime"
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    assert page.evaluate("document.documentElement.classList.contains('sb-collapsed')")                  # remembered
+    page.locator("#side-toggle").click()
+    _until(lambda: not page.evaluate("document.documentElement.classList.contains('sb-collapsed')"), 5)
+    assert page.evaluate("localStorage.getItem('sidebar-collapsed')") in (None, "0")
+    _open(page, f"{base_url}/#/crime/breaches{WIN}")
+    assert page.get_attribute("#crime-disc", "aria-expanded") == "true"                 # the disclosure opens on a crime page
+    assert page.locator('nav.pages a.nsub[aria-current="true"]').inner_text().strip() == "Breaches"
+    page.close()
+
+
+def test_bell_counts_only_what_is_new_since_you_looked(base_url, browser):
+    # v15: a first visit takes what is already in the feed as seen (the badge starts at 0); later arrivals count; an item the
+    # strip has shown (2 s in view), or that was dismissed there, is read in the bell too
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    state = {"items": [ALPHA, BRAVO, CHARLIE]}
+    _serve(page, state)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    bell, badge = page.locator("#bell"), page.locator("#bell-badge")
+    _strip(page)
+    page.wait_for_timeout(1500)
+    assert not badge.is_visible() and bell.get_attribute("aria-label") == "Notifications"             # a baseline, not "3 unread"
+    page.evaluate("window.scrollTo(0, 2000)")                                                       # the strip out of view
+    page.wait_for_timeout(300)
+    fresh = _item(0, "Fresh story, 9 outlets.", ("news", "story:fresh"))
+    state["items"] = [fresh, ALPHA, BRAVO, CHARLIE]
+    page.evaluate("App.Promo.refresh({live: true})")
+    _until(lambda: badge.is_visible() and badge.inner_text().strip() == "1", 10)
+    assert bell.get_attribute("aria-label") == "Notifications, 1 unread"
+    page.wait_for_timeout(2500)
+    assert badge.inner_text().strip() == "1"                                                        # not seen while out of view
+    page.evaluate("window.scrollTo(0, 0)")
+    _until(lambda: not badge.is_visible(), 8)                                                       # 2 s in the strip: read
+    second = _item(-1, "Second story, 7 outlets.", ("news", "story:second"))
+    state["items"] = [second, fresh, ALPHA, BRAVO, CHARLIE]
+    page.evaluate("App.Promo.refresh({live: true})")
+    _until(lambda: "Second story" in page.inner_text("#promo"), 10)
+    page.locator("#promo .promo-x").click()                                                          # dismissed at once: read too
+    page.get_by_role("button", name="Acknowledge").click()
+    _until(lambda: not badge.is_visible(), 5)
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(1500)
+    assert not badge.is_visible()
+    bell.click()
+    panel = page.locator("#notify-panel")
+    panel.wait_for(state="visible")
+    assert panel.locator(".np-item").count() >= 5 and panel.locator(".np-dot:not(.read)").count() == 0   # every item kept, all read
+    ctx.close()
+
+
+def test_notifications_bell_badge_panel_and_read_state(base_url, browser):
+    # a returning visitor (a read list exists): everything they have not read counts
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    page.add_init_script("if (!localStorage.getItem('notify-read')) localStorage.setItem('notify-read', '[]')")   # seen the site before
+    _serve(page, {"items": [ALPHA, BRAVO, CHARLIE]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    bell, badge = page.locator("#bell"), page.locator("#bell-badge")
+    _until(lambda: badge.is_visible() and int(badge.inner_text().replace("+", "")) >= 2, 10)   # the strip's own item may already be read
+    assert re.fullmatch(r"Notifications, \d+ unread", bell.get_attribute("aria-label"))
+    assert badge.evaluate("el => getComputedStyle(el).backgroundColor") == CRIMSON
+    bell.click()
+    panel = page.locator("#notify-panel")
+    panel.wait_for(state="visible")
+    assert bell.get_attribute("aria-expanded") == "true"
+    assert panel.locator(".np-item").count() >= 3
+    assert "Alpha story" in panel.inner_text()
+    page.keyboard.press("Escape")
+    panel.wait_for(state="hidden")
+    assert page.evaluate("document.activeElement.id") == "bell"
+    bell.click()
+    panel.get_by_role("button", name="Mark all as read").click()
+    _until(lambda: not badge.is_visible(), 5)
+    assert bell.get_attribute("aria-label") == "Notifications"
+    page.mouse.click(700, 600)                                                           # outside: closes
+    panel.wait_for(state="hidden")
+    page.reload()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(800)
+    assert not badge.is_visible()                                                        # read state survives a reload
+    ctx.close()
+
+
+def test_switches_are_real_switches(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    sw = page.get_by_role("switch", name="Time bar")
+    assert sw.get_attribute("aria-checked") == "true" and page.locator("section.window.folded").count() == 0
+    sw.focus()
+    page.keyboard.press("Space")
+    _until(lambda: page.get_by_role("switch", name="Time bar").get_attribute("aria-checked") == "false", 5)
+    assert page.locator("section.window.folded").count() == 1
+    page.get_by_role("switch", name="Time bar").click()
+    _until(lambda: page.locator("section.window.folded").count() == 0, 5)
+    # the icon morph: x when off, a check when on; the knob sits at the right when on
+    look = page.get_by_role("switch", name="Time bar").evaluate("""el => { const k = el.querySelector('.switch-knob').getBoundingClientRect(), r = el.getBoundingClientRect();
+        return { right: k.left - r.left > r.width / 3, bg: getComputedStyle(el).backgroundColor, w: r.width, h: r.height }; }""")
+    assert look["right"] and look["bg"] == CRIMSON and look["w"] >= 44 and look["h"] >= 24, look
+    assert page.evaluate("document.getAnimations().length") == 0                       # reduced motion: no spin, no slide
+    _open(page, f"{base_url}/#/crime/breaches{ALLW}")
+    assert page.get_by_role("switch", name="Include fabricated and spam-list breaches").count() == 1
+    ctx.close()
+
+
+def test_crimson_hero_and_rounded_boxes(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    hero = page.locator("#hero").evaluate("""el => { const c = getComputedStyle(el), n = getComputedStyle(el.querySelector('.hero-num'));
+        return { r: parseFloat(c.borderTopLeftRadius), bg: c.backgroundImage, num: n.color }; }""")
+    gl = page.evaluate("document.getElementById('hero').classList.contains('has-gl')")      # with WebGL the canvas paints the light
+    assert hero["r"] >= 20 and (gl or "linear-gradient" in hero["bg"]) and "radial" not in hero["bg"] and hero["num"] == "rgb(255, 245, 245)", hero
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 245, 245)"
+    radii = page.evaluate("[...document.querySelectorAll('#main section.panel')].map(p => parseFloat(getComputedStyle(p).borderTopLeftRadius))")
+    assert radii and all(r >= 14 for r in radii), radii
+    page.close()
+
+
+def test_v14_surfaces_have_no_serious_accessibility_violations(base_url, browser):
+    axe_mod = pytest.importorskip("axe_playwright_python.sync_playwright")
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    axe = axe_mod.Axe()
+    bad = {}
+
+    def audit(label):
+        for v in axe.run(page, options=AXE_TAGS).response["violations"]:
+            if v["impact"] in ("serious", "critical"):
+                bad[f"{label}: {v['id']}"] = [n["target"] for n in v["nodes"]][:3]
+    _serve(page, {"items": [ALPHA, BRAVO]})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.locator("#bell").click()
+    page.locator("#notify-panel").wait_for(state="visible")
+    audit("overview, notifications open")
+    page.keyboard.press("Escape")
+    page.locator("#side-toggle").click()
+    page.wait_for_timeout(400)
+    page.locator('nav.pages a[data-page="crime"]').click()
+    page.locator("#crime-menu").wait_for(state="visible")
+    audit("collapsed rail, crime menu open")
+    page.keyboard.press("Escape")
+    _open(page, f"{base_url}/#/crime/breaches{ALLW}")
+    audit("crime/breaches, collapsed rail")
+    ctx.close()
+    assert not bad, bad
+
+
+def test_liquid_glass_and_its_solid_fallbacks(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    look = """(() => { const q = (s) => { const c = getComputedStyle(document.querySelector(s)); return [c.backgroundColor, c.backdropFilter, c.borderTopColor]; };
+        return { rail: q('.sidebar'), ctx: q('#ctxbar'), dock: q('.hero-dock'), bell: q('#bell') }; })()"""
+    glass = page.evaluate(look)
+    gl = page.evaluate("document.getElementById('hero').classList.contains('has-gl')")
+    for k, (bg, bf, _) in glass.items():
+        if k == "dock" and gl:
+            continue                                                                       # v16: WebGL draws the dock's glass
+        assert "blur" in bf, (k, glass)                                                   # glass: blurred, see-through
+    cdp = ctx.new_cdp_session(page)
+    for feature, value in (("prefers-reduced-transparency", "reduce"), ("prefers-contrast", "more")):
+        cdp.send("Emulation.setEmulatedMedia", {"features": [{"name": feature, "value": value}]})
+        page.wait_for_timeout(200)
+        solid = page.evaluate(look)
+        assert solid["rail"][0] == "rgb(17, 20, 24)" and solid["rail"][1] == "none", (feature, solid)
+        assert solid["ctx"][0] == "rgb(255, 255, 255)" and solid["ctx"][1] == "none", (feature, solid)
+        assert solid["dock"][0] == "rgb(127, 29, 29)" and solid["dock"][1] == "none", (feature, solid)
+        if value == "more":
+            assert solid["rail"][2] == "rgb(255, 255, 255)", solid                       # high contrast adds edges
+    cdp.send("Emulation.setEmulatedMedia", {"features": []})
+    ctx.close()
+
+
+
+# ---------------------------------------------------------------- v15: the Bottom line box, switches that dim when off
+def test_bottom_line_box(base_url, browser):
+    w = {"start": "2025-11-28", "end": "2026-11-27"}
+    ov = httpx.get(f"{base_url}/api/overview", params=w).json()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    box = page.locator("section.bluf")
+    assert box.locator("h2").inner_text().strip() == "Bottom line up front"                      # v17: the IC form
+    text = box.inner_text()
+    assert f"{ov['claims']:,}" in text and ov["top_actor"]["name"] in text, text
+    assert "not confirmed breaches" in text
+    order = page.evaluate("""(() => { const b = document.querySelector('section.bluf'), n = document.querySelector('#main .callout[role=note]');
+        return !n || !!(b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING); })()""")
+    assert order                                                                   # the bottom line comes before the notes
+    assert parseFloat_ok(page.evaluate("getComputedStyle(document.querySelector('section.bluf')).borderTopLeftRadius"))
+    page.close()
+
+
+def parseFloat_ok(v):
+    return float(v.replace("px", "") or 0) >= 14
+
+
+def test_switches_dim_when_off(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    sw = page.get_by_role("switch", name="Time bar")
+    row = page.locator(".switch-row", has=sw)
+    op = lambda: float(sw.evaluate("e => getComputedStyle(e).opacity"))
+    assert row.get_attribute("data-on") == "true" and op() == 1
+    sw.click()
+    _until(lambda: page.locator(".switch-row", has=page.get_by_role("switch", name="Time bar")).get_attribute("data-on") == "false", 5)
+    sw = page.get_by_role("switch", name="Time bar")
+    assert 0.4 < float(sw.evaluate("e => getComputedStyle(e).opacity")) < 0.8                 # dimmed, still visible
+    page.get_by_role("switch", name="Time bar").click()
+    _until(lambda: float(page.get_by_role("switch", name="Time bar").evaluate("e => getComputedStyle(e).opacity")) == 1, 5)
+    ctx.close()
+
+
+
+# ---------------------------------------------------------------- v16: data notes as bullets, the rail mark, the data charge, WebGL glass
+def test_data_notes_are_complete_bullets(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    notes = page.locator(".data-notes")
+    assert notes.locator("h2").all_inner_texts() == ["About the data", "Machine access"]
+    items = notes.locator("li").all_inner_texts()
+    assert len(items) >= 12 and all(t.strip().endswith(".") for t in items), items           # complete sentences
+    text = " ".join(items)
+    for must in ("claim made by a criminal group", "floor", "not legal, insurance or investment advice", "never visits leak sites"):
+        assert must in text, must
+    assert notes.locator('a[href="/taxii2/"]').count() == 1 and notes.locator('a[href="/docs"]').count() == 1
+    page.close()
+
+
+def test_rail_mark_and_data_charge(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    ctx.add_init_script("localStorage.setItem('sidebar-collapsed', '1')")
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    mark = page.locator("a.mark")
+    assert "CV" not in mark.inner_text() and mark.locator("svg").count() >= 1
+    assert mark.locator("svg").first.evaluate("e => !!e.closest('[aria-hidden=\"true\"]')")                     # the glyph is decorative
+    assert page.locator("nav.pages, .sidebar").first.get_by_role("link", name=re.compile("^Cybercrime Visualization")).count() >= 1
+    charge = page.locator("#side-charge [role='img']")
+    assert re.match(r"Data charge \d+%", charge.get_attribute("aria-label")), charge.get_attribute("aria-label")
+    assert page.evaluate("document.getElementById('side-charge').nextElementSibling.id") == "fresh"
+    ctx.close()
+
+
+GL_ARGS = ["--use-gl=swiftshader", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+
+
+def test_webgl_liquid_glass_and_fallbacks(base_url, browser):
+    if True:                                                                               # a second browser from the same Playwright
+        try:
+            b = browser.browser_type.launch(args=GL_ARGS)
+        except Exception as e:
+            pytest.skip(f"Chromium with WebGL not available: {e}")
+        ctx = b.new_context(viewport={"width": 1440, "height": 900})
+        ctx.add_init_script("window.__glassSoft = true; window.__raf = 0; const _r = window.requestAnimationFrame; "
+                            "window.requestAnimationFrame = (f) => { window.__raf++; return _r(f); };")
+        page = ctx.new_page()
+        _open(page, f"{base_url}/#/overview{WIN}")
+        _until(lambda: page.evaluate("document.getElementById('hero').classList.contains('has-gl')"), 10)
+        canvas = page.locator("#hero > canvas.hero-gl")
+        assert canvas.count() == 1 and canvas.get_attribute("aria-hidden") == "true"
+        assert page.evaluate("document.querySelector('#hero').firstElementChild.matches('canvas.hero-gl')")
+        assert page.evaluate("getComputedStyle(document.querySelector('canvas.hero-gl')).pointerEvents") == "none"
+        probe = page.evaluate("App.glass._probe()")
+        assert probe["worst"] >= 4.5, probe                                                   # dock text stays readable on the lens
+        page.wait_for_timeout(1500)
+        page.evaluate("window.__raf = 0")
+        page.wait_for_timeout(2000)
+        assert page.evaluate("window.__raf") <= 2                                             # no loop while idle
+        cdp = ctx.new_cdp_session(page)
+        cdp.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-transparency", "value": "reduce"}]})
+        _until(lambda: page.locator("canvas.hero-gl").count() == 0, 5)                         # back to the CSS glass
+        assert not page.evaluate("document.getElementById('hero').classList.contains('has-gl')")
+        ctx.close()
+        b.close()
+
+
+
+# ---------------------------------------------------------------- v17: the IC BLUF, Effects switch, Breach, OODA ghost, pour, buttons
+def test_bluf_in_the_intelligence_community_form(base_url, browser):
+    def conf(w):
+        ov = httpx.get(f"{base_url}/api/overview", params=w).json()
+        p = ov.get("prior") or {}
+        if not ov.get("prior") or not p.get("comparable"):
+            return "Low"
+        two, ctry = (ov.get("seen_by_2plus_sources") or 0) / ov["claims"], (ov.get("with_country") or 0) / ov["claims"]
+        return "High" if two >= 0.3 and ctry >= 0.6 else "Moderate"
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    for w, q in (({"start": "2025-11-28", "end": "2026-11-27"}, WIN), ({"start": "2026-08-30", "end": "2026-11-27"}, "?start=2026-08-30&end=2026-11-27")):
+        _open(page, f"{base_url}/#/overview{q}")
+        box = page.locator("section.bluf")
+        assert box.locator(".tlp").inner_text().strip() == "TLP:CLEAR"
+        assert box.locator(".bluf-asof time").get_attribute("datetime") == w["end"]
+        assert box.locator(".bluf-text").inner_text().strip().startswith("BLUF:")
+        keys = [t.strip().rstrip(":") for t in box.locator(".bluf-points li .bluf-k").all_inner_texts()]
+        assert keys[:3] == ["Trend", "Actors", "Targeting"], keys
+        want = conf(w)
+        assert box.locator(".bluf-conf").inner_text().strip().startswith(f"Confidence: {want}."), (w, want)
+        assert not page.evaluate("[...document.querySelectorAll('section.bluf *')].some(e => getComputedStyle(e).textTransform === 'uppercase')")
+    page.close()
+
+
+def test_effects_switch_and_breach_transition(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    sw = page.locator("#fx-toggle").get_by_role("switch", name="Effects")
+    assert sw.get_attribute("aria-checked") == "true"
+    card = page.locator("#explore a.xcard").first
+    card.scroll_into_view_if_needed()
+    want = card.get_attribute("href").split("?")[0]
+    seen = []
+    page.on("console", lambda m: None)
+    card.click()
+    _until(lambda: page.locator(".fx-shatter").count() > 0 or want in page.url, 3)
+    if page.locator(".fx-shatter").count():
+        seen.append(True)
+        assert page.evaluate("[...document.querySelectorAll('.fx-shard')].every(s => s.inert && s.closest('[aria-hidden=\"true\"]'))")
+        ids = page.evaluate("(() => { const a = [...document.querySelectorAll('[id]')].map(e => e.id); return a.length - new Set(a).size; })()")
+        assert ids == 0
+    assert seen, "the card click did not shatter"
+    _until(lambda: want in page.url, 3)
+    _until(lambda: page.locator(".fx-shatter").count() == 0, 3)                       # nothing left behind
+    # Effects off: plain navigation, remembered
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.locator("#fx-toggle").get_by_role("switch", name="Effects").click()
+    assert page.evaluate("localStorage.getItem('fx')") == "0"
+    card = page.locator("#explore a.xcard").first
+    card.scroll_into_view_if_needed()
+    card.click()
+    page.wait_for_timeout(120)
+    assert page.locator(".fx-shatter").count() == 0
+    ctx.close()
+    rm = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    p2 = rm.new_page()
+    _open(p2, f"{base_url}/#/overview{WIN}")
+    assert p2.locator("#fx-toggle").get_by_role("switch", name="Effects").get_attribute("aria-checked") == "false"
+    rm.close()
+
+
+def test_ooda_ghost_readout_matches_the_bar(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    hit = page.locator("#main .chart .hit").nth(20)
+    hit.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    hb = hit.bounding_box()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+    ghost = page.locator(".ooda-ghost")
+    _until(lambda: ghost.is_visible() and ghost.inner_text().strip() != "", 3)
+    assert ghost.get_attribute("aria-hidden") == "true"
+    text = ghost.inner_text().strip()
+    assert re.match(r"(Day|Week|Month) of .+: [\d,]+ ", text) or "no data" in text, text
+    num = re.search(r": ([\d,]+) ", text)
+    if num:
+        assert num.group(1) in (hit.get_attribute("aria-label") or ""), (text, hit.get_attribute("aria-label"))
+    page.close()
+
+
+def test_pour_fill_and_buttons_keep_names(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _open(page, f"{base_url}/#/overview{WIN}")
+    page.evaluate("window.scrollTo(0, document.querySelector('section.window').getBoundingClientRect().bottom + scrollY + 300)")
+    page.wait_for_selector("#ctxbar.show")
+    page.wait_for_timeout(1500)                                                       # the wave settles
+    assert page.locator("#ctxbar .ctx-pour #ctx-fill").count() == 1
+    assert float(page.evaluate("getComputedStyle(document.getElementById('ctx-fill')).width.replace('px','')")) > 0
+    assert page.evaluate("document.getElementById('hero').style.clipPath") in ("", "none")  # flat at rest
+    # buttons: decorative parts are hidden from assistive tech and the label appears once
+    _open(page, f"{base_url}/#/graph{WIN}")
+    btn = page.get_by_role("button", name="Find connection")
+    assert btn.count() == 1
+    assert btn.evaluate("e => e.textContent.trim()") == "Find connection"
+    assert btn.evaluate("e => [...e.children].filter(c => !c.matches('.fxb-in')).every(c => c.getAttribute('aria-hidden') === 'true')")
+    page.close()
+
+
+def test_sound_effects_one_per_gesture_and_a_switch(base_url, browser):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = ctx.new_page()
+    _open(page, f"{base_url}/#/overview{WIN}")
+    sw = page.locator("#sound-toggle").get_by_role("switch", name="Sound")
+    assert sw.get_attribute("aria-checked") == "true"
+    log = lambda: page.evaluate("App.sound._log.slice()")
+    page.evaluate("App.sound._log.length = 0")
+    page.locator('nav.pages a[data-page="news"]').click()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(150)
+    assert log() == ["slide"], log()                                                  # one sound per gesture
+    page.evaluate("App.sound._log.length = 0")
+    page.locator("#bell").click()
+    page.wait_for_timeout(150)
+    assert log() == ["popup"], log()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)                                                        # outside the 300 ms window of the last real key
+    page.evaluate("App.sound._log.length = 0")
+    page.evaluate("document.querySelector('#bell').click()")                          # untrusted: silent
+    page.wait_for_timeout(150)
+    assert log() == [], log()
+    page.keyboard.press("Escape")
+    sw.click()
+    assert page.evaluate("localStorage.getItem('sound')") == "0" and not page.evaluate("App.sound.on()")
+    page.evaluate("App.sound._log.length = 0")
+    page.locator('nav.pages a[data-page="overview"]').click()
+    page.wait_for_selector('#main[aria-busy="false"] > *')
+    page.wait_for_timeout(150)
+    assert log() == [], log()                                                         # Sound off: silence
+    assert page.evaluate("document.documentElement.scrollWidth") <= 1441
+    ctx.close()

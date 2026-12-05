@@ -7,7 +7,7 @@ App.pages.timeline = {
     const [tl, prof] = await Promise.all([api("/timeline", { ...win(), actor }), actor ? api(`/actors/${actor}`, win()) : null]);
     main.replaceChildren();
     const title = actor ? `Everything dated about ${prof.name}` : "Everything dated, all groups";
-    App.head(main, "Timeline", title, actor
+    App.head(main, title, actor
       ? "Its leak-site claims, the news and malware reports that name it, CVEs it is reported to exploit (when CISA added them to KEV), and payments into wallets attributed to it."
       : "Leak-site claims, cybercrime news stories (each story once, on the day it was first reported), malware IoC reports, CVEs CISA flags as used in ransomware campaigns (on the day they were added to KEV), and payments into known ransom wallets.");
 
@@ -65,7 +65,7 @@ App.pages.timeline = {
     svg.append("g").selectAll("rect").data(cb).join("rect")
       .attr("x", (b) => x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) + 0.5)
       .attr("width", (b) => Math.max(1, x(nextT(b.t)) - x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) - 1.5))
-      .attr("y", (b) => y(b.claims)).attr("height", (b) => y(0) - y(b.claims)).attr("fill", "var(--k-victim)").attr("rx", 1)
+      .attr("y", (b) => y(b.claims)).attr("height", (b) => y(0) - y(b.claims)).attr("class", "mk").attr("fill", "var(--k-victim)").attr("rx", 1)
       .on("pointerenter", (evt, b) => tip.show(evt, g === "month" ? fmt.month(b.t) : g === "week" ? `Week of ${fmt.date(b.t)}` : fmt.date(b.t), `${fmt.int(b.claims)} claims`))
       .on("pointerleave", tip.hide);
     // event lanes: marks stack upward when several fall on the same pixel column
@@ -87,7 +87,7 @@ App.pages.timeline = {
         svg.append("g").selectAll("rect").data(nb.filter((b) => b.stories)).join("rect")
           .attr("x", (b) => x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) + 0.5)
           .attr("width", (b) => Math.max(1, x(nextT(b.t)) - x(new Date((b.t.length === 7 ? b.t + "-01" : b.t) + "T00:00:00Z")) - 1.5))
-          .attr("y", (b) => ny(b.stories)).attr("height", (b) => ny(0) - ny(b.stories)).attr("fill", "var(--k-report)").attr("rx", 1)
+          .attr("y", (b) => ny(b.stories)).attr("height", (b) => ny(0) - ny(b.stories)).attr("class", "mk").attr("fill", "var(--k-report)").attr("rx", 1)
           .on("pointerenter", (evt, b) => tip.show(evt, g === "month" ? fmt.month(b.t) : g === "week" ? `Week of ${fmt.date(b.t)}` : fmt.date(b.t), `${fmt.int(b.stories)} news stories`))
           .on("pointerleave", tip.hide);
         if (!narrow) svg.append("text").attr("x", 0).attr("y", y0 + 35).attr("font-size", 11).attr("fill", "var(--muted)").text(`stories per ${g}, max ${fmt.int(nmax)}`);
@@ -112,6 +112,7 @@ App.pages.timeline = {
       if (!evs.length) svg.append("text").attr("x", L + 6).attr("y", y0 + laneH - 14).attr("font-size", 12).attr("fill", "var(--muted)")
         .text(l.key === "payments" ? (narrow ? "No payment data yet: run update.bat" : "No payment data yet: run update.bat to pull wallets (Ransomwhere, RansomLook) and the Bitcoin ledger.") : "None in this window");
     });
+    Charts.reveal(box, "v", "timeline");           // first draw of this view only (charts.js)
     // axis + reference events across all lanes
     const ax = svg.append("g").attr("transform", `translate(0,${H - 18})`);
     for (const d of x.ticks(Math.max(3, Math.floor((W - L) / 110)))) {
