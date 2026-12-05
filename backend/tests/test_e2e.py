@@ -811,15 +811,16 @@ def test_work_card_is_a_one_line_strip_for_the_same_page(base_url, browser):
     page = ctx.new_page()
     page.set_default_timeout(15_000)
     _open(page, f"{base_url}/#/overview{WIN}")
-    page.route("**/api/overview**", lambda route: (page.wait_for_timeout(1400), route.continue_()))
+    page.route("**/api/overview**", lambda route: (page.wait_for_timeout(2600), route.continue_()))   # the strip stays up ~1.6 s
     page.locator("#presets").get_by_role("button", name="90 days").click()
     page.wait_for_selector("#work .work-card.strip")
+    # measure at once, in one step: a slow CI machine can spend the strip's whole life on the checks below
+    box, first = page.evaluate("""(() => { const c = document.querySelector('#work .work-card').getBoundingClientRect();
+        const r = document.querySelector('#main > *').getBoundingClientRect(); return [{y: c.top, height: c.height}, r.top]; })()""")
     text = page.inner_text("#work")
     assert re.search(r"Loading Overview\. Answers received: \d+ of \d+", text), text
     assert page.locator("#work .skel").count() == 0
     assert page.evaluate("getComputedStyle(document.getElementById('main')).visibility") == "visible"      # dimmed, not hidden
-    box = page.locator("#work .work-card").bounding_box()
-    first = page.evaluate("(() => { const r = document.querySelector('#main > *').getBoundingClientRect(); return r.top; })()")
     assert box["y"] + box["height"] <= first + 0.5, (box, first)                                           # it covers nothing
     page.wait_for_selector("#work.hidden", state="attached")
     ctx.close()

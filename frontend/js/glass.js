@@ -34,7 +34,7 @@ void main(){
 
   // ---------- pass 2: the screen. uRect = dock centre (xy) and half size (zw) in CSS px.
   const FS_GLASS = PREC + `
-uniform sampler2D uTex; uniform vec2 uRes; uniform float uDpr; uniform vec4 uRect; uniform vec2 uLight; uniform float uHas;
+uniform sampler2D uTex; uniform vec2 uRes; uniform float uDpr; uniform vec4 uRect; uniform vec2 uLight; uniform float uHas; uniform vec4 uText[6]; uniform float uNT;
 vec3 bg(vec2 q){ return texture2D(uTex, vec2(q.x * uDpr / uRes.x, 1.0 - q.y * uDpr / uRes.y)).rgb; }
 // signed distance to a rounded rect: negative inside
 float sdBox(vec2 r, vec2 hs){ vec2 q = abs(r) - hs + ${RADIUS}.0; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${RADIUS}.0; }
@@ -76,10 +76,16 @@ void main(){
     vec3 rainbow = 0.5 + 0.5 * cos(6.2832 * (hue + vec3(0.0, 0.333, 0.667)));
     float band = 1.0 - smoothstep(0.3, 3.2, depth), through = abs(dot(n, ld));
     g += rainbow * 0.45 * band * (0.3 + 0.7 * through * through);
-    // text guard: under the buttons the glass may not get brighter than Lmax, the luminance at which #FFF5F5 text keeps >= 4.5:1
-    // (with room for the 12% hover fill). Scaling keeps the hue; the outer 3px (rim, fringe, bevel) is left alone.
+    // text guard: the glass may not get brighter than a cap, so #FFF5F5 text keeps its contrast on any rasteriser. Interior: a
+    // general cap (faded in over depth 2-6px). Under each button's text (uText: centre and half size in CSS px, padded) a lower
+    // cap applies right up to the rim. Scaling keeps the hue; the rim, fringe and bevel stay everywhere else.
+    float tm = 0.0;
+    for (int i = 0; i < 6; i++) {
+      if (float(i) < uNT) { vec2 q2 = abs(p - uText[i].xy) - uText[i].zw; tm = max(tm, 1.0 - smoothstep(-4.0, 10.0, max(q2.x, q2.y))); }
+    }
     float lin = dot(pow(g, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));        // relative luminance (gamma 2.2 approximation)
-    g *= mix(1.0, pow(min(1.0, 0.065 / max(lin, 1e-4)), 1.0 / 2.2), smoothstep(2.0, 6.0, depth));
+    float cap = mix(0.055, 0.045, tm), gate = max(smoothstep(2.0, 6.0, depth), tm);
+    g *= mix(1.0, pow(min(1.0, cap / max(lin, 1e-4)), 1.0 / 2.2), gate);
     // 1px inner edge: bright on the top-left, darker on the bottom-right
     float e = 1.0 - smoothstep(0.0, 1.3, depth), l = dot(n, vec2(-0.7071, -0.7071));
     g += e * l * (l > 0.0 ? 0.35 : 0.25);
@@ -94,7 +100,7 @@ void main(){
 
   let hero = null, canvas = null, gl = null, P = null, tex = null, fbo = null, dock = null;
   let dpr = 1, W = 0, H = 0, vis = true, raf = 0, ro = null, io = null, mo = null, dead = false;
-  let rest = { x: 0, y: 0 }, cone = 38, rect = null;
+  let rest = { x: 0, y: 0 }, cone = 38, rect = null, texts = new Float32Array(24), nt = 0;
   let follow = { x: 0, y: 0 }, tf = { x: 0, y: 0 }, tau = 90, sweepT0 = 0, last = 0, pose = null;
 
   // ---------- GL plumbing
@@ -119,7 +125,7 @@ void main(){
     if (!g) return false;
     gl = g; canvas = c;
     P = { back: program(FS_BACK, ["uRes", "uDpr", "uLight", "uAxis", "uCone", "uLen"]),
-          glass: program(FS_GLASS, ["uTex", "uRes", "uDpr", "uRect", "uLight", "uHas"]) };
+          glass: program(FS_GLASS, ["uTex", "uRes", "uDpr", "uRect", "uLight", "uHas", "uText", "uNT"]) };
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);   // one big triangle covers the screen
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -143,6 +149,11 @@ void main(){
     if (!isFinite(n)) return dflt;
     return s.endsWith("%") ? (n / 100) * whole : n;
   }
+  function textBox(b) {
+    const n = b.firstChild; if (!n) return null;
+    const rg = document.createRange(); rg.selectNodeContents(n);
+    const r = rg.getBoundingClientRect(); return r.width > 0 ? r : null;
+  }
   function measure() {
     const cs = getComputedStyle(hero), hr = hero.getBoundingClientRect();
     W = hero.clientWidth; H = hero.clientHeight;
@@ -150,6 +161,11 @@ void main(){
     cone = px(cs.getPropertyValue("--cone-angle"), 360, 38);
     dock = hero.querySelector(".hero-dock");
     const r = dock && dock.getBoundingClientRect();
+    nt = 0;                                                         // each button's text box, padded 4px, for the shader's text guard
+    if (dock) for (const b of dock.querySelectorAll("button")) {
+      const t = textBox(b); if (!t || nt >= 6) continue;
+      texts.set([t.left - hr.left + t.width / 2, t.top - hr.top + t.height / 2, t.width / 2 + 4, t.height / 2 + 4], nt * 4); nt++;
+    }
     rect = r && r.width > 0 ? { x: r.left - hr.left + r.width / 2, y: r.top - hr.top + r.height / 2, hw: r.width / 2, hh: r.height / 2 } : null;
   }
 
@@ -170,6 +186,7 @@ void main(){
     gl.uniform2f(P.glass.u.uRes, rw, rh); gl.uniform1f(P.glass.u.uDpr, dpr); gl.uniform2f(P.glass.u.uLight, L.x, L.y);
     gl.uniform1f(P.glass.u.uHas, rect ? 1 : 0);
     gl.uniform4f(P.glass.u.uRect, rect ? rect.x : 0, rect ? rect.y : 0, rect ? rect.hw : 0, rect ? rect.hh : 0);
+    gl.uniform4fv(P.glass.u.uText, texts); gl.uniform1f(P.glass.u.uNT, nt);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -271,8 +288,7 @@ void main(){
       draw({ x: rest.x + o.x, y: rest.y + o.y });
       for (const b of dock.querySelectorAll("button")) {
         if (b.getAttribute("aria-pressed") === "true") continue;       // the pressed button has its own opaque #FFF5F5 fill and #7F1D1D text
-        const rg = document.createRange(); rg.selectNodeContents(b);          // the text's own box, not the button's
-        const r = rg.getBoundingClientRect();
+        const r = textBox(b); if (!r) continue;                                  // the text's own box, not the button's
         for (let i = 0; i <= 8; i++) for (let j = 0; j <= 2; j++) {
           const x = r.left - hr.left + (r.width * i) / 8, y = r.top - hr.top + r.height * (0.1 + 0.4 * j);
           gl.readPixels(Math.round(x * dpr), Math.round(canvas.height - y * dpr), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
