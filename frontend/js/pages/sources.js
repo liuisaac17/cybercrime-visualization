@@ -7,8 +7,8 @@ App.pages.sources = {
       api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 }),
       api("/news/feeds"), api("/news/summary", {})]);
     main.replaceChildren();
-    App.head(main, "Sources & pipeline", "Where the numbers come from, and how far to trust them",
-      "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per real-world thing and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1.");
+    App.head(main, "Where the numbers come from, and how far to trust them",
+      "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per group, organisation, indicator or wallet and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1.");
 
     const run = Object.fromEntries(runs.map((r) => [r.stage, r]));
     const by = (layer) => src.sources.filter((s) => s.layer === layer);
@@ -181,7 +181,7 @@ async function showDocId(id) {
   const d = await fetch(`/api/documents/${id}`).then((r) => r.json());
   const { h, fmt } = App;
   const body = App.$("#dlg-body");
-  body.replaceChildren(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${[fmt.date(d.published), d.outlet, d.author].filter(Boolean).join(" · ")}. Underlined: what the extractor found. Dotted: found but rejected.` }));
+  body.replaceChildren(h("h2", { text: d.title, id: "dlg-title" }), h("p", { class: "note", text: `${[fmt.date(d.published), d.outlet, d.author].filter(Boolean).join(", ")}. Underlined: what the extractor found. Dotted: found but rejected.` }));
   const p = h("div", { class: "doc-text" });
   let at = 0;
   for (const e of d.extractions) {

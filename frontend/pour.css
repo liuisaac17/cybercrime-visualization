@@ -1,0 +1,41 @@
+/* v17 pour and split. Loaded after app.css, nav.css and hero.css, so it overrides them (they are not edited).
+   Pour: the context bar's progress is a rose liquid filling the capsule from the left; its crest is drawn by js/fx-pour.js.
+   Split: the context bar and the phone tab row refract what scrolls under them (js/fx-split.js turns on html.has-split). */
+
+/* ---------------------------------------------------------------- pour: the context bar fill */
+.ctxbar { isolation: isolate; }
+.ctxbar > :not(.ctx-pour) { position: relative; z-index: 1; }
+.ctx-pour { position: absolute; inset: 0; z-index: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.ctx-pour i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; display: block; transition: width var(--dur-3) var(--ease-out); }
+/* the liquid: #FEE2E2 at the left to #FCA5A5 at the crest; it stops 4px short of the mean crest line so the wave can move in both directions */
+.ctx-pour i::before { content: ""; position: absolute; inset: 0 4px 0 0; background: linear-gradient(90deg, rgba(254, 226, 226, .84) 0%, rgba(252, 165, 165, .84) 100%); }
+.ctx-wave { position: absolute; top: 0; left: calc(100% - 8px); width: 16px; height: 100%; overflow: visible; }
+.ctx-wave-body { fill: #FCA5A5; fill-opacity: .84; stroke: none; }
+.ctx-wave-line { fill: none; stroke: #DC2626; stroke-width: 2; stroke-linejoin: round; stroke-linecap: butt; }
+.ctx-pour i.is-empty::before, .ctx-pour i.is-empty .ctx-wave, .ctx-pour i.is-full .ctx-wave { display: none; }
+.ctx-pour i.is-full::before { inset: 0; }
+/* ink stays at 4.5:1 or more on every part of the fill (#FEE2E2 to #FCA5A5); a pale halo keeps the 2px crest line from cutting through glyphs */
+.ctxbar .ctx-where, .ctxbar .ctx-win { text-shadow: 0 0 3px rgba(255, 245, 245, .9), 0 0 1px rgba(255, 245, 245, .9); }
+.ctxbar #ctx-sec { color: #2a2f35; }
+@media (prefers-reduced-motion: reduce) { .ctx-pour i { transition: none; } }
+html.fx-off .ctx-pour i { transition: none; }
+@media (prefers-contrast: more) {
+  .ctx-pour i::before, .ctx-wave-body { fill: #FCA5A5; background: #FCA5A5; }
+  .ctx-wave-line { stroke: #7F1D1D; }
+}
+@media print { .ctx-pour { display: none; } }
+
+/* the hero's liquid bottom edge: only while it ripples (the clip-path is set by js/fx-pour.js and removed at rest) */
+.hero.is-rippling { will-change: clip-path; }
+
+/* ---------------------------------------------------------------- split: refracting glass (Chromium, backdrop-filter: url()) */
+html.has-split .ctxbar { -webkit-backdrop-filter: url(#lg-split) blur(1.5px) saturate(160%); backdrop-filter: url(#lg-split) blur(1.5px) saturate(160%);
+  background: var(--lg-sheen), rgba(255, 255, 255, .62); }
+@media (max-width: 899px) {
+  html.has-split .shell nav.pages { -webkit-backdrop-filter: url(#lg-split-tab) blur(1.5px) saturate(160%); backdrop-filter: url(#lg-split-tab) blur(1.5px) saturate(160%); }
+}
+/* belt and braces: the script never adds .has-split under these, and the CSS drops the filter too */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-reduced-motion: reduce) {
+  html.has-split .ctxbar, html.has-split .shell nav.pages { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+html.fx-off.has-split .ctxbar, html.fx-off.has-split .shell nav.pages { -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); }

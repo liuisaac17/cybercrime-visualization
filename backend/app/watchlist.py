@@ -28,6 +28,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from . import news_api
 from . import queries as Q
 from .models import Base
+from .searchnorm import normalize_query
 
 DATE = r"^\d{4}-\d{2}-\d{2}$"
 KINDS = ("name", "domain", "keyword")
@@ -47,7 +48,7 @@ class NewTerm(BaseModel):
 
 
 def normalize(term: str, kind: str) -> str:
-    t = re.sub(r"\s+", " ", term).strip()
+    t = re.sub(r"\s+", " ", normalize_query(term)).strip()      # the search box's liberal reading first (searchnorm.py)
     if kind == "domain":
         t = re.sub(r"^[a-z]+://", "", t.lower()).split("/")[0]
         t = re.sub(r"^www\.", "", t)

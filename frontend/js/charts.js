@@ -47,18 +47,19 @@ const Charts = (() => {
     const noteEl = h("p", { class: "note", id: `${id}-note` });
     if (note) noteEl.textContent = note;
     let showing = "chart";
-    const toggle = table ? h("button", { class: "toggle", type: "button", "aria-pressed": "false", text: "Table",
-      "aria-label": `Show as table: ${title || "this chart"}`, "aria-controls": `${id}-table ${id}-chart`,
-      onclick: () => {
-        showing = showing === "chart" ? "table" : "chart";
-        toggle.textContent = showing === "chart" ? "Table" : "Chart";
-        toggle.setAttribute("aria-label", `${showing === "chart" ? "Show as table" : "Show as chart"}: ${title || "this chart"}`);
-        toggle.setAttribute("aria-pressed", String(showing === "table"));
-        body.classList.toggle("hidden", showing === "table");
-        tableBox.classList.toggle("hidden", showing === "chart");
-        if (showing === "table") { tableBox.replaceChildren(); renderTable(tableBox, table()); }
-        App.announce(`${title || "Chart"} shown as ${showing}.`);
-      } }) : null;
+    // v14: "Chart | Table" is a choice between two views, so a two-segment control (never a switch)
+    const setView = (next, focus) => {
+      showing = next;
+      segs.forEach(([k, b]) => b.setAttribute("aria-pressed", String(k === showing)));
+      body.classList.toggle("hidden", showing === "table");
+      tableBox.classList.toggle("hidden", showing === "chart");
+      if (showing === "table") { tableBox.replaceChildren(); renderTable(tableBox, table()); }
+      App.announce(`${title || "Chart"} shown as ${showing}.`);
+    };
+    const segs = table ? [["chart", "Chart"], ["table", "Table"]].map(([k, text]) => [k, h("button", { type: "button", text, "aria-pressed": String(k === "chart"),
+      "aria-label": `${text}: ${title || "this chart"}`, "aria-controls": `${id}-table ${id}-chart`,
+      onclick: () => { if (showing !== k) setView(k); } })]) : [];
+    const toggle = table ? h("div", { class: "seg seg-view", role: "group", "aria-label": `View of ${title || "this chart"}` }, ...segs.map((s) => s[1])) : null;
 
     const canCollapse = collapsible && !!title;
     const key = `${App.state.page}:${title}`;
@@ -123,6 +124,89 @@ const Charts = (() => {
     return tbl;
   }
 
+  // v13: charts appear already drawn. reveal() stays exported as a no-op so existing callers do not break.
+  function reveal() {}
+
+  // ---------- v17 OODA ghost: a readout that follows the pointer over a time chart (and the hero ribbon, hero.js) with a short
+  // spring lag, plus a 1px crosshair on the bar under the pointer. It is a view of what the chart's tooltip, its aria-labels and its
+  // table already say, so it is aria-hidden. Mouse and pen follow; touch shows on tap and stays put. When Effects are off or motion
+  // is reduced it snaps to the pointer with no lag. The only rAF runs while the spring settles.
+  const ooda = (() => {
+    const K = 0.18, DAMP = 0.75;                       // stiffness and damping per frame
+    let box = null, cross = null, vis = false, raf = 0, hideT = 0, host = null;
+    const p = { x: 0, y: 0, vx: 0, vy: 0 }, t = { x: 0, y: 0 };
+    const animOn = () => App.motion.ok() && !(App.fx && typeof App.fx.on === "function" && !App.fx.on());
+    function ensure() {
+      if (box) return;
+      box = document.createElement("div");
+      box.className = "ooda-ghost"; box.setAttribute("aria-hidden", "true");
+      Object.assign(box.style, { position: "fixed", left: "0", top: "0", zIndex: "60", pointerEvents: "none", display: "none", whiteSpace: "nowrap",
+        font: "13px/1.35 var(--sans, system-ui, sans-serif)", color: "#FFF5F5", background: "rgba(17,20,24,.92)", borderRadius: "8px", padding: "5px 10px",
+        boxShadow: "0 0 0 1px rgba(255,245,245,.28), 0 4px 14px rgba(0,0,0,.28)", fontVariantNumeric: "tabular-nums", willChange: "transform" });
+      cross = document.createElement("div");
+      cross.className = "ooda-cross"; cross.setAttribute("aria-hidden", "true");
+      Object.assign(cross.style, { position: "fixed", left: "0", top: "0", width: "1px", zIndex: "59", pointerEvents: "none", display: "none" });
+      document.body.append(cross, box);
+      addEventListener("scroll", hide, { passive: true });
+    }
+    const paint = () => { box.style.transform = `translate3d(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px,0)`; };
+    function step() {
+      raf = 0;
+      p.vx = (p.vx + (t.x - p.x) * K) * DAMP; p.vy = (p.vy + (t.y - p.y) * K) * DAMP;
+      p.x += p.vx; p.y += p.vy;
+      if (Math.abs(t.x - p.x) > 0.25 || Math.abs(t.y - p.y) > 0.25 || Math.abs(p.vx) > 0.25 || Math.abs(p.vy) > 0.25) raf = requestAnimationFrame(step);
+      else { p.x = t.x; p.y = t.y; p.vx = p.vy = 0; }
+      paint();
+    }
+    function hide() {
+      clearTimeout(hideT);
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      vis = false; host = null;
+      if (box) { box.style.display = "none"; cross.style.display = "none"; }
+    }
+    // info: { text, cx (crosshair x, client px), top, bottom (crosshair span), bounds: DOMRect the readout stays inside, tone: "light" | "dark" }
+    function show(info, evt, snap) {
+      ensure();
+      box.textContent = info.text;
+      box.style.display = "block";
+      const w = box.offsetWidth, hh = box.offsetHeight, b = info.bounds;
+      const px = evt.clientX, py = evt.clientY;
+      let tx = px - w - 12;                                        // left of the pointer, so the chart's own tooltip (right of it) stays clear
+      if (tx < b.left + 4) tx = px + 14;                           // no room on the left: flip to the right
+      let ty = py - hh - 12;
+      if (ty < b.top + 2) ty = py + 18;                            // no room above: flip below
+      t.x = Math.max(b.left + 4, Math.min(b.right - w - 4, tx));
+      t.y = Math.max(b.top + 2, Math.min(b.bottom - hh - 2, ty));
+      cross.style.background = info.tone === "dark" ? "rgba(255,245,245,.85)" : "rgba(17,20,24,.6)";
+      cross.style.left = `${Math.round(info.cx)}px`; cross.style.top = `${Math.round(info.top)}px`; cross.style.height = `${Math.max(0, Math.round(info.bottom - info.top))}px`;
+      cross.style.display = "block";
+      if (!vis || snap || !animOn()) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        p.x = t.x; p.y = t.y; p.vx = p.vy = 0; paint();
+      } else if (!raf) raf = requestAnimationFrame(step);
+      vis = true;
+    }
+    // attach(el, lookup): lookup(evt) returns an info object, or null when the pointer is not over a readable spot
+    function attach(el, lookup) {
+      el.addEventListener("pointermove", (evt) => {
+        if (evt.pointerType === "touch") return;
+        const info = lookup(evt);
+        if (info) { host = el; show(info, evt, false); } else if (vis && host === el) hide();
+      });
+      el.addEventListener("pointerleave", (evt) => { if (evt.pointerType !== "touch" && host === el) hide(); });
+      el.addEventListener("pointerdown", (evt) => {
+        if (evt.pointerType !== "touch") return;
+        const info = lookup(evt);
+        if (!info) { hide(); return; }
+        host = el; show(info, evt, true);
+        clearTimeout(hideT); hideT = setTimeout(hide, 2500);
+      });
+    }
+    App.onRender(hide);
+    return { attach, hide };
+  })();
+  App.ooda = ooda;
+
   // ---------- bars over time
   // granularity: day | week | month | year. valueFmt / tickFmt format the values in tooltips and on the axis (dollars, compact
   // numbers); the default is a plain count. A year bucket's t is "2024".
@@ -141,7 +225,7 @@ const Charts = (() => {
     for (const t of y.ticks(4).filter(Number.isInteger)) {
       g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(t)).attr("y2", y(t));
       svg.append("text").attr("x", M.l - 6).attr("y", y(t) + 4).attr("text-anchor", "end").attr("class", "tick-label")
-        .attr("fill", "var(--muted)").attr("font-size", 11).attr("font-family", "var(--mono)").text(tickFmt(t));
+        .attr("fill", "var(--muted)").attr("font-size", 11).attr("font-family", "var(--sans)").text(tickFmt(t));
     }
     svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
     const bucketEnd = (t) => {
@@ -157,7 +241,7 @@ const Charts = (() => {
       .attr("x", (b) => x(b.t)).attr("width", bw).attr("y", M.t).attr("height", height - M.t - M.b);
     svg.append("g").selectAll("rect").data(buckets).join("rect")
       .attr("x", (b) => x(b.t)).attr("y", (b) => y(b.claims)).attr("width", bw).attr("height", (b) => Math.max(0, y(0) - y(b.claims)))
-      .attr("fill", color).attr("fill-opacity", (b) => (partial(b) ? 0.45 : 1));
+      .attr("class", "mk").attr("fill", color).attr("fill-opacity", (b) => (partial(b) ? 0.45 : 1));
     // where one crawler stops or another starts inside the window: the counts on either side come from different
     // sources, so a step there is not (only) a change in criminal activity
     const t0 = buckets[0].t, t1 = end || bucketEnd(buckets[buckets.length - 1].t);
@@ -188,7 +272,7 @@ const Charts = (() => {
     const lab = (t) => granularity === "year" ? t : granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
     svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
       .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
-      .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
+      .attr("font-size", 11).attr("font-family", "var(--sans)").text((b) => lab(b.t));
     // reference events
     const evg = svg.append("g");
     events.forEach((e) => {
@@ -220,6 +304,18 @@ const Charts = (() => {
       .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
       .on("click", (evt, b) => onPick && onPick(b.t, bucketEnd(b.t)))
       .on("keydown", (evt, b) => { if (onPick && (evt.key === "Enter" || evt.key === " ")) { evt.preventDefault(); onPick(b.t, bucketEnd(b.t)); } });
+    // v17: the OODA ghost. The bucket is the hit column under the pointer, so the readout always agrees with the tooltip.
+    const lead = granularity === "day" ? "Day of " : granularity === "week" ? "Week of " : granularity === "month" ? "Month of " : "";
+    const when = (b) => granularity === "year" ? b.t : granularity === "month" ? fmt.month(b.t) : fmt.date(b.t);
+    const svgNode = svg.node();
+    ooda.attach(svgNode, (evt) => {
+      const n = evt.target, b = n && n.classList && n.classList.contains("hit") ? n.__data__ : null;
+      if (!b) return null;
+      const r = n.getBoundingClientRect(), sr = svgNode.getBoundingClientRect();
+      return { text: `${lead}${when(b)}: ${b.no_data ? "no data" : shown(b)}${partial(b) ? " (partial period)" : ""}`,
+        cx: r.left + r.width / 2, top: sr.top + (M.t / height) * sr.height, bottom: sr.top + ((height - M.b) / height) * sr.height, bounds: sr, tone: "light" };
+    });
+    reveal(el, "v", label);
   }
 
   // ---------- stacked bars over time: one colour per series (fixed order, never by rank), a legend with totals above,
@@ -241,7 +337,7 @@ const Charts = (() => {
     for (const t of y.ticks(4).filter(Number.isInteger)) {
       g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(t)).attr("y2", y(t));
       svg.append("text").attr("x", M.l - 6).attr("y", y(t) + 4).attr("text-anchor", "end").attr("fill", "var(--muted)")
-        .attr("font-size", 11).attr("font-family", "var(--mono)").text(fmt.int(t));
+        .attr("font-size", 11).attr("font-family", "var(--sans)").text(fmt.int(t));
     }
     const bw = x.bandwidth();
     const segs = [];
@@ -255,13 +351,13 @@ const Charts = (() => {
     }
     svg.append("g").selectAll("rect").data(segs).join("rect")
       .attr("x", (d) => x(d.b.t)).attr("width", bw).attr("y", (d) => y(d.y1)).attr("height", (d) => Math.max(0, y(d.y0) - y(d.y1)))
-      .attr("fill", (d) => d.s.color).attr("stroke", "var(--surface)").attr("stroke-width", bw > 6 ? 1 : 0.5);
+      .attr("class", "mk").attr("fill", (d) => d.s.color).attr("stroke", "var(--surface)").attr("stroke-width", bw > 6 ? 1 : 0.5);
     svg.append("line").attr("class", "zero").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(0)).attr("y2", y(0));
     const every = Math.ceil(buckets.length / Math.max(2, Math.floor(W / 90)));
     const lab = (t) => granularity === "year" ? t : granularity === "month" ? fmt.month(t) : fmt.date(t).replace(/ \d{4}$/, "");
     svg.append("g").selectAll("text").data(buckets.filter((b, i) => i % every === 0)).join("text")
       .attr("x", (b) => x(b.t) + bw / 2).attr("y", height - 8).attr("text-anchor", "middle").attr("fill", "var(--muted)")
-      .attr("font-size", 11).attr("font-family", "var(--mono)").text((b) => lab(b.t));
+      .attr("font-size", 11).attr("font-family", "var(--sans)").text((b) => lab(b.t));
     const span = (b) => granularity === "year" ? b.t : granularity === "day" ? fmt.date(b.t) : granularity === "month" ? fmt.month(b.t) : `Week of ${fmt.date(b.t)}`;
     const bucketEnd = (t) => {
       if (t.length === 4) return `${t}-12-31`;
@@ -282,22 +378,29 @@ const Charts = (() => {
       .on("pointerleave blur", (evt) => { tip.hide(); d3.select(evt.currentTarget).attr("fill", "transparent"); })
       .on("click", (evt, b) => onPick && onPick(b.t, bucketEnd(b.t)))
       .on("keydown", (evt, b) => { if (onPick && (evt.key === "Enter" || evt.key === " ")) { evt.preventDefault(); onPick(b.t, bucketEnd(b.t)); } });
+    reveal(el, "v", `stack ${label}`);
   }
 
   // ---------- horizontal bars (HTML: wraps and reads well at any width)
+  // Rows are keyed (data-key) so that when the same chart is drawn again for another window or filter, each row's name, bar and
+  // number glides from where it was (App.motion.flip) instead of blinking out and back in: the bar grows from its left edge
+  // (data-flip="width") and the number counts from the old value to the new (data-num).
   function hbars(el, rows, { kind, href, sub, max } = {}) {
     el.replaceChildren();
     if (!rows.length) { el.appendChild(h("p", { class: "empty", text: "Nothing in this window." })); return; }
     const m = max || d3.max(rows, (r) => r.value) || 1;
+    const scope = el.closest("section.panel")?.querySelector("h2")?.textContent?.trim() || kind || "bars";
     const grid = h("div", { class: "hbar" });
     for (const r of rows) {
-      const name = href ? h("a", { href: href(r), title: r.name, text: r.name }) : h("span", { class: "l", title: r.name, text: r.name });
+      const k = `${scope}|${r.name}`;
+      const name = href ? h("a", { href: href(r), title: r.name, text: r.name, "data-key": `${k}|n` }) : h("span", { class: "l", title: r.name, text: r.name, "data-key": `${k}|n` });
       grid.append(name,
         h("div", { class: "track", role: "img", "aria-label": `${r.name}: ${fmt.int(r.value)}` },
-          h("div", { class: `fill ${kind || ""}`, style: { width: `${Math.max(0.5, (r.value / m) * 100)}%` } })),
-        h("div", { class: "v" }, fmt.int(r.value), sub ? sub(r) : null));
+          h("div", { class: `fill ${kind || ""}`, "data-key": `${k}|f`, "data-flip": "width", style: { width: `${Math.max(0.5, (r.value / m) * 100)}%` } })),
+        h("div", { class: "v" }, h("span", { "data-key": `${k}|v`, "data-num": r.value, "data-fmt": "int", text: fmt.int(r.value) }), sub ? sub(r) : null));
     }
     el.appendChild(grid);
+    reveal(el, "h", kind || "bars");
   }
 
   // ---------- heatmap: rows x columns, one sequential hue; the number is printed in every cell wide enough
@@ -315,7 +418,7 @@ const Charts = (() => {
     const color = d3.scaleQuantize([1, max], ramp);
     const step = Math.max(1, Math.ceil(columns.length / Math.floor((W - labW) / 54)));
     svg.append("g").selectAll("text").data(columns.filter((c, i) => i % step === 0)).join("text")
-      .attr("x", (c) => x(c) + x.bandwidth() / 2).attr("y", 13).attr("text-anchor", "middle").attr("font-size", 11).attr("font-family", "var(--mono)")
+      .attr("x", (c) => x(c) + x.bandwidth() / 2).attr("y", 13).attr("text-anchor", "middle").attr("font-size", 11).attr("font-family", "var(--sans)")
       .attr("fill", "var(--muted)").text((c) => c);
     rows.forEach((r, i) => {
       const yy = top + i * rowH;
@@ -332,7 +435,7 @@ const Charts = (() => {
           .on("pointerleave", tip.hide);
         if (x.bandwidth() > 34 && v) {
           svg.append("text").attr("x", x(columns[j]) + x.bandwidth() / 2).attr("y", yy + rowH / 2 + 4).attr("text-anchor", "middle")
-            .attr("font-size", 11).attr("font-family", "var(--mono)").attr("pointer-events", "none")
+            .attr("font-size", 11).attr("font-family", "var(--sans)").attr("pointer-events", "none")
             .attr("fill", textOn(fill)).text(fmt.int(v));
         }
       });
@@ -392,5 +495,5 @@ const Charts = (() => {
       h("span", { role: "listitem" }, h("span", { class: "swatch", "aria-hidden": "true", style: { background: "repeating-linear-gradient(45deg, var(--well) 0 2px, var(--rule) 2px 3px)" } }), "none recorded")));
   }
 
-  return { panel, renderTable, timeBars, stackBars, hbars, heat, worldMap, css, textOn, contrast };
+  return { panel, renderTable, reveal, timeBars, stackBars, hbars, heat, worldMap, css, textOn, contrast };
 })();

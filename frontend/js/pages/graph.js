@@ -1,5 +1,8 @@
 // Graph: the knowledge graph around one entity. Expand any node, or ask how two entities connect.
 // Shape and colour both encode the kind, and every node lists the STIX objects it came from.
+// Object constancy: the last picture's node positions and zoom, so the same graph drawn again for another time window evolves
+// (nodes stay where they were, new ones settle in) instead of exploding from scratch.
+let graphLast = null;
 App.pages.graph = {
   async render(main, st) {
     const { h, fmt, api, win, href, tip, kindChip } = App;
@@ -12,7 +15,7 @@ App.pages.graph = {
     const [nb] = await Promise.all([api("/graph/neighborhood", { id: center, ...win(), caps })]);
     main.replaceChildren();
     const cnode = nb.nodes.find((n) => n.id === center);
-    App.head(main, "Knowledge graph", `Connections of ${cnode?.label || center}`,
+    App.head(main, `Connections of ${cnode?.label || center}`,
       "Claims and reports are limited to the time window; tools, techniques and CVEs come from ATT&CK and the tool/vulnerability matrices and aren't dated. Click or Tab to a node for its details; the buttons on the canvas zoom and re-centre.");
 
     // ---- tools: centre search + path finder
@@ -22,6 +25,8 @@ App.pages.graph = {
       const inp = h("input", { type: "search", placeholder, "aria-label": placeholder });
       const res = h("div", { class: "results hidden" });
       wrap.append(inp, res);
+      // Escape closes the list and puts the focus back on the box it belongs to
+      wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && !res.classList.contains("hidden")) { e.stopPropagation(); res.classList.add("hidden"); inp.focus(); } });
       let t = null;
       inp.addEventListener("input", () => {
         clearTimeout(t);
@@ -40,7 +45,7 @@ App.pages.graph = {
     const from = picker("Path from…", () => {});
     const to = picker("…to", () => {});
     from.inp.value = cnode?.label || ""; from.inp.dataset.id = center;
-    const pathBtn = h("button", { type: "button", text: "Find connection" });
+    const pathBtn = h("button", { class: "btn", type: "button", text: "Find connection" });
     const pathNote = h("span", { class: "muted", role: "status" });
     tools.append(go.wrap, h("span", { class: "muted", text: "or" }), from.wrap, to.wrap, pathBtn, pathNote);
     main.appendChild(tools);
@@ -67,17 +72,53 @@ App.pages.graph = {
       }
     };
     addData(nb);
+    const prior = graphLast && graphLast.center === center ? graphLast : null;
+    const me = { center, nodes, t: prior ? prior.t : d3.zoomIdentity };
+    let kept = 0;
+    if (prior) for (const n of nodes.values()) { const o = prior.nodes.get(n.id); if (o && o.x != null) { n.x = o.x; n.y = o.y; kept++; } }
+    const settled = prior && kept >= 0.7 * nodes.size;      // most nodes kept their place: keep the view too, no fit-to-view
+    graphLast = me;
 
     // ---- drawing
     const W = canvas.clientWidth, H = canvas.clientHeight;
     const svg = d3.select(canvas).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "group").attr("aria-label", `Graph around ${cnode?.label}. Each node is a button.`);
     const root = svg.append("g");
-    const zoom = d3.zoom().scaleExtent([0.25, 4]).on("zoom", (e) => root.attr("transform", e.transform));
+    // Fling: let go of a background pan with speed and the picture keeps gliding, slowing to a stop; a new press or the wheel stops it
+    const vel = App.motion.velocity();
+    let fling = null, startK = 1;
+    const stopFling = () => { if (fling) { fling.cancel(); fling = null; } };
+    const human = (e) => e.sourceEvent && /^(mouse|pointer|touch)/.test(e.sourceEvent.type);
+    const zoom = d3.zoom().scaleExtent([0.25, 4])
+      .on("start", (e) => {
+        if (!e.sourceEvent) return;                        // a glide or a button, not the reader
+        stopFling(); vel.reset(); startK = e.transform.k;
+        if (human(e)) svg.classed("panning", true);
+      })
+      .on("zoom", (e) => {
+        root.attr("transform", e.transform);
+        me.t = e.transform;
+        if (human(e)) vel.push(e.transform.x, e.transform.y);
+      })
+      .on("end", (e) => {
+        svg.classed("panning", false);
+        if (!human(e) || e.transform.k !== startK) return;   // a zoom is not thrown
+        const [vx, vy] = vel.get();
+        if (Math.hypot(vx, vy) < 0.25) return;
+        fling = App.motion.decay([vx, vy], (dx, dy) => {
+          if (!svg.node().isConnected) return false;
+          svg.call(zoom.translateBy, dx / me.t.k, dy / me.t.k);
+        });
+      });
     svg.call(zoom);
+    svg.node().addEventListener("pointerdown", stopFling, true);
+    svg.node().addEventListener("wheel", stopFling, { capture: true, passive: true });
+    if (settled) svg.call(zoom.transform, me.t);
+    // a d3 transition only when motion is welcome; otherwise the change is immediate
+    const eased = (sel, ms) => (App.motion.ok() ? sel.transition().duration(ms).ease(d3.easeCubicOut) : sel);
     // zoom without a wheel or a pinch (WCAG 2.5.7): buttons on the canvas
     canvas.appendChild(h("div", { class: "graph-zoom", role: "group", "aria-label": "Zoom" },
-      h("button", { type: "button", "aria-label": "Zoom in", text: "+", onclick: () => svg.transition().duration(200).call(zoom.scaleBy, 1.4) }),
-      h("button", { type: "button", "aria-label": "Zoom out", text: "−", onclick: () => svg.transition().duration(200).call(zoom.scaleBy, 1 / 1.4) }),
+      h("button", { type: "button", "aria-label": "Zoom in", text: "+", onclick: () => eased(svg, 200).call(zoom.scaleBy, 1.4) }),
+      h("button", { type: "button", "aria-label": "Zoom out", text: "−", onclick: () => eased(svg, 200).call(zoom.scaleBy, 1 / 1.4) }),
       h("button", { type: "button", "aria-label": "Fit the whole graph in view", text: "⤢", onclick: () => fit([...nodes.values()].filter((n) => n.x != null)) })));
     // once the layout settles, fit everything in view (the user can zoom from there)
     const fit = (ns) => {
@@ -85,8 +126,7 @@ App.pages.graph = {
       const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
       const k = Math.min(1.25, W / (x1 - x0), H / (y1 - y0));
       const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      (still ? svg : svg.transition().duration(400)).call(zoom.transform, t);
+      eased(svg, App.motion.tokens.dur3).call(zoom.transform, t);
     };
     const gl = root.append("g"), gn = root.append("g");
     const hex = (r) => d3.range(6).map((i) => [r * Math.cos(Math.PI / 3 * i), r * Math.sin(Math.PI / 3 * i)]);
@@ -115,6 +155,7 @@ App.pages.graph = {
       .force("charge", d3.forceManyBody().strength((n) => n.kind === "victim" ? -60 : -260))
       .force("center", d3.forceCenter(W / 2, H / 2)).force("collide", d3.forceCollide(15));
     let pathIds = new Set(), pathEdges = new Set();
+    let fresh0 = true;                       // the first draw of a re-visited graph starts from the old picture, gently
 
     function draw() {
       const ns = [...nodes.values()], ls = [...links.values()];
@@ -152,13 +193,14 @@ App.pages.graph = {
           .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); if (d.id !== center) { d.fx = null; d.fy = null; } }));
       sim.nodes(ns);
       sim.force("link").links(ls);
-      let fitted = false;
+      let fitted = !!settled;
       sim.on("tick", () => {
         link.attr("x1", (d) => d.source.x).attr("y1", (d) => d.source.y).attr("x2", (d) => d.target.x).attr("y2", (d) => d.target.y);
         node.attr("transform", (d) => `translate(${d.x},${d.y})`);
         if (!fitted && sim.alpha() < 0.08) { fitted = true; fit(ns); }
       });
-      sim.alpha(0.9).restart();
+      sim.alpha(prior && fresh0 ? 0.3 : 0.9).restart();
+      fresh0 = false;
     }
 
     // ---- details panel
@@ -171,7 +213,7 @@ App.pages.graph = {
         return;
       }
       side.replaceChildren();
-      side.append(kindChip(n.kind), h("h2", { text: n.label, style: { marginTop: "6px" } }));
+      side.append(h("h2", { text: n.label }), h("p", { class: "aka", text: `${App.KIND_LABEL[n.kind] || n.kind}.` }));
       App.announce(`${App.KIND_LABEL[n.kind] || "Node"} ${n.label} selected; details are in the panel beside the graph.`);
       const dl = h("dl");
       const add = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(h("dt", { text: k }), h("dd", {}, v)); };
@@ -191,7 +233,7 @@ App.pages.graph = {
       add("STIX objects", (n.stix_ids || []).length ? h("div", {}, ...(n.stix_ids || []).slice(0, 6).map((s) => h("div", { class: "mono", text: s }))) : null);
       side.appendChild(dl);
       const btns = h("div", { class: "graph-tools" },
-        n.id !== center ? h("button", { type: "button", text: "Centre here", onclick: () => App.go("graph", "", { node: n.id }) }) : null,
+        n.id !== center ? h("button", { class: "btn", type: "button", text: "Centre here", onclick: () => App.go("graph", "", { node: n.id }) }) : null,
         h("button", { class: "btn secondary", type: "button", text: "Expand", onclick: async () => {
           const d = await api("/graph/neighborhood", { id: n.id, ...win() });
           addData(d); draw();

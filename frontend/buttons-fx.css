@@ -1,0 +1,101 @@
+/* v17 buttons (js/fx-buttons.js). One effect per kind of button; the script marks each button with data-fxk (roll, pixel, arrow, lock, ff,
+   sheen, custom, reveal) and adds aria-hidden parts. Everything is driven by one custom property, --s: 0 at rest, 1 on hover, keyboard
+   focus (:focus-visible) and press (:active; touch has no hover, so touch uses :active). Only transform, opacity and clip-path animate.
+   Reduced motion, Effects off (html.fxb-calm) and disabled buttons: no part is drawn, the app's own colour change stays. */
+
+[data-fxk] { --s: 0; }
+.fxb-tx::before { content: attr(data-t); }
+:where([data-fxk]) { position: relative; }
+.fxb-p { display: none; }
+.fxb-in { display: inline-flex; align-items: center; justify-content: center; gap: inherit; min-width: 0; max-width: 100%; }
+
+[data-fxk]:not(:disabled):not([aria-disabled="true"]):is(:focus-visible, :active) { --s: 1; }
+@media (hover: hover) { [data-fxk]:not(:disabled):not([aria-disabled="true"]):hover { --s: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.fxb-calm) .fxb-p { display: flex; align-items: center; justify-content: center; position: absolute; pointer-events: none; }
+  html:not(.fxb-calm) .fxb-p.fxb-sp { display: inline; position: static; }
+  html:not(.fxb-calm) .fxb-i { display: block; width: 14px; height: 14px; flex: none; }
+
+  /* ---- roll: the label rolls up, a copy rolls in from below; the fill deepens (#DC2626 to #7F1D1D, white text on both: 4.83 and 10.02) */
+  html:not(.fxb-calm) [data-fxk="roll"] { overflow: hidden; }
+  html:not(.fxb-calm) [data-fxk="roll"] > .fxb-in { transform: translateY(calc(var(--s) * (-50% - 22px))); transition: transform 260ms var(--ease-out); }
+  html:not(.fxb-calm) .fxb-copy { inset: 0; gap: 8px; transform: translateY(calc((1 - var(--s)) * (50% + 22px))); transition: transform 260ms var(--ease-out); }
+
+  /* ---- arrow: an arrow slides in from the left and pushes the label right; on leave it slides out to the right */
+  html:not(.fxb-calm) [data-fxk="arrow"] > .fxb-in { transform: translateX(calc(var(--s) * 12px)); transition: transform 220ms var(--ease-out); }
+  html:not(.fxb-calm) .fxb-arr { left: 9px; top: 50%; margin-top: -7px; width: 14px; height: 14px; opacity: var(--s); transform: translateX(calc((1 - var(--s)) * 16px)); transition: transform 220ms var(--ease-out), opacity 160ms linear; }
+  html:not(.fxb-calm) [data-fxk="arrow"]:not(:disabled):not([aria-disabled="true"]):is(:focus-visible, :active) .fxb-arr { animation: fxb-arr-in 220ms var(--ease-out) both; }
+  @keyframes fxb-arr-in { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
+
+  /* ---- pixel: a 6x3 grid of cells fills rose-900 in a fixed random order (about 300 ms). Each cell carries its own white copy of the
+     label, so text is white exactly where the fill is: white on #7F1D1D is 10.02, #7F1D1D on the unfilled rose is 8.2 (tint) or 5.28 (rose-300) */
+  html:not(.fxb-calm) .fxb-px, html:not(.fxb-calm) .fxb-pt { inset: 0; border-radius: inherit; overflow: hidden; display: grid; align-items: stretch; justify-content: stretch; grid-template: repeat(3, 1fr) / repeat(6, 1fr); }
+  html:not(.fxb-calm) .fxb-c { position: relative; background: var(--rose-900); box-shadow: 0 0 0 .6px var(--rose-900); opacity: var(--s); transition: opacity 60ms linear calc(var(--o) * 14ms); }
+  html:not(.fxb-calm) .fxb-ct { font-style: normal; position: relative; clip-path: inset(-.5px); opacity: var(--s); transition: opacity 60ms linear calc(var(--o) * 14ms); }
+  html:not(.fxb-calm) .fxb-cl { position: absolute; display: flex; align-items: center; justify-content: center; gap: 8px; width: 600%; height: 300%; left: calc(var(--c) * -100%); top: calc(var(--r) * -100%); color: #ffffff; white-space: nowrap; }
+html:not(.fxb-calm) .fxb-c:nth-child(1), html:not(.fxb-calm) .fxb-ct:nth-child(1) { --c: 0; --r: 0; --o: 11; }
+html:not(.fxb-calm) .fxb-c:nth-child(2), html:not(.fxb-calm) .fxb-ct:nth-child(2) { --c: 1; --r: 0; --o: 3; }
+html:not(.fxb-calm) .fxb-c:nth-child(3), html:not(.fxb-calm) .fxb-ct:nth-child(3) { --c: 2; --r: 0; --o: 16; }
+html:not(.fxb-calm) .fxb-c:nth-child(4), html:not(.fxb-calm) .fxb-ct:nth-child(4) { --c: 3; --r: 0; --o: 7; }
+html:not(.fxb-calm) .fxb-c:nth-child(5), html:not(.fxb-calm) .fxb-ct:nth-child(5) { --c: 4; --r: 0; --o: 0; }
+html:not(.fxb-calm) .fxb-c:nth-child(6), html:not(.fxb-calm) .fxb-ct:nth-child(6) { --c: 5; --r: 0; --o: 13; }
+html:not(.fxb-calm) .fxb-c:nth-child(7), html:not(.fxb-calm) .fxb-ct:nth-child(7) { --c: 0; --r: 1; --o: 5; }
+html:not(.fxb-calm) .fxb-c:nth-child(8), html:not(.fxb-calm) .fxb-ct:nth-child(8) { --c: 1; --r: 1; --o: 9; }
+html:not(.fxb-calm) .fxb-c:nth-child(9), html:not(.fxb-calm) .fxb-ct:nth-child(9) { --c: 2; --r: 1; --o: 17; }
+html:not(.fxb-calm) .fxb-c:nth-child(10), html:not(.fxb-calm) .fxb-ct:nth-child(10) { --c: 3; --r: 1; --o: 2; }
+html:not(.fxb-calm) .fxb-c:nth-child(11), html:not(.fxb-calm) .fxb-ct:nth-child(11) { --c: 4; --r: 1; --o: 14; }
+html:not(.fxb-calm) .fxb-c:nth-child(12), html:not(.fxb-calm) .fxb-ct:nth-child(12) { --c: 5; --r: 1; --o: 6; }
+html:not(.fxb-calm) .fxb-c:nth-child(13), html:not(.fxb-calm) .fxb-ct:nth-child(13) { --c: 0; --r: 2; --o: 10; }
+html:not(.fxb-calm) .fxb-c:nth-child(14), html:not(.fxb-calm) .fxb-ct:nth-child(14) { --c: 1; --r: 2; --o: 1; }
+html:not(.fxb-calm) .fxb-c:nth-child(15), html:not(.fxb-calm) .fxb-ct:nth-child(15) { --c: 2; --r: 2; --o: 15; }
+html:not(.fxb-calm) .fxb-c:nth-child(16), html:not(.fxb-calm) .fxb-ct:nth-child(16) { --c: 3; --r: 2; --o: 8; }
+html:not(.fxb-calm) .fxb-c:nth-child(17), html:not(.fxb-calm) .fxb-ct:nth-child(17) { --c: 4; --r: 2; --o: 12; }
+html:not(.fxb-calm) .fxb-c:nth-child(18), html:not(.fxb-calm) .fxb-ct:nth-child(18) { --c: 5; --r: 2; --o: 4; }
+
+  /* ---- ff (fast forward): a small square of chevrons stretches across the button and back. The fill sits under the label (white on
+     #7F1D1D 10.02; the primary keeps #DC2626 while it runs so the fill shows: white on it 4.83) */
+  html:not(.fxb-calm) [data-fxk="ff"] { isolation: isolate; }
+  html:not(.fxb-calm) [data-fxk="ff"]:not(.secondary):hover { background: var(--cta); }
+  html:not(.fxb-calm) .fxb-ff { inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; display: block; opacity: var(--s); transition: opacity 120ms linear; }
+  html:not(.fxb-calm) .fxb-bar, html:not(.fxb-calm) .fxb-chev { position: absolute; inset: 0; }
+  html:not(.fxb-calm) .fxb-bar { background: var(--rose-900); clip-path: inset(0 calc(100% - 28px - var(--s) * (100% - 28px)) 0 0); transition: clip-path 320ms var(--ease-out); }
+  html:not(.fxb-calm) .fxb-chev { display: flex; align-items: center; justify-content: flex-end; padding-right: 2px; color: #FFF5F5; opacity: calc(1 - var(--s));
+    transform: translateX(calc((var(--s) - 1) * (100% - 28px))); transition: transform 320ms var(--ease-out), opacity 300ms linear; }
+
+  /* ---- lock: four viewfinder brackets open outward from the centre, the colour goes to rose-600, a small arrow slides through */
+  html:not(.fxb-calm) .fxb-lock { inset: -6px; opacity: var(--s); transform: scale(calc(.78 + .22 * var(--s))); transition: transform 240ms var(--ease-out), opacity 160ms linear; }
+  html:not(.fxb-calm) .fxb-lock i { position: absolute; width: 9px; height: 9px; border: 0 solid var(--rose-600); }
+  html:not(.fxb-calm) .fxb-lock i:nth-child(1) { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 3px; }
+  html:not(.fxb-calm) .fxb-lock i:nth-child(2) { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 3px; }
+  html:not(.fxb-calm) .fxb-lock i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 3px; }
+  html:not(.fxb-calm) .fxb-lock i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 3px; }
+  html:not(.fxb-calm) .fxb-lock.is-card { inset: 5px; }
+  html:not(.fxb-calm) .fxb-thru { right: 4px; top: 50%; margin-top: -6px; width: 12px; height: 12px; overflow: visible; opacity: var(--s); transform: translateX(calc((1 - var(--s)) * -30px)); transition: transform 240ms var(--ease-out), opacity 160ms linear; color: var(--rose-600); }
+  html:not(.fxb-calm) [data-fxk="lock"].btn .fxb-thru { color: #ffffff; }
+  html:not(.fxb-calm) .fxb-thru.is-card { top: auto; bottom: 14px; right: 14px; margin-top: 0; }
+  html:not(.fxb-calm) .xcard .xt { color: color-mix(in srgb, var(--rose-600) calc(var(--s) * 100%), var(--ink)); transition: color 200ms var(--ease-out); }
+  html:not(.fxb-calm) .fxb-sp { fill: none; stroke: #FCA5A5; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+    opacity: var(--s); transform-box: fill-box; transform-origin: center; transform: scale(calc(.7 + .3 * var(--s))); transition: transform 240ms var(--ease-out), opacity 160ms linear; }
+
+  /* ---- sheen (hero dock presets): a soft light follows the pointer, under the label (#FFF5F5 on the lightened glass stays above 4.5) */
+  html:not(.fxb-calm) [data-fxk="sheen"] { isolation: isolate; }
+  html:not(.fxb-calm) .fxb-sheen { inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; display: block; opacity: var(--s); transition: opacity 200ms linear; }
+  html:not(.fxb-calm) .fxb-sheen i { position: absolute; top: 0; bottom: 0; left: 10%; width: 80%; background: radial-gradient(closest-side, rgba(255, 255, 255, .24), rgba(255, 255, 255, 0));
+    transform: translateX(var(--sx, 0px)); transition: transform 140ms var(--ease-out); }
+
+  /* ---- custom ("Custom dates"): a calendar glyph slides out to the left, an arrow slides in on the right */
+  html:not(.fxb-calm) .fxb-cal, html:not(.fxb-calm) .fxb-arr2 { top: 50%; margin-top: -5px; width: 10px; height: 10px; opacity: var(--s); transition: transform 240ms var(--ease-out), opacity 160ms linear; }
+  html:not(.fxb-calm) .fxb-cal { left: 2px; transform: translateX(calc((1 - var(--s)) * 14px)); }
+  html:not(.fxb-calm) .fxb-arr2 { right: 2px; transform: translateX(calc((1 - var(--s)) * -14px)); }
+  html:not(.fxb-calm) .fxb-cal .fxb-i, html:not(.fxb-calm) .fxb-arr2 .fxb-i, html:not(.fxb-calm) .fxb-thru .fxb-i { width: 12px; height: 12px; }
+  html:not(.fxb-calm) .fxb-chev .fxb-i { width: 10px; height: 10px; }
+  html:not(.fxb-calm) .fxb-cal .fxb-i, html:not(.fxb-calm) .fxb-arr2 .fxb-i { width: 10px; height: 10px; }
+
+  /* ---- reveal (bell, sidebar toggle): a small round glyph grows out of the side, then tucks back (bell: white on #111418; rail: #111418 on rose-100, both above 15:1) */
+  html:not(.fxb-calm) .fxb-rv { z-index: 2; right: -8px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: #111418; color: #ffffff; box-shadow: 0 0 0 2px #ffffff;
+    opacity: var(--s); transform: translateX(calc((1 - var(--s)) * -12px)) scale(calc(.3 + .7 * var(--s))); transition: transform 240ms var(--ease-out), opacity 160ms linear; }
+  html:not(.fxb-calm) .fxb-rv .fxb-i { width: 10px; height: 10px; }
+  html:not(.fxb-calm) #side-toggle .fxb-rv { background: var(--rose-100); color: #111418; box-shadow: 0 0 0 2px #111418; }
+  html.sb-collapsed:not(.fxb-calm) #side-toggle .fxb-rv .fxb-i { transform: rotate(180deg); }
+}

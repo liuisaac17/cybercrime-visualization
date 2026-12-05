@@ -1,0 +1,22 @@
+/* Personality: the footer pixel field and the time-window tip. v13: nothing here moves by itself. Colours come from the tokens in app.css wherever one exists. */
+
+/* ---------- the pixel field: a static mosaic in the bottom-right corner of the footer base, decorative. It is clipped to the bar and sits in the
+   padding app.css reserves on the right; at 641-1279px it is drawn at half size so it stays clear of the text (measured, see the e2e test). ---------- */
+.pixel-pal { position: absolute; right: 0; bottom: 0; top: 0; max-width: 100%; overflow: hidden; display: flex; align-items: flex-end; justify-content: flex-end; pointer-events: none; }
+.pixel-pal svg { display: block; flex: none; pointer-events: none; }
+/* narrower windows (sidebar layout): half size, so it stays inside the 104px that app.css reserves on the right and never reaches the legal line */
+@media (min-width: 641px) and (max-width: 1279px) { .pixel-pal svg { width: 104px; height: 48px; } }
+
+/* ---------- the time-window tip (first visit): an ink chip below the timebar (or left of the window when there is no room) ---------- */
+.tb-tip { position: fixed; z-index: 36; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); padding: 6px 6px 6px 12px;
+  background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 650; line-height: 1.3; border-radius: var(--r);
+  box-shadow: 3px 3px 0 rgba(11, 13, 16, .35); }
+.tb-tip::after { content: ""; position: absolute; bottom: 100%; left: var(--notch, 50%); margin-left: -6px; border: 6px solid transparent; border-bottom-color: var(--ink); border-top: 0; }
+.tb-tip[data-side="left"]::after { bottom: auto; left: 100%; top: 50%; margin: -6px 0 0; border: 6px solid transparent; border-left-color: var(--ink); border-right: 0; }
+.tb-tip.off { visibility: hidden; }
+.tb-tip-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; cursor: pointer;
+  background: transparent; color: #fff; border: 1px solid transparent; border-radius: var(--r); }
+.tb-tip-x:hover { background: #262b31; border-color: #fff; }
+.tb-tip-x:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+@media print { .pixel-pal, .tb-tip { display: none !important; } }

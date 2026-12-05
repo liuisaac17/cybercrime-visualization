@@ -88,9 +88,19 @@ const Timebar = (() => {
       g.append("circle").attr("cx", ex).attr("cy", M.t - 5).attr("r", 3.5);
       g.append("rect").attr("x", ex - 10).attr("y", 0).attr("width", 20).attr("height", H - M.b).attr("fill", "transparent");
     }
-    svg.append("rect").attr("class", "brushwin").attr("y", M.t - 2).attr("height", H - M.b - M.t + 2);
-    svg.append("rect").attr("class", "handle left").attr("y", M.t + 6).attr("height", H - M.b - M.t - 10).attr("width", 6);
-    svg.append("rect").attr("class", "handle right").attr("y", M.t + 6).attr("height", H - M.b - M.t - 10).attr("width", 6);
+    svg.append("rect").attr("class", "ghostwin").attr("y", M.t - 2).attr("height", H - M.b - M.t + 2).attr("display", "none");
+    const hint = "Drag to move the window, drag an edge to resize";
+    svg.append("rect").attr("class", "brushwin").attr("y", M.t - 2).attr("height", H - M.b - M.t + 2).append("title").text(hint);
+    svg.append("rect").attr("class", "handle left").attr("y", M.t + 6).attr("height", H - M.b - M.t - 10).attr("width", 6).append("title").text(hint);
+    svg.append("rect").attr("class", "handle right").attr("y", M.t + 6).attr("height", H - M.b - M.t - 10).attr("width", 6).append("title").text(hint);
+    // grips: three short lines on each handle and in the middle of the window say "this can be dragged"
+    for (const side of ["left", "right"]) {
+      const g = svg.append("g").attr("class", `grips ${side}`);
+      for (const dx of [-1.6, 0, 1.6]) g.append("line").attr("y1", (H - M.b + M.t) / 2 - 5).attr("y2", (H - M.b + M.t) / 2 + 5).attr("data-dx", dx);
+    }
+    const cg = svg.append("g").attr("class", "cgrip");
+    cg.append("rect").attr("width", 14).attr("height", 18).attr("rx", 3).attr("y", (H - M.b + M.t) / 2 - 9);
+    for (const dx of [-3, 0, 3]) cg.append("line").attr("y1", (H - M.b + M.t) / 2 - 5).attr("y2", (H - M.b + M.t) / 2 + 5).attr("data-dx", dx);
     // wide invisible grips so the handles are easy to catch (24px, WCAG 2.5.8)
     svg.append("rect").attr("class", "grip left").attr("y", 0).attr("height", H - M.b).attr("width", 24);
     svg.append("rect").attr("class", "grip right").attr("y", 0).attr("height", H - M.b).attr("width", 24);
@@ -104,6 +114,11 @@ const Timebar = (() => {
     svg.select(".brushwin").attr("x", a).attr("width", Math.max(2, b - a));
     svg.select(".handle.left").attr("x", a - 3);
     svg.select(".handle.right").attr("x", b - 3);
+    for (const [side, cx] of [["left", a], ["right", b]]) svg.selectAll(`.grips.${side} line`).attr("x1", function () { return cx + +this.dataset.dx; }).attr("x2", function () { return cx + +this.dataset.dx; });
+    const mid = (a + b) / 2, wide = b - a > 44;                 // the centre grip needs room; a narrow window has just its handles
+    svg.select(".cgrip").attr("display", wide ? null : "none");
+    svg.select(".cgrip rect").attr("x", mid - 7);
+    svg.selectAll(".cgrip line").attr("x1", function () { return mid + +this.dataset.dx; }).attr("x2", function () { return mid + +this.dataset.dx; });
     svg.select(".grip.left").attr("x", a - 12);
     svg.select(".grip.right").attr("x", b - 12);
     svg.selectAll(".bar").classed("in", (d) => d.t >= new Date(Date.parse(sel[0]) - 6 * DAY) && d.t <= new Date(sel[1] + "T00:00:00Z"));
@@ -112,14 +127,46 @@ const Timebar = (() => {
   const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
   const clamp = (d) => (d < first ? first : d > last ? last : d);
 
+  // Fling: let go of the window with speed and it keeps gliding, slowing to a stop, and stops dead at the edge of the data.
+  // The brush and the label follow the glide; the window is set once, when it stops, on whole days. A new press cancels it.
+  let glide = null;
+  function stopGlide(commit) {
+    if (!glide) return;
+    const g = glide; glide = null;
+    g.cancel();
+    if (commit && (sel[0] !== g.from[0] || sel[1] !== g.from[1])) App.setWindow(sel[0], sel[1]);
+  }
+  function startGlide(v) {
+    const len = Date.parse(sel[1]) - Date.parse(sel[0]), t0 = Date.parse(first), t1 = Date.parse(last);
+    let a = Date.parse(sel[0]);                          // float ms, so slow glides don't lose their fractions to whole days
+    const perPx = x.invert(1) - x.invert(0);             // ms per pixel
+    const from = [...sel];
+    const run = App.motion.decay([v, 0], (dx) => {
+      a += dx * perPx;
+      let wall = false;
+      if (a < t0) { a = t0; wall = true; }                // stops dead at the edge of the data
+      if (a + len > t1) { a = t1 - len; wall = true; }
+      const day = Math.round(a / DAY) * DAY;
+      sel = [iso(day), iso(day + len)];
+      paint();
+      App.ghostLabel(App.spanText(sel[0], sel[1]));
+      return wall ? false : undefined;
+    }, { onEnd: () => stopGlide(true) });
+    glide = { from, cancel: () => { run.cancel(); App.realLabel(); } };
+  }
+
   function wireDrag(W) {
     let mode = null, x0 = 0, s0 = null;
+    const vel = App.motion.velocity();
     const toDay = (px) => iso(x.invert(Math.max(0, Math.min(W, px))));
     svg.on("pointerdown", (evt) => {
+      stopGlide(true);                                   // grabbing a gliding window stops it where it is
       const [px] = d3.pointer(evt);
       const a = x(new Date(sel[0] + "T00:00:00Z")), b = x(new Date(Date.parse(sel[1]) + DAY));
       mode = Math.abs(px - a) < 12 ? "left" : Math.abs(px - b) < 12 ? "right" : (px > a && px < b) ? "move" : "new";
       x0 = px; s0 = [...sel];
+      vel.reset(); vel.push(px);
+      el.dataset.drag = mode;
       if (mode === "new") sel = [clamp(toDay(px)), clamp(toDay(px))];
       svg.node().setPointerCapture(evt.pointerId);
       paint();
@@ -127,6 +174,7 @@ const Timebar = (() => {
     svg.on("pointermove", (evt) => {
       if (!mode) return;
       const [px] = d3.pointer(evt);
+      vel.push(px);
       if (mode === "move") {
         const dd = Math.round((x.invert(px) - x.invert(x0)) / DAY);
         const len = (Date.parse(s0[1]) - Date.parse(s0[0])) / DAY;
@@ -142,10 +190,15 @@ const Timebar = (() => {
     });
     const end = () => {
       if (!mode) return;
+      const was = mode;
       mode = null;
-      if (sel[0] === sel[1]) sel = s0;           // a click, not a drag
+      delete el.dataset.drag;
+      if (sel[0] === sel[1] && was === "new") sel = s0;           // a click, not a drag
       paint();
-      if (sel[0] !== s0[0] || sel[1] !== s0[1]) App.setWindow(sel[0], sel[1]);
+      if (sel[0] === s0[0] && sel[1] === s0[1]) return;
+      const [v] = vel.get();                                      // px/ms over the last 80ms before release
+      if (was === "move" && Math.abs(v) > 0.25 && App.motion.ok()) { startGlide(v); return; }
+      App.setWindow(sel[0], sel[1]);
     };
     svg.on("pointerup pointercancel", end);
   }
@@ -171,6 +224,15 @@ const Timebar = (() => {
     });
   }
 
-  return { init, setMode, redraw: draw, update(s, e) { sel = [s, e]; paint(); },
+  // feedforward: a dashed outline of where a preset would put the window (null removes it)
+  function ghost(s, e) {
+    if (!svg) return;
+    const g = svg.select(".ghostwin");
+    if (!s) { g.attr("display", "none"); return; }
+    const a = x(new Date(s + "T00:00:00Z")), b = x(new Date(Date.parse(e) + DAY));
+    g.attr("x", a).attr("width", Math.max(2, b - a)).attr("display", null);
+  }
+
+  return { init, setMode, redraw: draw, ghost, update(s, e) { if (glide) return; sel = [s, e]; paint(); },
     get newsRange() { return news && news.first ? [news.first, news.last] : null; } };
 })();

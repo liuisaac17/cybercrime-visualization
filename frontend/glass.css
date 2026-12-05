@@ -1,0 +1,3 @@
+/* v16: the WebGL liquid-glass canvas behind the hero's content. glass.js adds it as the first child of #hero and adds .has-gl.
+   Without WebGL, with reduced transparency or more contrast, none of this exists and the v14 CSS glass stays. */
+canvas.hero-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: block; }

@@ -6,9 +6,12 @@
   GET /api/news/articles    the documents themselves, newest first, filterable
   GET /api/news/feeds       configured web feeds and how their last fetch went
 
+  GET /api/news/facets      the filter popover's options: per facet the values and how many stories each would leave
+
 Every endpoint takes start/end (YYYY-MM-DD). A story is in the window when it overlaps it (first seen on or before
 the end, last seen on or after the start). Filters: type (digest | news | research | social | linkedin), category
-(taxonomy.py ids), actor (actor id), q (words in the title or summary).
+(taxonomy.py ids), actor (actor id), q (words in the title or summary). type, category and actor each take one value or a
+comma-separated list (at most 30): any-of within a field, all fields together.
 
 Like queries.py, everything is computed from one in-memory snapshot that reloads when the data version changes.
 """
@@ -18,7 +21,7 @@ import re
 import threading
 from bisect import bisect_left, bisect_right
 from collections import Counter, OrderedDict, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -34,6 +37,7 @@ from .taxonomy import LABELS
 TYPE_LABEL = {"digest": "ThreatCluster digests", "news": "News articles", "research": "Research blogs & advisories",
               "social": "Social posts", "linkedin": "LinkedIn"}
 DATE = r"^\d{4}-\d{2}-\d{2}$"
+MAX_VALUES = 30
 
 
 @dataclass
@@ -178,21 +182,32 @@ def _excerpt(body: str | None, n: int = 280) -> str | None:
 class F:
     start: str | None
     end: str | None
-    type: str | None = None
-    category: str | None = None
-    actor: str | None = None
+    type: tuple = ()                                        # each of type / category / actor: any-of within the field
+    category: tuple = ()
+    actor: tuple = ()
     q: str | None = None
 
 
+def _csv(name: str, v: str | None, ok=None) -> tuple:
+    """One value or a comma-separated list -> a tuple of at most MAX_VALUES distinct values, each checked by `ok`."""
+    if not v:
+        return ()
+    out = tuple(dict.fromkeys(x.strip() for x in v.split(",") if x.strip()))
+    if len(out) > MAX_VALUES:
+        raise HTTPException(422, f"{name}: at most {MAX_VALUES} values")
+    for x in out:
+        if ok and not ok(x):
+            raise HTTPException(422, f"{name}: unknown value {x[:40]}")
+    return out
+
+
 def filters(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE),
-            type: str | None = Query(None, pattern="^(digest|news|research|social|linkedin)$"),
-            category: str | None = Query(None, max_length=24), actor: str | None = Query(None, max_length=120),
-            q: str | None = Query(None, max_length=100)) -> F:
+            type: str | None = Query(None, max_length=200), category: str | None = Query(None, max_length=400),
+            actor: str | None = Query(None, max_length=4000), q: str | None = Query(None, max_length=100)) -> F:
     if start and end and start > end:
         raise HTTPException(422, "start is after end")
-    if category and category not in LABELS:
-        raise HTTPException(422, f"unknown category {category}")
-    return F(start, end, type, category, actor, (q or "").strip().lower() or None)
+    return F(start, end, _csv("type", type, lambda x: x in TYPE_LABEL), _csv("category", category, lambda x: x in LABELS),
+             _csv("actor", actor, lambda x: len(x) <= 120), (q or "").strip().lower() or None)
 
 
 def _words(q: str) -> list[str]:
@@ -209,11 +224,11 @@ def stories_in(snap: NewsSnap, f: F, start: str | None = None, end: str | None =
             break                                           # sorted by first_seen
         if start and st["last_seen"] < start:
             continue
-        if f.type and not st["kinds"].get(f.type):
+        if f.type and not any(st["kinds"].get(t) for t in f.type):
             continue
-        if f.category and f.category not in st["categories"]:
+        if f.category and not any(c in st["categories"] for c in f.category):
             continue
-        if f.actor and f.actor not in st["actors"]:
+        if f.actor and not any(a in st["actors"] for a in f.actor):
             continue
         if words and not all(w in st["_text"] for w in words):
             continue
@@ -227,11 +242,11 @@ def docs_in(snap: NewsSnap, f: F) -> list[dict]:
     words = _words(f.q) if f.q else []
     out = []
     for d in snap.docs[lo:hi]:
-        if f.type and d["type"] != f.type:
+        if f.type and d["type"] not in f.type:
             continue
-        if f.category and f.category not in d["categories"]:
+        if f.category and not any(c in d["categories"] for c in f.category):
             continue
-        if f.actor and f.actor not in d["actors"]:
+        if f.actor and not any(a in d["actors"] for a in f.actor):
             continue
         if words and not all(w in d["_text"] for w in words):
             continue
@@ -363,6 +378,34 @@ def make_router(db, cached) -> APIRouter:
             "outlets": [{"name": o, "documents": sum(c.values()), "by_type": dict(c)} for o, c in top_outlets],
         }
 
+    @r.get("/facets")
+    def facets(f: F = Depends(filters), s: Session = Depends(db)):
+        """The filter popover on News & clusters. Counts are stories in the window (and matching q); each facet counts the
+        stories that pass every OTHER facet's selection but not its own, so a reader can add to a facet. A value with no
+        stories is listed only when it is ticked, so it can be unticked."""
+        snap = NEWS.get(s)
+        return memo(snap, ("facets", f.start, f.end, f.type, f.category, f.actor, f.q), lambda: _facets(snap, f))
+
+    def _facets(snap: NewsSnap, f: F) -> dict:
+        def count(own: str, vals):
+            sts = stories_in(snap, replace(f, **{own: ()}))
+            return Counter(v for st in sts for v in vals(st))
+        by_type = count("type", lambda st: [t for t in TYPE_ORDER if st["kinds"].get(t)])
+        by_cat = count("category", lambda st: st["categories"])
+        by_actor = count("actor", lambda st: st["actors"])
+
+        def rows(c: Counter, ticked: tuple, label) -> list[dict]:
+            vs = {v for v, n in c.items() if n} | set(ticked)
+            out = [{"v": v, "label": label(v), "n": c.get(v, 0)} for v in vs]
+            out.sort(key=lambda x: (-x["n"], x["label"].lower()))
+            return out
+        types = rows(by_type, f.type, lambda v: TYPE_LABEL.get(v, v))
+        types.sort(key=lambda x: TYPE_ORDER.index(x["v"]) if x["v"] in TYPE_ORDER else 99)     # source types keep their fixed order
+        return {"total": len(stories_in(snap, f)), "facets": [
+            {"key": "type", "label": "source", "values": types},
+            {"key": "category", "label": "category", "values": rows(by_cat, f.category, lambda v: LABELS.get(v, v))},
+            {"key": "actor", "label": "group", "values": rows(by_actor, f.actor, lambda v: snap.actor_names.get(v, v.split(":", 1)[-1]))}]}
+
     @r.get("/volume")
     def volume(s: Session = Depends(db)):
         """Documents per week over all the news there is: the time bar draws it on the News page, so the reader sees
@@ -450,7 +493,7 @@ def timeline_lane(s: Session, start: str, end: str, actor: str | None) -> list[d
 
 def _timeline_lane(snap: NewsSnap, start: str, end: str, actor: str | None) -> list[dict]:
     out = []
-    for st in stories_in(snap, F(start, end, actor=actor)):
+    for st in stories_in(snap, F(start, end, actor=(actor,) if actor else ())):
         if st["first_seen"] < start:
             continue
         d = snap.doc_by_id.get(st["lead_doc_id"])

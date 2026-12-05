@@ -33,8 +33,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
-from . import crime_api, news_api
+from . import crime_api, news_api, whatsnew
 from .scheduler import enable_wal, sqlite_path
+from .searchnorm import normalize_query
 from . import queries as Q
 from .config import settings
 from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, ErLink, Extraction, Indicator, KgEdge, KgNode,
@@ -313,11 +314,35 @@ def sectors(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)
     return Q.sectors(Q.DATA.get(s), *d, actor=actor)
 
 
+def _multi(name: str, v: str | None, most: int = 60, long: int = 120) -> str | None:
+    """A filter that takes one value or a comma-separated list: at most `most` values, each at most `long` characters."""
+    if not v:
+        return None
+    parts = [x.strip() for x in v.split(",") if x.strip()]
+    if len(parts) > most:
+        raise HTTPException(422, f"{name}: at most {most} values")
+    if any(len(x) > long for x in parts):
+        raise HTTPException(422, f"{name}: each value is at most {long} characters")
+    return ",".join(parts) or None
+
+
+def claim_filters(actor: str | None = None, country: str | None = None, sector: str | None = None, seen: str | None = None) -> dict:
+    return {"actor": _multi("actor", actor), "country": _multi("country", country), "sector": _multi("sector", sector),
+            "seen": _multi("seen", seen)}
+
+
+@api.get("/claims/facets")
+def claims_facets(d=Depends(dates), f: dict = Depends(claim_filters), q: str | None = Query(None, max_length=100),
+                  s: Session = Depends(db)):
+    """The Claims filter popover: per facet, the values and how many claims each would leave (see queries.claims_facets)."""
+    return Q.claims_facets(Q.DATA.get(s), *d, q=q, **f)
+
+
 @api.get("/claims")
-def claims(d=Depends(dates), actor: str | None = None, country: str | None = None, sector: str | None = None,
+def claims(d=Depends(dates), f: dict = Depends(claim_filters),
            q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
            s: Session = Depends(db)):
-    res = Q.claims_list(Q.DATA.get(s), *d, actor=actor, country=country, sector=sector, q=q, limit=limit, offset=offset)
+    res = Q.claims_list(Q.DATA.get(s), *d, q=q, limit=limit, offset=offset, **f)
     crime_api.official_for_claims(s, res["rows"])           # "possible official record" badges (crime_org_matches)
     return res
 
@@ -348,7 +373,8 @@ def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: s
             continue
         out.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "family": a["family"], "claims": c.get(a["id"], 0),
                     "claims_all": total.get(a["id"], 0), "first": first.get(a["id"]), "last": last.get(a["id"]),
-                    "aliases": len(a["aliases"]), "ttps": deg.get(a["id"], 0), "review": a["review"]})
+                    "aliases": len(a["aliases"]), "alias_text": " ".join(a["aliases"]).lower(),       # the directory's search box matches names and aliases in the browser
+                    "ttps": deg.get(a["id"], 0), "review": a["review"]})
     out.sort(key=lambda x: (-x["claims"], -x["claims_all"], -x["ttps"], x["name"].lower()))
     return {"total": len(out), "rows": out}
 
@@ -716,23 +742,40 @@ def documents(d=Depends(dates), actor: str | None = None, min_kinds: int = Query
 
 
 # ================================================================== search
+@api.get("/normalize")
+def normalize(q: str = Query("", max_length=200), kind: str | None = Query(None, pattern="^(name|domain|keyword)$")):
+    """The query as the search reads it (re-fanged, CVE ids in canonical form, ...). With `kind` it is the watchlist term as
+    it would be stored (a domain loses its scheme and www.): the watchlist form uses it to tell, as you type, whether a
+    term is already on the list."""
+    from . import watchlist
+    n = watchlist.normalize(q, kind) if kind else normalize_query(q)
+    return {"q": q, "normalized": n, "changed": n != q.strip()}
+
+
 @api.get("/search")
 def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depends(db)):
+    """Postel's law: the query is read liberally (searchnorm.normalize_query). `normalized` is present only when the
+    search used something other than what was typed, so the page can say "Searching for ..."."""
+    raw, q = q, normalize_query(q) or q.strip()
     gs = kg.store(s)
     nodes = gs.search(q, None, 30)
     snap = Q.DATA.get(s)
     ql = q.lower()
     hits = [r for r in snap.claims if ql in (r[5] or "").lower()]
     hits.sort(key=lambda r: r[0], reverse=True)
-    return {"entities": nodes, "stories": news_api.search(s, q),
-            "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
-                        "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
-            "claims_total": len(hits)}
+    out = {"entities": nodes, "stories": news_api.search(s, q),
+           "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
+                       "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
+           "claims_total": len(hits)}
+    if q != raw.strip():
+        out["normalized"] = q
+    return out
 
 
 app.include_router(api)
 app.include_router(news_api.make_router(db, cached))
 app.include_router(crime_api.make_router(db, cached))
+app.include_router(whatsnew.make_router(db))
 from . import watchlist  # noqa: E402
 app.include_router(watchlist.make_router(db))
 
