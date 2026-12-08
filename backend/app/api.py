@@ -85,6 +85,33 @@ def _bootstrap_news() -> None:
         log.exception("news bootstrap failed")
 
 
+def _bootstrap_crime() -> None:
+    """A release database that predates the EPSS, CISA advisory and California tables gets them from the raw files in
+    data/raw on its first start (offline, a few seconds). Separate process, like the news upgrade, so it never stalls
+    requests; it runs only while a table is missing or empty, and a corrupt or absent raw file just skips its dataset."""
+    from . import crimedata
+    try:
+        with Session(engine) as s:
+            todo = crimedata.missing_datasets(s)
+    except Exception as e:
+        log.warning("could not check the crime datasets: %s", e)
+        return
+    if not todo:
+        return
+    log.info("loading %s from data/raw (first start after an upgrade)", ", ".join(todo))
+    backend = Path(__file__).resolve().parents[1]
+    try:
+        r = subprocess.run([sys.executable, "-m", "app.crimedata", "bootstrap"], cwd=backend, capture_output=True, text=True, timeout=600,
+                           env={**os.environ, "DATABASE_URL": settings.database_url},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for line in (r.stdout or "").strip().splitlines():
+            log.info("crime bootstrap: %s", line.strip())
+        if r.returncode:
+            log.warning("crime bootstrap exited %s: %s", r.returncode, (r.stderr or "").strip()[-300:])
+    except Exception as e:
+        log.warning("crime bootstrap failed: %s", e)
+
+
 def _warm_snapshots() -> None:
     """Build the in-memory snapshots right away, so the first page a browser asks for doesn't wait for them."""
     try:
@@ -125,6 +152,7 @@ async def lifespan(_app):
         except Exception as e:
             log.warning("could not check for claims without an actor: %s", e)
         threading.Thread(target=_bootstrap_news, name="news-bootstrap", daemon=True).start()
+        threading.Thread(target=_bootstrap_crime, name="crime-bootstrap", daemon=True).start()
     threading.Thread(target=_warm_snapshots, name="warm-snapshots", daemon=True).start()
     yield
 
@@ -419,10 +447,13 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
         e["sources"].add(t["source"])
     kev = {v.cve: v for v in s.scalars(select(Vulnerability).where(Vulnerability.cve.in_([c["value"] for c in facts["cve"]])))}
     cves = {}
+    scores = crime_api.epss_for(s, [c["value"] for c in facts["cve"]])        # FIRST EPSS: probability and percentile, 0..1
     for c in facts["cve"]:
         v = kev.get(c["value"])
+        sc = scores.get(c["value"].upper(), {})
         cves.setdefault(c["value"], {"cve": c["value"], "product": c["label"], "vendor": c["category"], "url": c["url"],
-                                     "kev_added": v.kev_added if v else None, "kev_ransomware": v.kev_ransomware if v else None})
+                                     "kev_added": v.kev_added if v else None, "kev_ransomware": v.kev_ransomware if v else None,
+                                     "epss": sc.get("epss"), "epss_percentile": sc.get("percentile")})
     # graph neighbourhood facts: indicators, reports, wallets, related actors
     edges = list(s.scalars(select(KgEdge).where(or_(KgEdge.src == actor_id, KgEdge.dst == actor_id))))
     nb = {e.dst if e.src == actor_id else e.src: e for e in edges}
@@ -775,6 +806,8 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
 app.include_router(api)
 app.include_router(news_api.make_router(db, cached))
 app.include_router(crime_api.make_router(db, cached))
+from . import insights_api  # noqa: E402
+app.include_router(insights_api.make_router(db, cached))
 app.include_router(whatsnew.make_router(db))
 from . import watchlist  # noqa: E402
 app.include_router(watchlist.make_router(db))

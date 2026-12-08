@@ -8,32 +8,63 @@ App.pages.sources = {
       api("/news/feeds"), api("/news/summary", {})]);
     main.replaceChildren();
     App.head(main, "Where the numbers come from, and how far to trust them",
-      "Four layers: open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per group, organisation, indicator or wallet and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1.");
+      "Six layers, from the cover down: a cover of security, access and licences over five working layers. Open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per group, organisation, indicator or wallet and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1 from one FastAPI server.");
 
     const run = Object.fromEntries(runs.map((r) => [r.stage, r]));
     const by = (layer) => src.sources.filter((s) => s.layer === layer);
     const sum = (arr, k) => arr.reduce((a, s) => a + (s.records[k] || 0), 0);
     const stix = run.stix?.stats || {};
     const ra = run["resolve-actors"]?.stats || {}, rv = run["resolve-victims"]?.stats || {}, gr = run.graph?.stats || {};
-    const layers = [
-      ["1", "Sources", [`Leak-site feeds: ${fmt.int(sum(by("leak-site"), "posts"))} posts from ${by("leak-site").length} crawlers`,
-        `Text: ${fmt.int(sum(by("text"), "documents"))} documents (${App.textSources()}; ${fmt.int(feeds.feeds.filter((f) => f.enabled).length)} web feeds enabled)`,
-        `Malware analysis: ${fmt.int(sum(by("ioc"), "reports"))} reports, ${fmt.int(sum(by("ioc"), "indicators"))} IoCs`,
-        `Blockchain: ${fmt.int(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${fmt.int(sum(by("ledger"), "payments"))} payments`,
-        `Actor knowledge: ${fmt.int(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV)`,
-        `Crime statistics: ${by("statistics").length} official and community datasets, ${fmt.int(by("statistics").reduce((a, s) => a + Object.values(s.records).reduce((x, y) => x + y, 0), 0))} records`]],
-      ["2", "STIX 2.1 standardizer", [`${fmt.int(stix.objects)} STIX objects in ${Object.keys(stix.by_collection || {}).length} TAXII collections`,
-        "Text: actors, CVEs, wallets (checksummed), IoCs, money, data volume and countries extracted from prose",
-        "Talos and Unit 42 STIX 2.0 upgraded to 2.1", "Wallets and payments as new STIX SCO types (extension definitions)"]],
-      ["3", "Resolution and knowledge graph", [`${fmt.int(ra.actors)} actors from ${fmt.int(ra.links)} merge decisions`,
-        `Text grouped into ${fmt.int(App.meta.news?.stories)} news stories (threat clusters)`,
-        `${fmt.int(rv.victim_rows)} leak-site posts merged into ${fmt.int(rv.claims)} claims (${fmt.int(rv.cross_source_merges)} matched across crawlers)`,
-        `Graph: ${fmt.int(gr.nodes)} nodes, ${fmt.int(gr.edges)} edges, served by ${gs.backend !== "sql" ? "Neo4j"
-          : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : "SQL tables (set NEO4J_URI to use Neo4j)"}`]],
-      ["4", "Visualization and API", ["Overview, timeline, graph, actor profiles", "REST API at /docs", "TAXII 2.1 at /taxii2/ for OpenCTI, MISP and other tools"]],
+    // v18: the exploded view (js/exploded.js): six layers, each with a line of figures and bullets that open to their detail.
+    // Every figure is read from the responses above; the sentences are what the codebase does (README.md, docs/, backend/app).
+    const I = fmt.int;
+    const nColl = Object.keys(stix.by_collection || {}).length;
+    const pad = (n) => (n && n % 3600 === 0 && n <= 172800 ? `${n / 3600} h` : n && n >= 60 ? `${Math.round(n / 60)} min` : "");
+    const rf = App.meta.refresh || {};
+    const sched = [["new leak-site posts", rf.posts?.every_s], ["news, blog and social feeds", rf.news?.every_s], ["the full pipeline", rf.full?.every_s]].filter(([, n]) => pad(n));
+    const schedText = sched.length ? `Refresh scheduler: ${sched.map(([k, n]) => `${k} every ${pad(n)}`).join(", ")}` : "Refresh scheduler: not reporting";
+    const dbName = App.meta.db === "sqlite" ? "SQLite" : App.meta.db || "database";
+    const lic = [...new Set(src.sources.map((x) => x.license).filter(Boolean))];
+    const kinds = new Set(src.sources.map((x) => x.layer)).size;
+    const topColl = Object.entries(stix.by_collection || {}).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, v]) => `${k} (${I(v)})`).join(", ");
+    const top = (o, n) => Object.entries(o || {}).sort((x, y) => y[1] - x[1]).slice(0, n).map(([k, v]) => `${I(v)} ${k}`).join(", ");
+    const crawlers = (App.meta.health?.crawlers || []).map((c) => `${c.crawler} (${c.live ? "live" : "archive"}, latest post ${c.last ? fmt.date(c.last) : "none"})`);
+    const tal = run.load?.stats?.["talos-iocs"] || {}, u42 = run.load?.stats?.["unit42-iocs"] || {};
+    const backend = gs.backend !== "sql" ? "Neo4j" : "SQL tables";
+    const plates = [
+      { name: "Security, access and licences", head: `Same-origin only, read-only apart from your Watchlist; ${I(lic.length)} licences across ${I(src.sources.length)} datasets`, bullets: [
+        { t: "Scripts and styles only from the dashboard itself", d: "Every page carries a Content-Security-Policy that allows scripts, styles, fonts, images and connections only from the dashboard's own address. There is no inline code, no frames, no plug-ins, and forms can only post back to the dashboard." },
+        { t: "Read-only apart from the Watchlist", d: "The REST API and the TAXII 2.1 server answer GET requests, with one exception: adding or removing your own Watchlist terms. Nothing on this site writes to the sources; the only other writes are the refresh scheduler appending new posts and articles to the local database." },
+        { t: "Accessible by design", d: "The target is WCAG 2.2 level AA (docs/accessibility.md): every colour pair is contrast-checked, controls work from the keyboard, and the browser tests run the axe checker on every page at desktop and phone width. Reduced motion and the Effects switch turn the animation off." },
+        { t: "Licences and safe handling", d: [`${I(lic.length)} distinct licences cover the ${I(src.sources.length)} datasets (${lic.slice(0, 6).join(", ")}${lic.length > 6 ? ", and more" : ""}); each source's licence is in the Sources table below and on the Crime statistics page.`,
+          "The dashboard never visits leak sites or downloads leaked files; it uses aggregator metadata only. Everything in the STIX layer is public data marked TLP:CLEAR."] } ] },
+      { name: "Dashboard and API", head: [App.meta.claims != null ? `${I(App.meta.claims)} claims` : "", App.meta.news?.stories != null ? `${I(App.meta.news.stories)} news stories` : ""].filter(Boolean).join(", ") || "Overview, timeline, graph, actor profiles", bullets: [
+        { t: "Eight pages over one dataset", d: ["Overview, News and clusters, Watchlist, Timeline, Graph, Actors, Crime statistics and Sources and pipeline.", "Counts are floors and every listing is a claim, not a confirmed breach; the pages say so where it matters."] },
+        { t: "A REST API at /docs", d: "Every chart reads the same JSON endpoints under /api, documented interactively at /docs (OpenAPI), so anything the dashboard shows can be fetched by a script." },
+        { t: "TAXII 2.1 at /taxii2/", d: `${I(nColl)} collections (one per source, plus reference, resolved and derived) that OpenCTI, MISP and other tools can read with paging, added_after and type filters.` },
+        { t: "New data never re-renders behind your back", d: "While the background refresh runs, the header shows how recently the data was updated; when new data arrives a notice offers to show it. New Watchlist matches appear as a count in the menu and, if you allow it, as a browser notification." } ] },
+      { name: "Knowledge graph", head: `${I(gr.nodes)} nodes and ${I(gr.edges)} edges in ${backend}`, bullets: [
+        { t: `${I(ra.actors)} actors from ${I(ra.links)} merge decisions`, d: [`Every merge is a recorded decision with a rule, a confidence and its evidence. Guards refuse merges that would join two leak sites from one crawler or two ATT&CK groups: ${I(er.blocked.length)} refused merges wait for a person to review.`, `${I(er.unresolved_names.length)} names in news matched no actor and are listed in the Entity resolution panel below.`] },
+        { t: `${I(rv.victim_rows)} posts merged into ${I(rv.claims)} claims`, d: `${I(rv.cross_source_merges)} claims were matched across crawlers, ${I(rv.domain_label_merges)} of them only because one posted a domain and the other a company name. ${I(rv.orgs_claimed_by_2plus_actors)} organisations were claimed by more than one group.` },
+        { t: "News grouped into stories", d: `${I(App.meta.news?.documents)} news, research, social and digest documents are grouped into ${I(App.meta.news?.stories)} stories (threat clusters), so that one incident reported by many outlets is one story.` },
+        { t: "How big the graph is", d: [`Nodes: ${top(gr.by_kind, 6)}.`, `Edges: ${top(gr.by_type, 5)}.`, `Served by ${gs.backend !== "sql" ? "Neo4j" : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : "SQL tables (set NEO4J_URI to use Neo4j)"}.`] } ] },
+      { name: "STIX 2.1 standardizer", head: `${I(stix.objects)} STIX objects in ${I(nColl)} TAXII collections`, bullets: [
+        { t: "Objects and collections", d: [`${I(stix.objects)} objects; the largest collections are ${topColl}.`, `The last run added ${I(stix.new)}, changed ${I(stix.changed)}, left ${I(stix.unchanged)} unchanged and removed ${I(stix.removed)}.`] },
+        { t: "Facts read out of prose", d: `Actors, CVEs, wallets (checksummed), IoCs, money, data volume and countries are extracted from text. Found in all text: ${Object.entries(q.extraction?.extractions || {}).map(([k, v]) => `${I(v)} ${k}`).join(", ") || "nothing yet"}.` },
+        { t: "STIX 2.0 upgraded to 2.1", d: `Talos (${I(tal.reports)} reports, ${I(tal.indicators)} indicators) and Unit 42 (${I(u42.reports)} reports, ${I(u42.indicators)} indicators) publish STIX 2.0; they are upgraded to 2.1 on the way in.` },
+        { t: "New object types for wallets and payments", d: "Wallets and payments are new STIX cyber-observable types, defined with extension definitions (docs/stix-extensions). Every object is marked TLP:CLEAR." } ] },
+      { name: "Sources", head: `${I(sum(by("leak-site"), "posts"))} posts from ${I(by("leak-site").length)} crawlers; ${I(src.sources.length)} datasets of ${I(kinds)} kinds`, bullets: [
+        { t: `Leak-site feeds: ${I(sum(by("leak-site"), "posts"))} posts from ${I(by("leak-site").length)} crawlers`, d: crawlers.length ? [`Crawlers: ${crawlers.join("; ")}.`, "A live crawler is pulled by the refresh; an archive is a finished dataset."] : "Posts listed on ransomware groups' leak sites, as collected by aggregators." },
+        { t: `Text: ${I(sum(by("text"), "documents"))} documents`, d: `${App.textSources()}; ${I(feeds.feeds.filter((f) => f.enabled).length)} web feeds are enabled and read every 30 minutes with conditional requests. Only items about cybercrime are kept.` },
+        { t: "Malware analysis and blockchain", d: [`Malware analysis: ${I(sum(by("ioc"), "reports"))} reports, ${I(sum(by("ioc"), "indicators"))} IoCs.`, `Blockchain: ${I(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${I(sum(by("ledger"), "payments"))} payments.`] },
+        { t: "Actor knowledge and crime statistics", d: [`Actor knowledge: ${I(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV).`, `Crime statistics: ${I(by("statistics").length)} official and community datasets, ${I(by("statistics").reduce((x, y) => x + Object.values(y.records).reduce((u, w) => u + w, 0), 0))} records.`] } ] },
+      { name: "Infrastructure", head: `FastAPI + ${dbName}`, bullets: [
+        { t: `FastAPI server and a ${dbName} database`, d: "One FastAPI process serves the API, TAXII and this page. The database is a single file, switched to write-ahead logging so readers are never blocked by the refresh." },
+        { t: schedText, d: [`${schedText}.`, "Only one refresh runs per database: a second one sees the first and exits.", rf.news?.last ? `The last news read finished ${fmt.ago(rf.news.last)} (${rf.news.status || "ok"}).` : "The scheduler has not reported a news read yet."].filter(Boolean) },
+        { t: "start.bat and autostart.bat", d: "start.bat installs packages once, serves the dashboard on port 8000 (or the next free port) and runs the refresh in the background. autostart.bat starts both hidden every time you sign in to Windows." },
+        { t: "The database comes with a SHA-256 check", d: "The database is not in git. It is published as a release file named in db/DATABASE.json with its SHA-256; start.bat downloads it, checks both hashes and only then uses it. Without it, the database is built from the datasets in data/raw/." } ] },
     ];
-    main.appendChild(h("ol", { class: "layers", "aria-label": "The four layers" }, layers.map(([n, t, items]) => h("li", { class: "layer" },
-      h("div", { class: "n", text: `Layer ${n}` }), h("h3", { text: t }), h("ul", {}, items.map((i) => h("li", { text: i })))))));
+    if (App.exploded) main.appendChild(App.exploded.build({ plates }));
 
     // a second live crawler is what makes cross-checking possible; say how to switch it on when it is off
     const rwl = App.meta.refresh?.posts?.result?.ransomwarelive;

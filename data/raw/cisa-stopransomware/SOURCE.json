@@ -1,0 +1,156 @@
+{
+  "id": "cisa-stopransomware",
+  "title": "CISA #StopRansomware joint cybersecurity advisories",
+  "publisher": "US Cybersecurity and Infrastructure Security Agency (with FBI and partners)",
+  "homepage": "https://www.cisa.gov/stopransomware/official-alerts-statements-cisa",
+  "license": "Public domain (US government work)",
+  "license_url": "https://www.cisa.gov/news-events/cybersecurity-advisories",
+  "what_it_is": "Every advisory CISA lists on its #StopRansomware page: its alert code, title, release date, last revision and the link to its STIX file. The raw files are CISA's list page and each advisory page.",
+  "caveats": [
+    "The list page also holds advisories that are not about ransomware (for example one about an Iranian state actor): they are kept and only linked to an actor when the title names one exactly.",
+    "Older advisory pages show only 'Last Revised'; their release date is the 'Initial version' line of the page's own version history.",
+    "An advisory is linked to a dashboard actor only when the actor's name or alias equals a name in the title; most advisories name no single group and stay unlinked."
+  ],
+  "advisories": 22,
+  "files": [
+    {
+      "path": "aa18-337a.html",
+      "bytes": 58421,
+      "sha256": "7301db4c4ffcdc6247915bb8f3a93a1e4530ed044daaf85c21f8196c24573f26",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa18-337a"
+    },
+    {
+      "path": "aa19-339a.html",
+      "bytes": 87143,
+      "sha256": "2e1dcbfee12b66fcfb4a1ec2c958637797a3b16f7ce001248bdb1c79bb74cbf9",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa19-339a"
+    },
+    {
+      "path": "aa20-010a.html",
+      "bytes": 55369,
+      "sha256": "18eff93d850e837b613dfb44a2fa5545160cd0c43663a298f9d633bb6b2511c1",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-010a"
+    },
+    {
+      "path": "aa20-049a.html",
+      "bytes": 64039,
+      "sha256": "c5ff6c6258b9a5ea29a4856270d7133e48c4b71adb95cd6206e7bc25ec5680c8",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-049a"
+    },
+    {
+      "path": "aa20-106a.html",
+      "bytes": 88923,
+      "sha256": "76cfbb39d8d4d882bdce4998a9d86f2b2eefa7e9741e8204955ff40ceea0e04a",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-106a"
+    },
+    {
+      "path": "aa20-107a.html",
+      "bytes": 72168,
+      "sha256": "4cde7aabc6c414fbbd0d2f9b04464303bfe8a2081f50d07cc9ec8e9aa27ddefc",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-107a"
+    },
+    {
+      "path": "aa20-183a.html",
+      "bytes": 73266,
+      "sha256": "39e8ea51388162cb3d9a3d8ea96df2a98ba77f840d192e66acddc18af44a8b22",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-183a"
+    },
+    {
+      "path": "aa20-280a.html",
+      "bytes": 74327,
+      "sha256": "b5caa687c707676cac27442f2cc6b98b6bf988ad3f2bc42213a306b87480aa7c",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-280a"
+    },
+    {
+      "path": "aa20-302a.html",
+      "bytes": 109951,
+      "sha256": "c0b6295ef00c00a587de05837dcac74c99240fb18a9225dc4ba3b5ac3808a538",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-302a"
+    },
+    {
+      "path": "aa20-345a.html",
+      "bytes": 73908,
+      "sha256": "079ab027a55e94ebf2c8251fa926b1765a58cdb99ecea48825fad579ad90da03",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-345a"
+    },
+    {
+      "path": "aa21-076a.html",
+      "bytes": 83386,
+      "sha256": "a5d87ed5a59ea855f791366e72b2640c70a3cc415ea4786d60dda2259e1899fb",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-076a"
+    },
+    {
+      "path": "aa21-131a.html",
+      "bytes": 73862,
+      "sha256": "d6543c86f5d1793a62ecfc06ec7b6ffb58da209582d3acad268a42462eec9317",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-131a"
+    },
+    {
+      "path": "aa21-287a.html",
+      "bytes": 71595,
+      "sha256": "a289f3ecc640bd3c4c8ccafba971456a74cfb1ab9505c8aac685a2565bea0147",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-287a"
+    },
+    {
+      "path": "aa21-291a.html",
+      "bytes": 72528,
+      "sha256": "f1d8b1134a82ec6381858705a0745795526166fa396eb21fcc8f2f681715fd11",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-291a"
+    },
+    {
+      "path": "aa21-321a.html",
+      "bytes": 77575,
+      "sha256": "5ffff0dc9f97a4b0c720d02076ce83032676ef5b64be3535319a1660d7be3927",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-321a"
+    },
+    {
+      "path": "aa22-152a.html",
+      "bytes": 80964,
+      "sha256": "66b6196f62433cd80a547973312e4c0888d385ca49e2a87f1d140d51d46f966b",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-152a"
+    },
+    {
+      "path": "aa22-216a.html",
+      "bytes": 102334,
+      "sha256": "b8d6e954a7b9eadb98f4bb1948803985cc2d2ab5c489b704eb1ee159054b0b2c",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-216a"
+    },
+    {
+      "path": "aa23-039a.html",
+      "bytes": 78051,
+      "sha256": "52415fda8cb0d4ebcd2964b638ebe04ff19c4e4cfb24ea5b66667c5db7df2624",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-039a"
+    },
+    {
+      "path": "aa23-061a.html",
+      "bytes": 168526,
+      "sha256": "f7ca5f685cf2381f4e010c514378321ed1b35a226ff39ba8d882f7d9b0877488",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-061a"
+    },
+    {
+      "path": "aa25-071a.html",
+      "bytes": 143574,
+      "sha256": "f41de0c435c878c3a58b18235ccfff7f943622ad9b70042a698de1462b91e762",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a"
+    },
+    {
+      "path": "aa25-203a.html",
+      "bytes": 123812,
+      "sha256": "ab8dee2a36bf961d6bb25f1560d2878d7d0e123d41547df4adf784cd30327b74",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-203a"
+    },
+    {
+      "path": "aa26-222a.html",
+      "bytes": 132712,
+      "sha256": "59afc61ad78da59db25b0048ce3c0f5413c7abede14ee88eebb9f08efa5fc808",
+      "upstream_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa26-222a"
+    },
+    {
+      "path": "list.html",
+      "bytes": 57091,
+      "sha256": "73e13bf66c8c4d94dc0bf7bcdeed26c59c5b7e63c50f6be37fa498b1b89c1a10",
+      "upstream_url": "https://www.cisa.gov/stopransomware/official-alerts-statements-cisa"
+    }
+  ],
+  "retrieved_at": "2026-12-08T15:19:18+00:00"
+}

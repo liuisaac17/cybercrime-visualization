@@ -3,11 +3,14 @@
 // holds the preset windows. The only ambient motion in the dashboard: the bars rise and the number counts once per page
 // load; after that, a window change morphs the bars and counts the number (480ms). Reduced motion: the final state at once.
 // The ribbon is decorative (aria-hidden); the same series is the "Claims over time" chart below.
+// v18: one fixed key light straight above the figure; while the pointer is over the hero, its text and numbers follow it by depth
+// (the big number up to 44px, the ribbon 34, the sentence 28, the corner figures 24, the icons 14), each staying anchored to its own
+// place. Behind the Effects switch and reduced motion; `translate` only.
 App.hero = (() => {
   const { h, $, fmt } = App;
   const SVGNS = "http://www.w3.org/2000/svg";
   const MAX_BARS = 52, DEPTH = 6, GAP = 0.22, NUM_VH = 0.24;
-  const C = { front: "#F87171", top: "#FCA5A5", side: "#DC2626" };
+  const C = { front: "#F87171", top: "#FCA5A5", side: "#B91C1C" };   // lit from above: the top lightest, the front mid, the side face darkest
   const GOLD = { front: "#FBBF24", top: "#FDE68A", side: "#B45309" };      // the latest bar: ties the ribbon to the gold figures
 
   let el = null;              // section#hero
@@ -24,7 +27,7 @@ App.hero = (() => {
   let ro = null, fitRaf = 0;
   let lastWin = null;         // v17: "start|end" of the previous render, so only a window change decrypts the sentence
   let buckets = [], gran = "week";   // v17: the series behind the ribbon, for the OODA readout
-  let leanEls = [];           // v17: [[element, max px]] that lean toward the pointer
+  let fItems = [];            // v18: the depth-follow items: { nodes(), box, px, x, y, vx, vy, cx, cy }
   let artHost = null, art = null, artKey = "", artCounts = {};   // v16: the illustration (js/hero-art.js), drawn at its host's pixel size
 
   // ---------- easing: cubic-bezier solver, so the CSS tokens (--ease-out, --ease-settle) are the same curves here
@@ -59,7 +62,7 @@ App.hero = (() => {
     });
   }
 
-  // ---------- the ribbon: three faces per bar, lit from the top-left
+  // ---------- the ribbon: three faces per bar, lit from above (the top face lightest, the front, then the side)
   const path = (cls, fill) => { const p = document.createElementNS(SVGNS, "path"); p.setAttribute("fill", fill); p.setAttribute("class", cls); return p; };
   function build(n) {
     svg.replaceChildren();
@@ -132,8 +135,8 @@ App.hero = (() => {
     if (App.glass && App.glass.update) App.glass.update();
   }
   // v16: the illustration is drawn at exactly its host's size (so its icons are 28px at any width) and redrawn when that size, the
-  // four-or-eight icon choice or the figures change. The key light is set on #hero as --light-x/--light-y (px from the hero's top-left) and
-  // --cone-angle (deg clockwise from +x, the cone's axis toward the figure's head); the SVG fallback cone uses the same numbers.
+  // four-or-eight icon choice or the figures change. The key light is set on #hero as --light-x/--light-y (px from the hero's top-left),
+  // --cone-angle (90: straight down) and --light-len; the SVG fallback cone uses the same numbers.
   function drawArt() {
     if (!el || !artHost || !artHost.isConnected || typeof App.heroArt !== "function") return;
     const hr = el.getBoundingClientRect(), ar = artHost.getBoundingClientRect();
@@ -148,13 +151,20 @@ App.hero = (() => {
       artHost.replaceChildren(art);
       if (hadFocus) { const a = art.querySelector(`[data-art="${hadFocus}"]`); if (a) a.focus({ preventScroll: true }); }
     }
-    const lx = hr.width * 0.12, ly = -hr.height * 0.10;                      // the key light: top-left, above the box
-    const hx = ar.left - hr.left + art.head.x, hy = ar.top - hr.top + art.head.y;
-    const deg = Math.atan2(hy - ly, hx - lx) * 180 / Math.PI;
+    // v18: the key light is fixed, straight above the figure: x = the figure's centre, y = 8% of the hero's height above its top edge,
+    // the cone's axis straight down (90deg); --light-len is how far the beam reaches (the desk line, a little past)
+    const lx = ar.left - hr.left + art.head.x, ly = -hr.height * 0.08, deg = 90;
+    const desk = ar.top - hr.top + art.desk;
     el.style.setProperty("--light-x", lx.toFixed(1) + "px");
     el.style.setProperty("--light-y", ly.toFixed(1) + "px");
-    el.style.setProperty("--cone-angle", deg.toFixed(2) + "deg");
-    art.setLight(lx - (ar.left - hr.left), ly - (ar.top - hr.top), deg);
+    el.style.setProperty("--cone-angle", deg + "deg");
+    const peak = hr.width >= 900 ? 0.34 : 0.20;                              // wide screens: the corner specs are far outside the beam, so it can be stronger and pool on the desk
+    el.style.setProperty("--light-len", ((desk - ly) * (peak > 0.25 ? 1.25 : 1.1)).toFixed(1) + "px");
+    el.style.setProperty("--light-peak", String(peak));
+    el.style.setProperty("--light-desk", desk.toFixed(1) + "px");
+    el.style.setProperty("--pool-rx", art.poolRx.toFixed(1) + "px");
+    art.setLight(lx - (ar.left - hr.left), ly - (ar.top - hr.top), deg, peak);
+    fDirty = true; fPaint();                                                 // a redrawn art has new icon groups: put the follow back on them
   }
   const scheduleFit = () => { if (fitRaf) return; fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(); }); };
 
@@ -187,33 +197,82 @@ App.hero = (() => {
     anim = { raf: requestAnimationFrame(step) };
   }
 
-  // ---------- v17: lean toward the pointer, and the OODA readout over the ribbon
-  // Lean: the number and ribbon move up to 6px, the corner specs up to 3px, toward the pointer (a spring, so they ease in and back).
-  // It uses the `translate` property, which leaves the fit, the morph and the WebGL glass (it only reads the dock) untouched.
+  // ---------- v18: depth follow, and (v17) the OODA readout over the ribbon
+  // Depth follow: each block moves toward the pointer by its depth, spring-eased (a soft spring), back to rest when
+  // the pointer leaves. The move is the element's own CSS `translate`, so the fit, the ribbon's alignment and the WebGL glass (which only
+  // reads the dock, which does not move) are untouched. The spring's rAF runs only while something is still settling.
   const animOn = () => App.motion.ok() && !(App.fx && typeof App.fx.on === "function" && !App.fx.on());
-  const lean = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, raf: 0 };
-  function leanPaint() {
-    const rest = Math.abs(lean.x) < 0.002 && Math.abs(lean.y) < 0.002 && lean.tx === 0 && lean.ty === 0;
-    for (const [n, px] of leanEls) {
-      if (!n.isConnected) continue;
-      if (rest) n.style.removeProperty("translate");
-      else n.style.setProperty("translate", `${(lean.x * px).toFixed(2)}px ${(lean.y * px).toFixed(2)}px`);
+  let fRaf = 0, fDirty = true, ptr = null;                        // ptr: the pointer in hero coordinates, or null
+  const fItem = (nodes, box, px) => ({ nodes, box, px, x: 0, y: 0, vx: 0, vy: 0, cx: 0, cy: 0, room: [0, 0, 0, 0] });   // room: left, right, up, down (px)
+  // Measure the blocks at rest (hero coordinates): their centres, and how far each may move each way. A block stops 4px short of the hero's
+  // edge, and 4px short of any other block it would meet: half the gap for a block that moves too (so two neighbours never collide),
+  // the whole gap for the dock, which does not move.
+  function fMeasure() {
+    fDirty = false;
+    if (!el) return;
+    const hr = el.getBoundingClientRect(), W = hr.width, H = hr.height, GAP = 4;
+    const rects = fItems.map((it) => {
+      const b = typeof it.box === "function" ? it.box() : it.box;
+      if (!b || !b.isConnected) return null;
+      const r = b.getBoundingClientRect();
+      return { l: r.left - hr.left - it.x, t: r.top - hr.top - it.y, r: r.right - hr.left - it.x, b: r.bottom - hr.top - it.y, mv: true };
+    });
+    const dk = el.querySelector(".hero-dock");
+    const dr = dk ? dk.getBoundingClientRect() : null;
+    const dock = dr ? { l: dr.left - hr.left, t: dr.top - hr.top, r: dr.right - hr.left, b: dr.bottom - hr.top, mv: false } : null;
+    fItems.forEach((it, i) => {
+      const a = rects[i];
+      if (!a) { it.room = [0, 0, 0, 0]; return; }
+      it.cx = (a.l + a.r) / 2; it.cy = (a.t + a.b) / 2;
+      let L = a.l - GAP, R = W - GAP - a.r, U = a.t - GAP, D = H - GAP - a.b;
+      for (const o of [...rects.filter((q, k) => q && k !== i), dock]) {
+        if (!o) continue;
+        const f = o.mv ? 0.5 : 1;
+        if (o.t < a.b && o.b > a.t) { if (o.r <= a.l + 0.5) L = Math.min(L, (a.l - o.r) * f - GAP); else if (o.l >= a.r - 0.5) R = Math.min(R, (o.l - a.r) * f - GAP); }   // beside it
+        if (o.l < a.r && o.r > a.l) { if (o.b <= a.t + 0.5) U = Math.min(U, (a.t - o.b) * f - GAP); else if (o.t >= a.b - 0.5) D = Math.min(D, (o.t - a.b) * f - GAP); }   // above or below it
+      }
+      it.room = [Math.max(0, L), Math.max(0, R), Math.max(0, U), Math.max(0, D)];
+    });
+  }
+  function fPaint() {
+    for (const it of fItems) {
+      const rest = Math.abs(it.x) < 0.02 && Math.abs(it.y) < 0.02;
+      for (const n of it.nodes()) {
+        if (!n || !n.isConnected) continue;
+        if (rest) n.style.removeProperty("translate"); else n.style.setProperty("translate", `${it.x.toFixed(2)}px ${it.y.toFixed(2)}px`);
+      }
     }
   }
-  function leanStep() {
-    lean.raf = 0;
-    lean.vx = (lean.vx + (lean.tx - lean.x) * 0.18) * 0.75; lean.vy = (lean.vy + (lean.ty - lean.y) * 0.18) * 0.75;
-    lean.x += lean.vx; lean.y += lean.vy;
-    const live = Math.abs(lean.tx - lean.x) > 0.002 || Math.abs(lean.ty - lean.y) > 0.002 || Math.abs(lean.vx) > 0.002 || Math.abs(lean.vy) > 0.002;
-    if (live) lean.raf = requestAnimationFrame(leanStep);
-    else { lean.x = lean.tx; lean.y = lean.ty; lean.vx = lean.vy = 0; }
-    leanPaint();
+  // the spring: a little softer than v17's (stiffness .10, damping .80 per frame), so the blocks read as following, not jittering
+  function fStep() {
+    fRaf = 0;
+    let live = false;
+    const sat = Math.max(1, (el ? el.clientWidth : 800) * 0.5);                 // the offset saturates at half the hero's width of distance
+    for (const it of fItems) {
+      let tx = 0, ty = 0;
+      if (ptr && animOn()) {
+        const dx = ptr.x - it.cx, dy = ptr.y - it.cy, d = Math.hypot(dx, dy);
+        if (d > 0.5) {
+          const m = Math.min(1, d / sat) * it.px / d; tx = dx * m; ty = dy * m;    // toward the pointer, growing with the distance
+          tx = Math.max(-it.room[0], Math.min(it.room[1], tx)); ty = Math.max(-it.room[2], Math.min(it.room[3], ty));
+        }
+      }
+      it.vx = (it.vx + (tx - it.x) * 0.10) * 0.80; it.vy = (it.vy + (ty - it.y) * 0.10) * 0.80;
+      it.x += it.vx; it.y += it.vy;
+      if (Math.abs(tx - it.x) > 0.02 || Math.abs(ty - it.y) > 0.02 || Math.abs(it.vx) > 0.02 || Math.abs(it.vy) > 0.02) live = true;
+      else { it.x = tx; it.y = ty; it.vx = it.vy = 0; }
+    }
+    fPaint();
+    if (live) fRaf = requestAnimationFrame(fStep);
   }
-  function leanTo(nx, ny) {
-    lean.tx = nx; lean.ty = ny;
-    if (!animOn()) { if (lean.raf) { cancelAnimationFrame(lean.raf); lean.raf = 0; } lean.x = lean.tx = 0; lean.y = lean.ty = 0; lean.vx = lean.vy = 0; leanPaint(); return; }
-    if (!lean.raf) lean.raf = requestAnimationFrame(leanStep);
+  const fKick = () => { if (!fRaf) fRaf = requestAnimationFrame(fStep); };
+  function fReset() {                                                        // Effects off, reduced motion, a new render: everything at rest
+    if (fRaf) { cancelAnimationFrame(fRaf); fRaf = 0; }
+    ptr = null;
+    for (const it of fItems) { it.x = it.y = it.vx = it.vy = 0; }
+    fPaint();
   }
+
   // the end of a bucket (inclusive), as in Charts.timeBars
   function bucketEnd(t) {
     const d = new Date(t + (t.length === 7 ? "-01" : "") + "T00:00:00Z");
@@ -247,13 +306,16 @@ App.hero = (() => {
     if (!el || wired === el) return;
     wired = el;
     el.addEventListener("pointermove", (evt) => {
-      if (evt.pointerType === "touch") return;
+      if (evt.pointerType === "touch" || !animOn()) return;
       const r = el.getBoundingClientRect();
-      if (r.width && r.height) leanTo(Math.max(-1, Math.min(1, (evt.clientX - r.left - r.width / 2) / (r.width / 2))), Math.max(-1, Math.min(1, (evt.clientY - r.top - r.height / 2) / (r.height / 2))));
+      if (!r.width || !r.height) return;
+      ptr = { x: evt.clientX - r.left, y: evt.clientY - r.top };
+      if (fDirty) fMeasure();
+      fKick();
     });
-    el.addEventListener("pointerleave", (evt) => { if (evt.pointerType !== "touch") leanTo(0, 0); });
+    el.addEventListener("pointerleave", (evt) => { if (evt.pointerType === "touch") return; ptr = null; fKick(); });
     if (App.ooda) App.ooda.attach(el, ribbonInfo);
-    if (App.fx && typeof App.fx.onChange === "function") App.fx.onChange(() => { if (!animOn()) leanTo(0, 0); });
+    if (App.fx && typeof App.fx.onChange === "function") App.fx.onChange(() => { if (!animOn()) fReset(); });
   }
 
   // ---------- the pieces
@@ -324,9 +386,11 @@ App.hero = (() => {
     el.replaceChildren(artHost, h1, ...specs, dock());
     numEl = num;
     buckets = ser.buckets || []; gran = ser.granularity || "week";
-    leanEls = [[num, 6], [svg, 6], ...[...el.querySelectorAll(".hero-spec")].map((s) => [s, 3])];
-    lean.x = lean.y = lean.vx = lean.vy = lean.tx = lean.ty = 0;
-    if (lean.raf) { cancelAnimationFrame(lean.raf); lean.raf = 0; }
+    if (fRaf) { cancelAnimationFrame(fRaf); fRaf = 0; }
+    ptr = null; fDirty = true;
+    fItems = [fItem(() => [num], num, 44), fItem(() => [svg], svg, 34), fItem(() => [line], line, 28), fItem(() => (art ? [art.querySelector(".hero-art-links"), art.querySelector(".hero-art-labels")] : []), () => (art ? art.querySelector(".hero-art-links") : null), 14),
+      ...[...el.querySelectorAll(".hero-spec")].map((sp) => fItem(() => [sp], sp, 24))];
+    svg.style.removeProperty("translate");
     wire();
 
     // the ribbon's new heights, and where it starts from
@@ -337,6 +401,7 @@ App.hero = (() => {
     const wasShown = !wasHidden;
     wasHidden = false;
     fit();
+    fDirty = true;
     stop();
     if (!motionOk) { shown = to.slice(); shownNum = ov.claims; draw(shown); }
     else if (first) {
@@ -368,6 +433,7 @@ App.hero = (() => {
     stop();
     el.classList.add("hidden");
     art = null; artKey = ""; artHost = null;
+    fReset(); fItems = [];
     el.replaceChildren();                       // off the page for good: no second h1 for tools that read hidden markup
     wasHidden = true;
     shownNum = null;

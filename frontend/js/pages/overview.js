@@ -9,6 +9,8 @@ App.pages.overview = {
       api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null),
       api("/watchlist/matches", w).catch(() => null)]);
     const crime = await api("/crime/summary", w).catch(() => null);      // one cheap call; the strip is left out if it fails
+    // v19: two analyst panels; each fails soft (a null leaves its panel out) and uses the same window and bulk params as everything above
+    const [surgeD, repeatD] = await Promise.all([api("/insights/surge", w).catch(() => null), api("/insights/repeat-victims", { ...w, limit: 50 }).catch(() => null)]);
     main.replaceChildren();
 
     // the hero (js/hero.js): the page's only h1. The claims, groups, change on the previous period, countries and top group
@@ -159,6 +161,10 @@ App.pages.overview = {
       rows: ser.buckets.map((b) => ({ t: b.t, claims: b.claims, ...(b.by_source || {}) })), initialSort: { key: "t", dir: 1 } }) });
     Charts.timeBars(p1.body, ser.buckets, { granularity: ser.granularity, events: ser.events, end: ov.end, bySource: true, runs: ser.runs,
       onPick: (s, e) => App.setWindow(s < App.meta.first ? App.meta.first : s, e > App.meta.last ? App.meta.last : e) });
+
+    // v19: what is rising, and who was claimed more than once
+    if (surgeD) App.insights.surge(grid, surgeD);
+    if (repeatD) App.insights.repeat(grid, repeatD);
 
     // in the news: the most covered stories in the window (all cybercrime, not only ransomware)
     if (news) {

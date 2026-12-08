@@ -1,0 +1,24 @@
+{
+  "id": "ca-ag-breaches",
+  "title": "California Attorney General: data breach notices",
+  "publisher": "California Department of Justice, Office of the Attorney General",
+  "homepage": "https://oag.ca.gov/privacy/databreach/list",
+  "license": "Public domain: the CA DOJ conditions of use consider the content to be in the public domain",
+  "license_url": "https://oag.ca.gov/conditions",
+  "what_it_is": "Every organisation that notified the California Attorney General of a data breach affecting more than 500 California residents: its name, the breach date(s) it reported and the date the notice was reported.",
+  "caveats": [
+    "The list gives no attack type, no count of people affected and no notice text: it shows that a notice was filed, not what happened.",
+    "Notices are required only when more than 500 California residents are affected; the breach date field is blank when the organisation did not report one.",
+    "'Date(s) of Breach' can list several dates; the earliest and latest are kept as started and ended, the field as published is kept too."
+  ],
+  "rows_in_file": 5484,
+  "files": [
+    {
+      "path": "breaches.csv",
+      "bytes": 351834,
+      "sha256": "a6dbe3d6bc38ad2312c3e743fe5bdb0e32c4b6d1d3e94a3aa5bfa3ba65f75a85",
+      "upstream_url": "https://oag.ca.gov/privacy/databreach/list-export"
+    }
+  ],
+  "retrieved_at": "2026-12-08T15:19:08+00:00"
+}

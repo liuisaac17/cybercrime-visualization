@@ -1,0 +1,122 @@
+/* v18 round 2: the exploded product view (js/exploded.js). A sticky 3D stage on the left, the labels in normal flow on the right.
+   Six CSS 3D slabs lit from the top: the top face is the lightest, the extruded edge darkens toward the bottom. Colours: white
+   glass, rose, crimson, ink. Only transform and opacity move. */
+.exploded { position: relative; margin: 4px 0 28px; --xp-h: clamp(540px, calc(100vh - 82px), 900px); }
+.xp-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; letter-spacing: normal; text-transform: none; color: var(--muted); }
+.xp-cols { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); align-items: stretch; }
+.xp-left { position: relative; min-width: 0; }
+.xp-pin { position: sticky; top: 66px; height: var(--xp-h); }
+.exploded.xp-static .xp-pin { position: relative; top: auto; height: clamp(540px, 78vh, 720px); }
+.exploded:not(.xp-ready):not(.xp-flat) .xp-stage { visibility: hidden; }
+
+.xp-stage { position: absolute; inset: 0; perspective: 1600px; perspective-origin: 50% 50%; pointer-events: none; }
+.xp-stack { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; transform-origin: 0 0; }
+.xp-plate { position: absolute; left: -170px; top: -110px; width: 340px; height: 220px; transform-style: preserve-3d; will-change: transform; }
+.xp-p0 { left: -182px; top: -118px; width: 364px; height: 236px; }
+.xp-slab { position: absolute; inset: 0; transform-style: preserve-3d; }
+.xp-face, .xp-edge, .xp-shadow { position: absolute; inset: 0; border-radius: 20px; }
+.xp-edge { pointer-events: none; }
+
+/* materials: --f0/--f1 the top face, --e0/--e1 the edge from its top to its bottom; --w washes a plate toward the page (hover dims the others) */
+.xp-plate { --w: 0%; --wash: #F6E4E4; }
+.xp-plate.is-dim { --w: 62%; }
+.xp-p1 { --f0: #FFFFFF; --f1: #FBE6E6; --e0: #EBD3D3; --e1: #B58F8F; }
+.xp-p2 { --f0: #FEE2E2; --f1: #F9C4C4; --e0: #E7A6A6; --e1: #A95C5C; }
+.xp-p3 { --f0: #FFFFFF; --f1: #FCEAEA; --e0: #E9D1D1; --e1: #B38D8D; }
+.xp-p4 { --f0: #A52A2A; --f1: #7F1D1D; --e0: #6E1818; --e1: #3A0C0C; }
+.xp-p5 { --f0: #2A2D33; --f1: #15171B; --e0: #32363D; --e1: #090A0C; }
+.xp-face, .xp-edge { transition: background-color .22s var(--ease-out), box-shadow .22s var(--ease-out); }
+.xp-face {
+  background-color: color-mix(in srgb, var(--f1), var(--wash) var(--w));
+  background-image: linear-gradient(155deg, color-mix(in srgb, var(--f0), var(--wash) var(--w)) 0%, color-mix(in srgb, var(--f1), var(--wash) var(--w)) 100%),
+    radial-gradient(130% 80% at 50% -10%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 62%);
+  background-blend-mode: normal, soft-light;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .85), inset 0 0 0 1px rgba(255, 255, 255, .28), inset 0 -2px 6px rgba(60, 10, 10, .10);
+  pointer-events: auto; cursor: default;
+}
+.xp-p4 .xp-face, .xp-p5 .xp-face { box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .45), inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 -2px 6px rgba(0, 0, 0, .25); }
+.xp-edge { background-color: color-mix(in srgb, color-mix(in srgb, var(--e0), var(--e1) calc(var(--k) * 100%)), var(--wash) var(--w)); }
+.xp-shadow { transform: translateZ(-30px); background: rgba(58, 12, 12, .5); filter: blur(16px); border-radius: 30px; }
+.xp-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .22s var(--ease-out); }
+.xp-plate.is-dim .xp-art { opacity: .42; }
+
+/* miniature shapes */
+.a-ink { fill: #111418; } .a-crim { fill: #A52A2A; } .a-rose { fill: #F87171; } .a-rose3 { fill: #FCA5A5; }
+.a-w { fill: #FFFFFF; } .a-w60 { fill: rgba(255, 255, 255, .62); } .a-w35 { fill: rgba(255, 255, 255, .34); }
+.a-panel { fill: #FFF5F5; stroke: #EAC9C9; stroke-width: 1; }
+.a-line-bg { fill: #EAC9C9; }
+.a-line, .a-hand { fill: none; stroke: #A52A2A; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.a-donut { fill: none; stroke: #FCA5A5; stroke-width: 9; }
+.a-donut2 { fill: none; stroke: #A52A2A; stroke-width: 9; stroke-dasharray: 52 112; transform: rotate(-90deg); transform-origin: 286px 150px; }
+.a-edge { stroke: #C9696A; stroke-width: 1.6; } .a-edge2 { stroke: #E2A4A4; stroke-width: 1.2; }
+.a-node { fill: #FFFFFF; stroke: #A52A2A; stroke-width: 2.5; } .a-node-ink { fill: #111418; stroke: #FFFFFF; stroke-width: 2; }
+.a-hubring { fill: rgba(220, 38, 38, .16); }
+.a-db { fill: #FFF5F5; stroke: #A52A2A; stroke-width: 2; }
+.a-clock { fill: #FFFFFF; stroke: #111418; stroke-width: 3; }
+.xp-p5 .a-w35 { fill: rgba(255, 255, 255, .16); }
+
+
+/* the cover: a translucent white-glass lid with a crimson rim (a ring wall instead of solid edges, so the glass stays see-through) */
+.xp-p0 { --f0: rgba(255, 255, 255, .55); --f1: rgba(255, 245, 245, .30); --e0: #C03A3A; --e1: #6E1818; }
+.xp-p0 .xp-face { box-shadow: inset 0 0 0 3px rgba(165, 42, 42, .95), inset 0 2px 0 3px rgba(255, 255, 255, .55), inset 0 -10px 24px rgba(255, 255, 255, .28); }
+.xp-p0 .xp-edge { background: transparent; border: 3px solid color-mix(in srgb, color-mix(in srgb, var(--e0), var(--e1) calc(var(--k) * 100%)), var(--wash) var(--w)); }
+.xp-p0 .xp-art { opacity: .95; }
+.xp-p0.is-dim .xp-art { opacity: .4; }
+.a-glassline { fill: none; stroke: rgba(165, 42, 42, .35); stroke-width: 1.5; } .a-glassdash { fill: none; stroke: rgba(165, 42, 42, .30); stroke-width: 1.5; stroke-dasharray: 5 6; }
+.a-shackle { fill: none; stroke: #7F1D1D; stroke-width: 12; stroke-linecap: round; }
+/* leader lines and the dot: 1px ink, drawn by transform only */
+.xp-leads { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.xp-lead { position: absolute; left: 0; top: 0; width: 100px; height: 1px; background: var(--ink); transform-origin: 0 0; pointer-events: none; will-change: transform; transform: scaleX(0); }
+.xp-dot { position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: #DC2626; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px var(--ink); pointer-events: none; will-change: transform; transform: scale(0); }
+
+
+/* labels: normal flow on the right, one screen of room each; a heading, a line of figures, 3-4 disclosure bullets */
+.xp-labels { margin: 0; padding: 0 0 var(--xp-pad, 0px) 56px; list-style: none; min-width: 0; counter-reset: none; }
+.xp-label { position: relative; min-height: 64vh; display: flex; flex-direction: column; justify-content: center; padding: 4vh 0; }
+.xp-body { padding: 14px 16px 10px; border-radius: 14px; transition: background-color .2s var(--ease-out); }
+.xp-label.is-on .xp-body { background: rgba(254, 226, 226, .6); }
+.xp-name { margin: 0; font-size: 20px; font-weight: 750; line-height: 1.25; color: var(--ink); }
+.xp-label.is-on .xp-name { color: var(--rose-900); }
+.xp-num { color: var(--muted); font-weight: 750; white-space: pre; }
+.xp-head { margin: 4px 0 10px; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
+.xp-bullets { margin: 0; padding: 0; list-style: none; }
+.xp-b { border-top: 1px solid var(--rule); }
+.xp-bbtn { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 10px 6px 10px 0; border: 0; background: none; text-align: left; font: inherit; font-size: 14.5px; line-height: 1.4; color: var(--ink); cursor: pointer; border-radius: 6px; }
+.xp-bbtn:hover .xp-btext { text-decoration: underline; text-underline-offset: 3px; }
+.xp-bbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.xp-chev { flex: none; width: 16px; height: 16px; margin-top: 2px; stroke: var(--rose-900); transition: transform .18s var(--ease-out); }
+.xp-bbtn[aria-expanded="true"] .xp-chev { transform: rotate(90deg); }
+.xp-panel { padding: 0 6px 12px 24px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.xp-panel p { margin: 0 0 6px; } .xp-panel p:last-child, .xp-panel ul:last-child { margin-bottom: 0; }
+.xp-panel ul { margin: 0 0 6px; padding-left: 18px; }
+.xp-card { display: none; }
+.exploded.xp-static .xp-labels { padding-bottom: 0; }
+
+
+/* below 900px: the stage on top (not sticky, smaller), the labels follow it */
+@media (max-width: 899.98px) {
+  .xp-cols { display: block; }
+  .xp-pin, .exploded.xp-static .xp-pin { position: relative; top: auto; height: min(62vh, 520px); }
+  .xp-leads { display: none; }
+  .xp-labels { padding: 8px 0 0; }
+  .xp-label { min-height: 0; display: block; padding: 10px 0; }
+}
+/* below 640px: 2D cards, each plate's miniature above its label and bullets, no 3D */
+@media (max-width: 639.98px) {
+  .exploded { margin-top: 0; }
+  .xp-left, .xp-stage, .xp-leads { display: none; }
+  .xp-labels { display: grid; gap: 14px; padding: 8px 0 0; }
+  .xp-label { display: block; padding: 12px 14px 14px; border: 1px solid var(--box-edge); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--box-shadow); }
+  .xp-card { display: block; position: relative; margin: 0 0 10px; aspect-ratio: 340 / 220; border-radius: 14px; overflow: hidden; background: #FFF0F0; }
+  .xp-card .xp-art { position: absolute; }
+  .xp-label:nth-child(1) .xp-card { background: #FFF5F5; }
+  .xp-label:nth-child(3) .xp-card { background: #FEE2E2; }
+  .xp-label:nth-child(5) .xp-card { background: #7F1D1D; } .xp-label:nth-child(6) .xp-card { background: #1B1D22; }
+}
+html.fx-off .xp-face, html.fx-off .xp-edge, html.fx-off .xp-art { transition: none; }
+@media (prefers-reduced-motion: reduce) { .xp-face, .xp-edge, .xp-art { transition: none; } }
+/* v18: Sources & pipeline describes the whole dataset, not a time window (none of its requests take dates), so the window panel
+   is hidden there and the exploded stage opens near the top of the page, where its arrival is seen */
+body[data-page="sources"] section.window { display: none; }
+/* the context bar's "Change window" button would focus a date field that is hidden here */
+body[data-page="sources"] #ctx-change { display: none; }

@@ -9,19 +9,22 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261212a">
-  <link rel="stylesheet" href="alive.css?v=20261212a">
-  <link rel="stylesheet" href="hero.css?v=20261212a">
-  <link rel="stylesheet" href="nav.css?v=20261212a">
-  <link rel="stylesheet" href="reactor.css?v=20261212a">
-  <link rel="stylesheet" href="glass.css?v=20261212a">
-  <link rel="stylesheet" href="fx.css?v=20261212a">
-  <link rel="stylesheet" href="pour.css?v=20261212a">
-  <link rel="stylesheet" href="buttons-fx.css?v=20261212a">
+  <link rel="stylesheet" href="app.css?v=20261219b">
+  <link rel="stylesheet" href="alive.css?v=20261219b">
+  <link rel="stylesheet" href="hero.css?v=20261219b">
+  <link rel="stylesheet" href="nav.css?v=20261219b">
+  <link rel="stylesheet" href="reactor.css?v=20261219b">
+  <link rel="stylesheet" href="glass.css?v=20261219b">
+  <link rel="stylesheet" href="fx.css?v=20261219b">
+  <link rel="stylesheet" href="pour.css?v=20261219b">
+  <link rel="stylesheet" href="buttons-fx.css?v=20261219b">
+  <link rel="stylesheet" href="exploded.css?v=20261219b">
+  <link rel="stylesheet" href="insights.css?v=20261219b">
+  <link rel="stylesheet" href="lifelines.css?v=20261219b">
   <!-- sidebar.js is loaded here, not at the end: its first lines read the saved collapsed state and set a class on <html>
        before the first paint, so a collapsed rail never flashes open. The rest of it waits for DOMContentLoaded. -->
-  <script src="js/sidebar.js?v=20261212a"></script>
-  <script src="js/charge.js?v=20261212a"></script>
+  <script src="js/sidebar.js?v=20261219b"></script>
+  <script src="js/charge.js?v=20261219b"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -242,37 +245,40 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261212a"></script>
-<script src="js/switch.js?v=20261212a"></script>
-<script src="js/fx.js?v=20261212a"></script>
-<script src="js/sound.js?v=20261212a"></script>
-<script src="js/fx-decrypt.js?v=20261212a"></script>
-<script src="js/motion.js?v=20261212a"></script>
-<script src="js/facets.js?v=20261212a"></script>
-<script src="js/workcard.js?v=20261212a"></script>
-<script src="js/contextbar.js?v=20261212a"></script>
-<script src="js/charts.js?v=20261212a"></script>
-<script src="js/timebar.js?v=20261212a"></script>
-<script src="js/promo.js?v=20261212a"></script>
-<script src="js/notify.js?v=20261212a"></script>
-<script src="js/explore.js?v=20261212a"></script>
-<script src="js/alive.js?v=20261212a"></script>
-<script src="js/hero-art.js?v=20261212a"></script>
-<script src="js/hero.js?v=20261212a"></script>
-<script src="js/glass.js?v=20261212a"></script>
-<script src="js/pages/overview.js?v=20261212a"></script>
-<script src="js/pages/news.js?v=20261212a"></script>
-<script src="js/pages/watchlist.js?v=20261212a"></script>
-<script src="js/pages/timeline.js?v=20261212a"></script>
-<script src="js/pages/graph.js?v=20261212a"></script>
-<script src="js/pages/actors.js?v=20261212a"></script>
-<script src="js/bubbles.js?v=20261212a"></script>
-<script src="js/pages/crime.js?v=20261212a"></script>
-<script src="js/pages/sources.js?v=20261212a"></script>
-<script src="js/fx-shatter.js?v=20261212a"></script>
-<script src="js/fx-pour.js?v=20261212a"></script>
-<script src="js/fx-split.js?v=20261212a"></script>
-<script src="js/fx-buttons.js?v=20261212a"></script>
-<script src="js/boot.js?v=20261212a"></script>
+<script src="js/core.js?v=20261219b"></script>
+<script src="js/switch.js?v=20261219b"></script>
+<script src="js/fx.js?v=20261219b"></script>
+<script src="js/sound.js?v=20261219b"></script>
+<script src="js/fx-decrypt.js?v=20261219b"></script>
+<script src="js/motion.js?v=20261219b"></script>
+<script src="js/facets.js?v=20261219b"></script>
+<script src="js/workcard.js?v=20261219b"></script>
+<script src="js/contextbar.js?v=20261219b"></script>
+<script src="js/charts.js?v=20261219b"></script>
+<script src="js/timebar.js?v=20261219b"></script>
+<script src="js/promo.js?v=20261219b"></script>
+<script src="js/notify.js?v=20261219b"></script>
+<script src="js/explore.js?v=20261219b"></script>
+<script src="js/alive.js?v=20261219b"></script>
+<script src="js/hero-art.js?v=20261219b"></script>
+<script src="js/hero.js?v=20261219b"></script>
+<script src="js/glass.js?v=20261219b"></script>
+<script src="js/insights.js?v=20261219b"></script>
+<script src="js/pages/overview.js?v=20261219b"></script>
+<script src="js/pages/news.js?v=20261219b"></script>
+<script src="js/pages/watchlist.js?v=20261219b"></script>
+<script src="js/pages/timeline.js?v=20261219b"></script>
+<script src="js/pages/graph.js?v=20261219b"></script>
+<script src="js/lifelines.js?v=20261219b"></script>
+<script src="js/pages/actors.js?v=20261219b"></script>
+<script src="js/bubbles.js?v=20261219b"></script>
+<script src="js/pages/crime.js?v=20261219b"></script>
+<script src="js/exploded.js?v=20261219b"></script>
+<script src="js/pages/sources.js?v=20261219b"></script>
+<script src="js/fx-shatter.js?v=20261219b"></script>
+<script src="js/fx-pour.js?v=20261219b"></script>
+<script src="js/fx-split.js?v=20261219b"></script>
+<script src="js/fx-buttons.js?v=20261219b"></script>
+<script src="js/boot.js?v=20261219b"></script>
 </body>
 </html>

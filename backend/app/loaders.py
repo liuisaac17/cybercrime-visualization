@@ -54,6 +54,9 @@ SOURCE_META = {
     "defillama-hacks": ("DeFiLlama hacks", "statistics", "https://defillama.com/hacks", "DeFiLlama terms: non-commercial, no republishing"),
     "eurepoc": ("EuRepoC Global Dataset of Cyber Incidents 1.3", "statistics", "https://zenodo.org/records/14965395", "CC BY-NC 4.0 (non-commercial)"),
     "cafc-fraud": ("Canadian Anti-Fraud Centre reports", "statistics", "https://open.canada.ca/data/en/dataset/6a09c998-cddb-4a22-beff-4dca67ab892f", "Open Government Licence - Canada"),
+    "first-epss": ("FIRST EPSS exploit prediction scores", "statistics", "https://www.first.org/epss", "Free, attribution requested: EPSS by FIRST, https://www.first.org/epss"),
+    "cisa-stopransomware": ("CISA #StopRansomware advisories", "statistics", "https://www.cisa.gov/stopransomware/official-alerts-statements-cisa", "Public domain (US government work)"),
+    "ca-ag-breaches": ("California AG data breach notices", "statistics", "https://oag.ca.gov/privacy/databreach/list", "Public domain (CA DOJ conditions of use)"),
     "ransomlook-crypto": ("RansomLook wallets", "ledger", "https://www.ransomlook.io", "CC BY 4.0"),
     "ledger-btc": ("Bitcoin ledger (Esplora / mempool.space)", "ledger", "https://mempool.space", "public blockchain"),
 }

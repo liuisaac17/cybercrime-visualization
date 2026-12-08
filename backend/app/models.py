@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
-    JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, Index,
+    JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, Index,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -595,6 +595,48 @@ class FraudReportStat(Base):
     loss_cad: Mapped[float] = mapped_column(default=0.0)
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     __table_args__ = (UniqueConstraint("month", "category", "method", "region", "complaint_type"),)
+
+
+class Epss(Base):
+    """FIRST EPSS (Exploit Prediction Scoring System): the modelled probability that a CVE is exploited in the next 30
+    days, and its percentile among all scored CVEs. Only CVEs the dashboard already shows (the KEV catalogue and the
+    actor profiles) are kept. https://www.first.org/epss"""
+    __tablename__ = "crime_epss"
+    cve: Mapped[str] = mapped_column(String(24), primary_key=True)
+    epss: Mapped[float] = mapped_column(Float)                         # probability, 0..1
+    percentile: Mapped[float] = mapped_column(Float)                   # 0..1
+    score_date: Mapped[str | None] = mapped_column(String(10))         # the day the scores were computed (YYYY-MM-DD)
+    model_version: Mapped[str | None] = mapped_column(String(24))      # e.g. v2026.06.15
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class Advisory(Base):
+    """A CISA #StopRansomware joint cybersecurity advisory (code AAYY-NNNx). `actor_ids` are the dashboard actors the
+    advisory's title or alias names match exactly (resolve.name_keys), never a guess; unmatched advisories are kept."""
+    __tablename__ = "crime_advisories"
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)    # AA22-152A
+    title: Mapped[str] = mapped_column(String(300))
+    released: Mapped[str] = mapped_column(String(10), index=True)
+    updated: Mapped[str | None] = mapped_column(String(10))            # last revised
+    url: Mapped[str] = mapped_column(String(400))
+    stix_url: Mapped[str | None] = mapped_column(String(400))
+    actor_ids: Mapped[list | None] = mapped_column(JSON)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+
+
+class CaBreach(Base):
+    """A data breach notice filed with the California Attorney General (organisation, breach dates, date reported). The
+    list has no attack type, no count of residents and no id, so it sits beside the Washington table rather than in it.
+    `id` is a hash of the row (with a counter for identical rows)."""
+    __tablename__ = "crime_ca_breaches"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)      # "CA:<hash>"
+    organization: Mapped[str] = mapped_column(String(300))
+    submitted: Mapped[str | None] = mapped_column(String(10), index=True)   # Reported Date (YYYY-MM-DD)
+    breach_dates: Mapped[str | None] = mapped_column(String(400))      # the field as published, e.g. "10/05/2026, 10/12/2026"
+    started: Mapped[str | None] = mapped_column(String(10))            # earliest date listed
+    ended: Mapped[str | None] = mapped_column(String(10))              # latest date listed, when more than one
+    families: Mapped[list | None] = mapped_column(JSON)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
 
 
 class OrgMatch(Base):

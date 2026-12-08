@@ -1,4 +1,4 @@
-"""Crime statistics beyond leak-site claims: eleven datasets, fetched, kept with provenance, and loaded into tables.
+"""Crime statistics beyond leak-site claims: fourteen datasets, fetched, kept with provenance, and loaded into tables.
 
   python -m app.crimedata fetch [--only ID ...] [--from-dir DIR]   # download into data/raw/<id>/ (+ SOURCE.json)
   python -m app.crimedata load [--only ID ...]                     # (re)load the tables from data/raw
@@ -15,6 +15,9 @@
   defillama-hacks   DeFiLlama crypto hacks (non-commercial terms)                                      -> crime_crypto_hacks
   eurepoc           EuRepoC politically relevant cyber incidents (CC BY-NC 4.0)                        -> crime_political_incidents
   cafc-fraud        Canadian Anti-Fraud Centre reports, aggregated per month/category/method/region    -> crime_fraud_reports
+  first-epss        FIRST EPSS exploit-prediction scores for the CVEs the dashboard shows              -> crime_epss
+  cisa-stopransomware CISA #StopRansomware joint advisories (code, title, release date, STIX link)      -> crime_advisories
+  ca-ag-breaches    California Attorney General data breach notices                                    -> crime_ca_breaches
 
 After a load, `link_actors` (sanctions, political incidents, hacks, OFAC wallets) and `rebuild_org_matches` (HHS/WA/SEC
 records vs leak-site claims) run; both are leads, not confirmations. `python -m app.crimedata link` runs only these.
@@ -50,10 +53,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.orm import Session
 
-from .models import (Actor, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, FraudReportStat, HealthBreach, OrgMatch,
+from .models import (Actor, Advisory, Base, CaBreach, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, Epss, FraudReportStat, HealthBreach, OrgMatch,
                      PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach)
 from .opendata import RAW_DIR
 
@@ -1506,6 +1509,381 @@ def load_cafc(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
     return n
 
 
+# ================================================================== batch 3: EPSS, CISA #StopRansomware advisories, California AG notices
+CISA_MIN_ADVISORIES = 10                               # the list page names 22 today; fewer means the page changed
+CISA_DELAY = 1.0                                       # at most 1 request per second to cisa.gov (23 requests)
+
+# ------------------------------------------------------------------ 1) FIRST EPSS
+EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+EPSS_FILE = "epss_scores.csv.gz"
+EPSS_MIN_ROWS = 100_000
+EPSS_META = dict(
+    title="FIRST EPSS: Exploit Prediction Scoring System scores",
+    publisher="FIRST (Forum of Incident Response and Security Teams), Empirical Security",
+    homepage="https://www.first.org/epss",
+    license="Published freely by FIRST, no registration; attribution requested: \"EPSS by FIRST, https://www.first.org/epss\"",
+    license_url="https://www.first.org/epss/faq",
+    what_it_is="For every published CVE, the modelled probability (0 to 1) that it will be exploited in the wild in the next 30 days, and its percentile among all scored CVEs. Re-scored daily. Only the CVEs the dashboard shows (CISA KEV and the actor profiles) are loaded.",
+    caveats=[
+        "EPSS is a prediction of exploitation, not evidence of it: a low score does not mean a vulnerability is safe, and the score changes every day.",
+        "Only CVEs already in the dashboard (the CISA KEV catalogue and CVEs named in actor profiles) are loaded; the raw file holds all scored CVEs.",
+        "Attribution: EPSS by FIRST, https://www.first.org/epss",
+    ])
+_EPSS_HEAD = re.compile(r"^#model_version:(v[\w.\-]+),score_date:(\d{4}-\d{2}-\d{2})T[\d:.]+Z?\s*$")
+_CVE = re.compile(r"^CVE-\d{4}-\d{4,}$")
+
+
+def parse_epss(gz: bytes, wanted: set[str] | None = None) -> tuple[list[dict], dict]:
+    """(rows, {model_version, score_date, total}) from the gzipped EPSS file. The whole file is validated first: the
+    '#model_version:...,score_date:...' line, the header cve,epss,percentile, at least EPSS_MIN_ROWS rows, every CVE id
+    well formed and every score and percentile a number in [0, 1]; otherwise ValueError. `wanted` limits the returned
+    rows to those CVE ids (upper case)."""
+    import gzip
+    try:
+        text = gzip.decompress(gz).decode("utf-8")
+    except (OSError, EOFError, UnicodeDecodeError) as e:
+        raise ValueError(f"EPSS: not a valid gzip text file ({e})") from e
+    lines = text.splitlines()
+    m = _EPSS_HEAD.match(lines[0]) if lines else None
+    if not m:
+        raise ValueError("EPSS: first line is not '#model_version:...,score_date:...'")
+    if len(lines) < 2 or [c.strip() for c in lines[1].split(",")] != ["cve", "epss", "percentile"]:
+        raise ValueError("EPSS: header is not cve,epss,percentile")
+    version, day = m.group(1), m.group(2)
+    out, n = [], 0
+    for ln in lines[2:]:
+        if not ln.strip():
+            continue
+        parts = ln.split(",")
+        cve = parts[0].strip().upper()
+        if len(parts) != 3 or not _CVE.match(cve):
+            raise ValueError(f"EPSS: malformed row {ln[:60]!r}")
+        try:
+            e, p = float(parts[1]), float(parts[2])
+        except ValueError:
+            raise ValueError(f"EPSS: non-numeric score in {ln[:60]!r}") from None
+        if not (0 <= e <= 1 and 0 <= p <= 1):
+            raise ValueError(f"EPSS: score outside [0, 1] in {ln[:60]!r}")
+        n += 1
+        if wanted is None or cve in wanted:
+            out.append({"cve": cve, "epss": e, "percentile": p, "score_date": day, "model_version": version})
+    if n < EPSS_MIN_ROWS:
+        raise ValueError(f"EPSS: only {n} rows (expected at least {EPSS_MIN_ROWS})")
+    return out, {"model_version": version, "score_date": day, "total": n}
+
+
+def fetch_epss(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged(from_dir, "epss/epss_scores.csv.gz", "epss_scores-current.csv.gz")
+    url = EPSS_URL
+    if p:
+        data = p.read_bytes()
+    else:
+        r = (client or _plain_client()).get(EPSS_URL)
+        r.raise_for_status()
+        data, url = r.content, str(r.url)
+    _, info = parse_epss(data, wanted=set())             # validates the whole file; a bad file never replaces the old one
+    meta = {**EPSS_META, "model_version": info["model_version"], "score_date": info["score_date"], "rows_in_file": info["total"],
+            "files": [file_entry(EPSS_FILE, data, url)]}
+    return commit_dataset(raw, "first-epss", meta, {EPSS_FILE: data})
+
+
+def epss_wanted(s: Session) -> set[str]:
+    """CVE ids the dashboard shows: the KEV catalogue plus CVEs named in actor profiles."""
+    from .models import ActorFact, Vulnerability
+    ids = {c.upper() for c in s.scalars(select(Vulnerability.cve))}
+    ids |= {v.upper() for v in s.scalars(select(ActorFact.value).where(ActorFact.fact == "cve"))}
+    return {i for i in ids if _CVE.match(i)}
+
+
+def load_epss(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    d = raw / "first-epss"
+    if not (d / "SOURCE.json").exists():
+        return 0
+    Base.metadata.create_all(s.connection(), tables=[Epss.__table__])
+    ld = _loaders()
+    wanted = epss_wanted(s)
+    version = hashlib.sha256((ld.dataset_sha(d) + "|" + ",".join(sorted(wanted))).encode()).hexdigest()
+    src = ld.source(s, "first-epss")
+    if not force and src.loaded_sha256 == version and s.scalar(select(func.count()).select_from(Epss)):
+        return 0
+    rows, _ = parse_epss((d / EPSS_FILE).read_bytes(), wanted)      # validated before anything is deleted
+    s.execute(delete(Epss))
+    for r in rows:
+        s.add(Epss(source_id=src.id, **r))
+    src.loaded_sha256 = version
+    s.commit()
+    return len(rows)
+
+
+# ------------------------------------------------------------------ 2) CISA #StopRansomware advisories
+CISA_HOST = "https://www.cisa.gov"
+CISA_LIST_URL = CISA_HOST + "/stopransomware/official-alerts-statements-cisa"
+CISA_ADV_URL = CISA_HOST + "/news-events/cybersecurity-advisories/{}"
+CISA_META = dict(
+    title="CISA #StopRansomware joint cybersecurity advisories",
+    publisher="US Cybersecurity and Infrastructure Security Agency (with FBI and partners)",
+    homepage=CISA_LIST_URL,
+    license="Public domain (US government work)",
+    license_url="https://www.cisa.gov/news-events/cybersecurity-advisories",
+    what_it_is="Every advisory CISA lists on its #StopRansomware page: its alert code, title, release date, last revision and the link to its STIX file. The raw files are CISA's list page and each advisory page.",
+    caveats=[
+        "The list page also holds advisories that are not about ransomware (for example one about an Iranian state actor): they are kept and only linked to an actor when the title names one exactly.",
+        "Older advisory pages show only 'Last Revised'; their release date is the 'Initial version' line of the page's own version history.",
+        "An advisory is linked to a dashboard actor only when the actor's name or alias equals a name in the title; most advisories name no single group and stay unlinked.",
+    ])
+CODE_RE = re.compile(r"^AA\d{2}-\d{3}[A-Z]?$")
+_ADV_LINK = re.compile(r'href="/news-events/cybersecurity-advisories/(aa\d{2}-\d{3}[a-z]?)"', re.I)
+_ADV_FIELD = re.compile(r'c-field__label">\s*(Release Date|Last Revised)\s*</div>\s*<div\s+class="c-field__content">\s*<time datetime="(\d{4}-\d{2}-\d{2})', re.I)
+_ADV_ALERT = re.compile(r'c-field__label">\s*Alert Code\s*</div>\s*<div\s+class="c-field__content">\s*([^<\s]+)\s*<', re.I)
+_ADV_STIX = re.compile(r'href="(/sites/default/files/[^"]*?\.stix\.(?:json|xml))"', re.I)
+_ADV_INITIAL = re.compile(r"(?:([A-Z][a-z]+ \d{1,2}, \d{4})\s*:\s*Initial (?:version|release)|Initial (?:version|release)\s*:\s*([A-Z][a-z]+ \d{1,2}, \d{4}))", re.I)
+_ADV_LONG_DATE = re.compile(r"[A-Z][a-z]+ \d{1,2}, \d{4}")
+
+
+def _us_long(v: str) -> str | None:
+    for fmt in ("%B %d, %Y", "%b %d, %Y"):
+        try:
+            return datetime.strptime(v.strip(), fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return None
+
+
+def cisa_advisory_codes(list_html: str) -> list[str]:
+    """Advisory codes linked from the #StopRansomware list page, upper case, in page order, no repeats."""
+    out: list[str] = []
+    for c in _ADV_LINK.findall(list_html):
+        if c.upper() not in out:
+            out.append(c.upper())
+    return out
+
+
+def parse_advisory_page(html_text: str, code: str) -> dict:
+    """{code, title, released, updated, url, stix_url} from one advisory page; ValueError when the code, title or a
+    release date cannot be read. The release date is the page's 'Release Date' field, else (older pages, which show
+    only 'Last Revised') the 'Initial version' entry of its version history or revisions list. Nothing is inferred from the alert code."""
+    if not CODE_RE.match(code):
+        raise ValueError(f"CISA: bad advisory code {code!r}")
+    alert = _ADV_ALERT.search(html_text)
+    if not alert or alert.group(1).upper() != code:
+        raise ValueError(f"CISA {code}: the page's alert code is {alert.group(1) if alert else None!r}")
+    t = re.search(r"<title>(.*?)</title>", html_text, re.S)
+    title = re.sub(r"\s*\|\s*CISA\s*$", "", html.unescape(re.sub(r"\s+", " ", t.group(1)).strip())) if t else ""
+    if not title:
+        raise ValueError(f"CISA {code}: no title")
+    fields = {k.lower(): v for k, v in _ADV_FIELD.findall(html_text)}
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", html_text)))
+    released = fields.get("release date")
+    if not released:
+        m = _ADV_INITIAL.search(text)
+        released = _us_long(m.group(1) or m.group(2)) if m else None
+    if not released:
+        raise ValueError(f"CISA {code}: no parsable release date")
+    updated = fields.get("last revised")
+    if not updated:
+        low = text.lower()
+        i = max(low.rfind("version history"), low.rfind("revisions "))
+        days = [d for d in (_us_long(x) for x in _ADV_LONG_DATE.findall(text[i:i + 3000])) if d] if i >= 0 else []
+        updated = max(days) if days and max(days) > released else None
+    stix = _ADV_STIX.findall(html_text)
+    stix = next((x for x in stix if x.lower().endswith(".json")), stix[0] if stix else None)
+    return {"code": code, "title": title[:300], "released": released, "updated": updated,
+            "url": CISA_ADV_URL.format(code.lower()), "stix_url": CISA_HOST + stix if stix else None}
+
+
+_GENERIC_TAIL = ("ransomware", "group", "gang", "team", "actors", "actor", "extortion", "data", "operation")
+
+
+def cisa_name_candidates(title: str) -> list[str]:
+    """Group names a #StopRansomware title spells out: '#StopRansomware: Ghost (Cring) Ransomware' -> Ghost, Cring.
+    Only the prefix and generic trailing words (ransomware, data extortion group, ...) are removed; nothing is guessed."""
+    t = re.sub(r"^\s*#?StopRansomware\s*:?\s*", "", title, flags=re.I)
+    parts = re.findall(r"\(([^)]*)\)", t) + [re.sub(r"\([^)]*\)", " ", t)]
+    out = []
+    for p in parts:
+        for piece in re.split(r"\s*(?:,|/|\band\b|\baka\b)\s*", p, flags=re.I):
+            words = piece.split()
+            while len(words) > 1 and words[-1].lower() in _GENERIC_TAIL:
+                words.pop()
+            name = " ".join(words).strip(" -:")
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
+def parse_cisa(files: dict[str, bytes]) -> list[dict]:
+    """Advisory rows (see parse_advisory_page) from the raw files {list.html, aaYY-NNNx.html, ...}, in release order;
+    ValueError if the list page names fewer than CISA_MIN_ADVISORIES advisories, a listed page is missing, or any page does not parse."""
+    if "list.html" not in files:
+        raise ValueError("CISA: list.html missing")
+    codes = cisa_advisory_codes(files["list.html"].decode("utf-8", "replace"))
+    if len(codes) < CISA_MIN_ADVISORIES:
+        raise ValueError(f"CISA: the list page links only {len(codes)} advisories")
+    rows = []
+    for c in codes:
+        name = f"{c.lower()}.html"
+        if name not in files:
+            raise ValueError(f"CISA: {name} missing")
+        rows.append(parse_advisory_page(files[name].decode("utf-8", "replace"), c))
+    return sorted(rows, key=lambda r: (r["released"], r["code"]))
+
+
+def fetch_cisa(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None,
+               delay: float = CISA_DELAY) -> dict:
+    files: dict[str, bytes] = {}
+    staged = from_dir / "cisa" if from_dir and (from_dir / "cisa").is_dir() else from_dir
+    if staged and (staged / "list.html").is_file():
+        for p in sorted(staged.glob("*.html")):
+            files[p.name] = p.read_bytes()
+    else:
+        c = client or _plain_client()
+        r = c.get(CISA_LIST_URL)
+        if r.status_code == 403:
+            raise RuntimeError("CISA blocks automated downloads; the shipped advisories are kept (to refresh by hand, save the list "
+                               "page and each advisory page into a folder and run: python -m app.crimedata fetch "
+                               "--only cisa-stopransomware --from-dir FOLDER)")
+        r.raise_for_status()
+        files["list.html"] = r.content
+        codes = cisa_advisory_codes(r.content.decode("utf-8", "replace"))
+        if len(codes) < CISA_MIN_ADVISORIES:
+            raise ValueError(f"CISA: the list page links only {len(codes)} advisories")
+        for code in codes:
+            time.sleep(delay)
+            pr = c.get(CISA_ADV_URL.format(code.lower()))
+            pr.raise_for_status()
+            files[f"{code.lower()}.html"] = pr.content
+    rows = parse_cisa(files)                             # validates every advisory; a bad fetch never replaces the old files
+    entries = [file_entry(n, b, CISA_LIST_URL if n == "list.html" else CISA_ADV_URL.format(Path(n).stem)) for n, b in files.items()]
+    return commit_dataset(raw, "cisa-stopransomware", {**CISA_META, "advisories": len(rows), "files": entries}, files)
+
+
+def load_cisa(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    d = raw / "cisa-stopransomware"
+    if not (d / "SOURCE.json").exists():
+        return 0
+    Base.metadata.create_all(s.connection(), tables=[Advisory.__table__])
+    ld = _loaders()
+    src = ld.source(s, "cisa-stopransomware")
+    if not force and src.loaded_sha256 == ld.dataset_sha(d) and s.scalar(select(func.count()).select_from(Advisory)):
+        return 0
+    rows = parse_cisa({p.name: p.read_bytes() for p in d.glob("*.html")})   # validated before anything is deleted
+    s.execute(delete(Advisory))
+    for r in rows:
+        s.add(Advisory(source_id=src.id, actor_ids=[], **r))
+    s.flush()
+    link_advisories(s)
+    _finish(s, src, d)
+    return len(rows)
+
+
+def link_advisories(s: Session) -> dict[str, list[str]]:
+    """Set Advisory.actor_ids: the dashboard actors whose name or alias equals a name in the advisory title (exact keys
+    only, via match_actor). Reruns on every load because the actors table is rebuilt by the pipeline."""
+    if "crime_advisories" not in inspect(s.connection()).get_table_names():
+        return {}
+    idx = actor_key_index(s)
+    out: dict[str, list[str]] = {}
+    for a in s.scalars(select(Advisory)):
+        ids = []
+        for n in cisa_name_candidates(a.title):
+            aid = match_actor(s, n, index=idx)
+            if aid and aid not in ids:
+                ids.append(aid)
+        a.actor_ids = ids
+        if ids:
+            out[a.code] = ids
+    s.commit()
+    return out
+
+
+# ------------------------------------------------------------------ 3) California Attorney General data breach notices
+CA_URL = "https://oag.ca.gov/privacy/databreach/list-export"
+CA_FILE = "breaches.csv"
+CA_MIN_ROWS = 4000
+CA_HEADER = ["Organization Name", "Date(s) of Breach (if known)", "Reported Date"]     # compared with runs of spaces collapsed
+CA_META = dict(
+    title="California Attorney General: data breach notices",
+    publisher="California Department of Justice, Office of the Attorney General",
+    homepage="https://oag.ca.gov/privacy/databreach/list",
+    license="Public domain: the CA DOJ conditions of use consider the content to be in the public domain",
+    license_url="https://oag.ca.gov/conditions",
+    what_it_is="Every organisation that notified the California Attorney General of a data breach affecting more than 500 California residents: its name, the breach date(s) it reported and the date the notice was reported.",
+    caveats=[
+        "The list gives no attack type, no count of people affected and no notice text: it shows that a notice was filed, not what happened.",
+        "Notices are required only when more than 500 California residents are affected; the breach date field is blank when the organisation did not report one.",
+        "'Date(s) of Breach' can list several dates; the earliest and latest are kept as started and ended, the field as published is kept too.",
+    ])
+
+
+def _ca_rows(data: bytes) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+
+
+def check_ca(data: bytes) -> int:
+    """Rows in a California breach list CSV; ValueError unless the header is the three expected columns (runs of spaces
+    aside), there are at least CA_MIN_ROWS rows of three cells and every Reported Date is MM/DD/YYYY."""
+    rows = _ca_rows(data)
+    if not rows or [re.sub(r"\s+", " ", c).strip() for c in rows[0]] != CA_HEADER:
+        raise ValueError(f"California AG: unexpected header {rows[0] if rows else None}")
+    body = [r for r in rows[1:] if r]
+    if len(body) < CA_MIN_ROWS:
+        raise ValueError(f"California AG: only {len(body)} rows (expected at least {CA_MIN_ROWS})")
+    for r in body:
+        if len(r) != 3 or not _iso_us(r[2]):
+            raise ValueError(f"California AG: bad row {r[:3]!r}")
+    return len(body)
+
+
+def fetch_ca(raw: Path = RAW_DIR, from_dir: Path | None = None, client: httpx.Client | None = None) -> dict:
+    p = _staged(from_dir, "ca/breaches.csv", "ca_breaches.csv")
+    if p:
+        data = p.read_bytes()
+    else:
+        r = (client or _plain_client()).get(CA_URL)
+        r.raise_for_status()
+        data = r.content
+    n = check_ca(data)
+    return commit_dataset(raw, "ca-ag-breaches", {**CA_META, "rows_in_file": n, "files": [file_entry(CA_FILE, data, CA_URL)]},
+                          {CA_FILE: data})
+
+
+def parse_ca(data: bytes) -> list[dict]:
+    """Rows for crime_ca_breaches from the raw CSV (validated by check_ca). Ids are 'CA:' + a hash of the row; identical
+    rows (the list repeats some) get a -2, -3 suffix so every named row of the file is kept; rows with a blank
+    organisation name are skipped."""
+    check_ca(data)
+    out, seen = [], Counter()
+    for r in _ca_rows(data)[1:]:
+        if not r:
+            continue
+        org, dates, rep = r[0].strip(), r[1].strip(), r[2].strip()
+        if not org:                                      # a few rows have no organisation name: nothing to show, nothing invented
+            continue
+        h = hashlib.sha1(f"{org}|{dates}|{rep}".encode("utf-8")).hexdigest()[:12]
+        seen[h] += 1
+        days = sorted(d for d in (_iso_us(x) for x in dates.split(",")) if d)
+        out.append({"id": f"CA:{h}" + (f"-{seen[h]}" if seen[h] > 1 else ""), "organization": org[:300],
+                    "submitted": _iso_us(rep), "breach_dates": dates[:400] or None, "started": days[0] if days else None,
+                    "ended": days[-1] if len(days) > 1 else None, "families": ["data-breach"]})
+    return out
+
+
+def load_ca(s: Session, raw: Path = RAW_DIR, force: bool = True) -> int:
+    if not (raw / "ca-ag-breaches" / "SOURCE.json").exists():
+        return 0
+    Base.metadata.create_all(s.connection(), tables=[CaBreach.__table__])
+    b = _begin(s, raw, "ca-ag-breaches", CaBreach, force)
+    if not b:
+        return 0
+    src, d = b
+    rows = parse_ca((d / CA_FILE).read_bytes())          # validated before anything is deleted
+    s.execute(delete(CaBreach))
+    for r in rows:
+        s.add(CaBreach(source_id=src.id, **r))
+    _finish(s, src, d)
+    return len(rows)
+
+
 # ================================================================== linking
 # 1) names -> dashboard actors (exact alias-key matches only)
 MIN_KEY = 4
@@ -1624,7 +2002,7 @@ ORG_GENERIC_WORDS = {"the", "of", "and", "a", "an", "for", "in", "at", "medical"
                      "university", "college", "regional", "physicians", "physician", "pharmacy", "system", "systems", "network",
                      "partners", "management", "solutions", "holdings", "company", "foundation", "institute", "department",
                      "american", "national", "united", "first", "general", "new", "north", "south", "east", "west", "central"}
-ORG_DATASETS = {"hhs-ocr-breaches": "US only", "wa-ag-breaches": "US only", "sec-8k-105": "any"}
+ORG_DATASETS = {"hhs-ocr-breaches": "US only", "wa-ag-breaches": "US only", "ca-ag-breaches": "US only", "sec-8k-105": "any"}
 
 
 def org_key_of(name: str | None) -> str | None:
@@ -1654,6 +2032,7 @@ def rebuild_org_matches(s: Session, window_days: int = ORG_WINDOW_DAYS) -> dict:
     the closest match. Returns {dataset: rows}."""
     from .models import Victim
     victims: dict[str, list] = defaultdict(list)
+    tabs = set(inspect(s.connection()).get_table_names())
     for vid, title, key, pub, disc, country, aid in s.execute(
             select(Victim.id, Victim.title, Victim.org_key, Victim.published, Victim.discovered, Victim.country, Victim.actor_id)
             .where(Victim.org_key.is_not(None))):
@@ -1661,10 +2040,13 @@ def rebuild_org_matches(s: Session, window_days: int = ORG_WINDOW_DAYS) -> dict:
     s.execute(delete(OrgMatch))
     sources = (("hhs-ocr-breaches", select(HealthBreach.id, HealthBreach.entity, HealthBreach.submitted)),
                ("wa-ag-breaches", select(StateBreach.id, StateBreach.organization, StateBreach.submitted)),
+               ("ca-ag-breaches", select(CaBreach.id, CaBreach.organization, CaBreach.submitted)),
                ("sec-8k-105", select(SecDisclosure.accession, SecDisclosure.company, SecDisclosure.filed)))
     counts, closest = {}, {}
     for ds, q in sources:
         n = 0
+        if ds == "ca-ag-breaches" and (CaBreach.__tablename__ not in tabs or not s.scalar(select(func.count()).select_from(CaBreach))):
+            continue                                       # a database that predates (or has not loaded) the California notices
         for ref, name, rdate in s.execute(q):
             key = org_key_of(name)
             if not key or not rdate or f"org:{key}" not in victims:
@@ -1735,6 +2117,9 @@ DATASETS = {
     "defillama-hacks": (fetch_llama, load_llama, CryptoHack, CryptoHack.date),
     "eurepoc": (fetch_eurepoc, load_eurepoc, PoliticalIncident, PoliticalIncident.start_date),
     "cafc-fraud": (fetch_cafc, load_cafc, FraudReportStat, FraudReportStat.month),
+    "first-epss": (fetch_epss, load_epss, Epss, Epss.score_date),
+    "cisa-stopransomware": (fetch_cisa, load_cisa, Advisory, Advisory.released),
+    "ca-ag-breaches": (fetch_ca, load_ca, CaBreach, CaBreach.submitted),
 }
 
 
@@ -1752,12 +2137,55 @@ def load_all(s: Session, raw: Path = RAW_DIR, only: set[str] | None = None, forc
             log.error("%s: load failed: %s", ds_id, e)
             out[ds_id] = f"failed: {e.__class__.__name__}: {str(e)[:160]}"
     if not only or only & set(DATASETS):          # links are derived from the tables: rebuilt on every load, cheap
-        for name, fn in (("actor links", lambda: link_actors(s, raw)), ("org matches", lambda: rebuild_org_matches(s))):
+        for name, fn in (("actor links", lambda: link_actors(s, raw)), ("advisory links", lambda: link_advisories(s)),
+                         ("org matches", lambda: rebuild_org_matches(s))):
             try:
                 fn()
             except Exception as e:
                 s.rollback()
                 log.error("%s failed: %s", name, e)
+    return out
+
+
+# The datasets added after the first published release database: a database that predates them has no table or no rows.
+LATE_DATASETS = ("first-epss", "cisa-stopransomware", "ca-ag-breaches")
+
+
+def missing_datasets(s: Session, raw: Path = RAW_DIR) -> list[str]:
+    """Ids of LATE_DATASETS whose table is missing or empty while their raw files (SOURCE.json) exist: the ones a first
+    start should load. Empty once they are filled, so it never reloads on every start."""
+    tabs = set(inspect(s.connection()).get_table_names())
+    out = []
+    for ds_id in LATE_DATASETS:
+        model = DATASETS[ds_id][2]
+        if not (raw / ds_id / "SOURCE.json").exists():
+            continue
+        if model.__tablename__ not in tabs or not s.scalar(select(func.count()).select_from(model)):
+            out.append(ds_id)
+    return out
+
+
+def bootstrap(s: Session, raw: Path = RAW_DIR) -> dict:
+    """Load the missing LATE_DATASETS from data/raw (offline, the same validated loaders; a corrupt or missing file just
+    skips its dataset), then relink advisories to actors and rebuild the organisation matches. One log line per dataset."""
+    todo = missing_datasets(s, raw)
+    out = {}
+    for ds_id in todo:
+        try:
+            out[ds_id] = DATASETS[ds_id][1](s, raw, True)
+            log.info("%s: loaded %s rows from data/raw", ds_id, out[ds_id])
+        except Exception as e:
+            s.rollback()
+            out[ds_id] = f"skipped: {e.__class__.__name__}: {str(e)[:160]}"
+            log.warning("%s: not loaded: %s", ds_id, e)
+    try:
+        if isinstance(out.get("cisa-stopransomware"), int):
+            link_advisories(s)
+        if isinstance(out.get("ca-ag-breaches"), int):
+            rebuild_org_matches(s)
+    except Exception as e:
+        s.rollback()
+        log.warning("linking after the first load failed: %s", e)
     return out
 
 
@@ -1767,7 +2195,8 @@ def load_all(s: Session, raw: Path = RAW_DIR, only: set[str] | None = None, forc
 OPT_IN = {"defillama-hacks"}
 
 MAX_AGE_DAYS = {"fbi-ic3": 30, "vcdb": 7, "cafc-fraud": 7, "eurepoc": 30,
-                "wa-ag-breaches": 1, "sec-8k-105": 1, "ofac-sdn-cyber": 1, "defillama-hacks": 1}   # rarely changing or big: not re-downloaded on every refresh
+                "wa-ag-breaches": 1, "sec-8k-105": 1, "ofac-sdn-cyber": 1, "defillama-hacks": 1,
+                "first-epss": 1, "cisa-stopransomware": 7, "ca-ag-breaches": 1}   # rarely changing or big: not re-downloaded on every refresh
 
 
 def _age_days(raw: Path, ds_id: str) -> float | None:
@@ -1820,7 +2249,7 @@ def status(s: Session, raw: Path = RAW_DIR) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Crime statistics datasets: fetch, load, status.")
-    ap.add_argument("cmd", choices=["fetch", "load", "status", "link"])
+    ap.add_argument("cmd", choices=["fetch", "load", "status", "link", "bootstrap"])
     ap.add_argument("--only", action="append", choices=list(DATASETS), help="dataset id (repeatable)")
     ap.add_argument("--from-dir", type=Path, help="fetch: use files already downloaded into this directory")
     a = ap.parse_args(argv)
@@ -1834,7 +2263,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if any(isinstance(v, str) and v.startswith("failed") for v in res.values()) else 0
     from sqlalchemy import create_engine
     from .config import settings
-    from .models import Base
     engine = create_engine(settings.database_url)
     Base.metadata.create_all(engine)
     with Session(engine) as s:
@@ -1842,8 +2270,12 @@ def main(argv: list[str] | None = None) -> int:
             for k, v in load_all(s, RAW_DIR, only, force=True).items():
                 print(f"{k:18} {v} rows" if isinstance(v, int) else f"{k:18} {v}")
             print("org matches:", LAST_LINKS.get("org_matches"))
+        elif a.cmd == "bootstrap":
+            for k, v in bootstrap(s, RAW_DIR).items():
+                print(f"{k:20} {v}")
         elif a.cmd == "link":
             print(link_actors(s, RAW_DIR))
+            print(link_advisories(s))
             print(rebuild_org_matches(s))
         else:
             print(f"{'dataset':18} {'table':26} {'rows':>7}  {'from':10}  {'to':10}  retrieved_at")

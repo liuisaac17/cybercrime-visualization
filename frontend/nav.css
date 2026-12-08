@@ -173,17 +173,22 @@ html.sb-collapsed { --side-w: 84px; }
 }
 
 /* tooltip and right-hand menu of the collapsed rail (appended to <body>: the rail clips what overflows it) */
-.side-tip { position: fixed; z-index: 80; padding: 6px 10px; border-radius: 8px; isolation: isolate; background: var(--lg-dark-fill); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 1px solid var(--lg-dark-edge); color: #ffffff; font-size: 13px; font-weight: 560; line-height: 1.3;
-  white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; box-shadow: var(--lg-dark-rim), 6px 10px 24px rgba(0, 0, 0, .28); transition: opacity var(--dur-1) var(--ease-out), visibility 0s linear var(--dur-1); }
-.side-tip::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lg-dark-sheen); }
+/* v18 tooltip: a light pill with a 6px notch pointing back at the icon */
+.side-tip { position: fixed; z-index: 80; padding: 7px 12px; border-radius: 10px; isolation: isolate; background: #ffffff; color: #111418; font-size: 13px; font-weight: 600; line-height: 1.3;
+  white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; box-shadow: 0 6px 18px rgba(17, 20, 24, .22), 0 1px 3px rgba(17, 20, 24, .18); transition: opacity var(--dur-1) var(--ease-out), visibility 0s linear var(--dur-1); }
+.side-tip::before { content: ""; position: absolute; z-index: -1; left: -4px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 2px; background: #ffffff; transform: rotate(45deg); }
 .side-tip.show { opacity: 1; visibility: visible; transition-delay: 0s; }
-.side-menu { isolation: isolate; position: fixed; z-index: 80; min-width: 240px; padding: 6px; border: 1px solid var(--lg-edge); border-radius: 16px; background: var(--lg-sheen), var(--lg-fill-solid);
-  -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); box-shadow: var(--lg-rim), var(--lg-shadow); }
+/* v18 rail menu: dark, white items, the current one in the rose pill */
+.side-menu { isolation: isolate; position: fixed; z-index: 80; min-width: 240px; padding: 6px; border: 1px solid var(--lg-dark-edge); border-radius: 14px; background: rgba(17, 20, 24, .96);
+  -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); box-shadow: var(--lg-dark-rim), 6px 10px 28px rgba(0, 0, 0, .32); }
+.side-menu::before { content: ""; position: absolute; z-index: -1; left: -4px; top: 18px; width: 10px; height: 10px; border-radius: 2px; background: rgba(17, 20, 24, .96); transform: rotate(45deg); }
+.side-menu-h { padding: 8px 12px 6px; color: #C3C8CE; font-size: 12px; font-weight: 600; pointer-events: none; user-select: none; }
 
-.side-menu a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; color: var(--ink); font-weight: 560; text-decoration: none; }
-.side-menu a:hover { background: var(--well, #FBEFEF); }
-.side-menu a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--well, #FBEFEF); }
-.side-menu a[aria-current="page"] { background: var(--rose-100, #FEE2E2); color: var(--rose-900, #7F1D1D); font-weight: 650; }
+.side-menu a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; color: #ffffff; font-weight: 560; text-decoration: none; }
+.side-menu a:hover { background: #262B31; }
+.side-menu a:focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; background: #262B31; }
+.side-menu a[aria-current="page"], .side-menu a[aria-current="page"]:hover { background: var(--rose-100, #FEE2E2); color: var(--rose-900, #7F1D1D); font-weight: 650; }
+.side-menu a[aria-current="page"]:focus-visible { outline-color: var(--rose-900, #7F1D1D); }
 @media (max-width: 899px) { .side-tip, .side-menu { display: none; } }
 
 /* ---------------------------------------------------------------- the tab row (narrow screens): the segmented track */

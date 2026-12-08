@@ -142,7 +142,7 @@ const Charts = (() => {
       box.className = "ooda-ghost"; box.setAttribute("aria-hidden", "true");
       Object.assign(box.style, { position: "fixed", left: "0", top: "0", zIndex: "60", pointerEvents: "none", display: "none", whiteSpace: "nowrap",
         font: "13px/1.35 var(--sans, system-ui, sans-serif)", color: "#FFF5F5", background: "rgba(17,20,24,.92)", borderRadius: "8px", padding: "5px 10px",
-        boxShadow: "0 0 0 1px rgba(255,245,245,.28), 0 4px 14px rgba(0,0,0,.28)", fontVariantNumeric: "tabular-nums", willChange: "transform" });
+        boxShadow: "0 0 0 1px rgba(255,245,245,.28), 0 4px 14px rgba(0,0,0,.28)", willChange: "transform" });   // no tabular-nums: it spaces out punctuation in this font
       cross = document.createElement("div");
       cross.className = "ooda-cross"; cross.setAttribute("aria-hidden", "true");
       Object.assign(cross.style, { position: "fixed", left: "0", top: "0", width: "1px", zIndex: "59", pointerEvents: "none", display: "none" });

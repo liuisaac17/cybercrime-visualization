@@ -10,7 +10,8 @@
   GET /api/crime/crypto      DeFiLlama hacks, Ransomwhere payments, OFAC-listed crypto addresses
   GET /api/crime/sanctions   OFAC cyber designations
   GET /api/crime/matches     official breach records that possibly match a leak-site claim
-  GET /api/crime/exploited   CISA KEV additions
+  GET /api/crime/exploited   CISA KEV additions, each with its FIRST EPSS score and percentile when loaded
+  GET /api/crime/advisories  CISA #StopRansomware advisories (code, title, release date, STIX link, linked actors)
 
 Every endpoint takes start/end (YYYY-MM-DD), the dashboard's time window. Each one returns BOTH full-history series
 (named `by_year`, `monthly`, ... : context charts) and `window` figures (facts and tables for the window), plus
@@ -27,6 +28,8 @@ UI says "not loaded yet: run python -m app.crimedata fetch"). Shapes (all keys a
               by_family, by_category, by_region, by_method}}, caveats}
   breaches   {sources, loaded, hhs: {by_year_type, individuals_by_year, mentions_by_year, window: {breaches,
               individuals, by_state, by_location, by_entity_type, by_status}, largest},
+              ca: {total, by_year: [{year, notices}], window: {notices, matched_to_leak_site}, rows: [{id, organization,
+              submitted, breach_dates, started, ended, leak_site_match}]} (California AG notices: no attack type, no residents),
               wa: {by_year_attack, residents_by_year, window: {notices, residents, median_days_identify,
               median_days_notify, by_attack}, largest},
               hibp: {by_year, window: {breaches, accounts, excluded}, data_classes, largest},
@@ -40,7 +43,10 @@ UI says "not loaded yet: run python -m app.crimedata fetch"). Shapes (all keys a
               ransomwhere: {by_year, window, by_family, by_actor}, ofac: {crypto_addresses, designations}}
   sanctions  {sources, loaded, total, by_program, rows}
   matches    {sources, loaded, total, by_dataset, rows}
-  exploited  {sources, loaded, by_year, by_month, window, top_vendors, recent}
+  exploited  {sources, loaded, epss: {model_version, score_date, attribution, url} | null, by_year, by_month, window, top_vendors,
+              recent: [{cve, ..., epss, epss_percentile}]}
+  advisories {sources, loaded, total, window: {advisories, linked_to_actor}, by_year, rows: [{code, title, released, updated, url,
+              stix_url, actor_ids, actors: [{id, name}], in_window}]}
 
 Results are memoised per data version (the leak-site snapshot version plus every crime source's loaded_sha256 and row
 counts), so a window change back and forth costs nothing. Never returned: phishing URLs (JPCERT rows are counts, no URL
@@ -62,8 +68,8 @@ from sqlalchemy.orm import Session
 from . import crimedata
 from . import news_api
 from . import queries as Q
-from .models import (Actor, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, FraudReportStat, HealthBreach,
-                     OrgMatch, PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach,
+from .models import (Actor, Advisory, CaBreach, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, Epss, FraudReportStat,
+                     HealthBreach, OrgMatch, PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach,
                      Vulnerability, Wallet, WalletTx)
 
 DATE = r"^\d{4}-\d{2}-\d{2}$"
@@ -93,6 +99,9 @@ REGISTRY: dict[str, dict] = {
     "hibp-breaches": dict(model=CredentialBreach, date="breach_date", tab="breaches", unit="breaches"),
     "wa-ag-breaches": dict(model=StateBreach, date="submitted", tab="breaches", unit="notices"),
     "sec-8k-105": dict(model=SecDisclosure, date="filed", tab="breaches", unit="filings"),
+    "ca-ag-breaches": dict(model=CaBreach, date="submitted", tab="breaches", unit="notices"),
+    "first-epss": dict(model=Epss, date="score_date", tab="exploited", unit="scores"),
+    "cisa-stopransomware": dict(model=Advisory, date="released", tab="exploited", unit="advisories"),
     "fbi-ic3": dict(model=ComplaintStat, date="year", tab="complaints", unit="yearly figures"),
     "cafc-fraud": dict(model=FraudReportStat, date="month", tab="complaints", unit="monthly figures"),
     "jpcert-phishurl": dict(model=PhishingMonthly, date="month", tab="phishing", unit="brand-months"),
@@ -110,8 +119,9 @@ EXISTING = {
     "cisa-kev": dict(title="CISA Known Exploited Vulnerabilities", tab="exploited", unit="vulnerabilities", layer="knowledge"),
     "ransomwhere": dict(title="Ransomwhere payments", tab="crypto", unit="payments", layer="ledger"),
 }
-EXPECTED_ORDER = ["fbi-ic3", "cafc-fraud", "hhs-ocr-breaches", "wa-ag-breaches", "sec-8k-105", "hibp-breaches", "jpcert-phishurl",
-                  "vcdb", "eurepoc", "defillama-hacks", "ofac-sdn-cyber"]
+EXPECTED_ORDER = ["fbi-ic3", "cafc-fraud", "hhs-ocr-breaches", "wa-ag-breaches", "ca-ag-breaches", "sec-8k-105", "hibp-breaches",
+                  "jpcert-phishurl", "vcdb", "eurepoc", "defillama-hacks", "ofac-sdn-cyber", "first-epss", "cisa-stopransomware"]
+EPSS_ATTRIBUTION = "EPSS by FIRST, https://www.first.org/epss"
 
 
 # ------------------------------------------------------------------ small helpers
@@ -376,6 +386,12 @@ def _family_counts(s: Session, ds_id: str, ds: dict) -> dict[str, int]:
             f = {"Ransomware": "ransomware", "Malware": "malware", "Phishing": "phishing"}.get(a)
             if f:
                 out[f] += 1
+    elif ds_id == "ca-ag-breaches":
+        out["data-breach"] = _count(s, CaBreach)
+    elif ds_id == "first-epss":
+        out["exploitation"] = _count(s, Epss)
+    elif ds_id == "cisa-stopransomware":
+        out["ransomware"] = _count(s, Advisory)
     elif ds_id == "sec-8k-105":
         out["data-breach"] = _count(s, SecDisclosure)     # a leak-site match is a lead, not proof of ransomware: not counted
     elif ds_id == "ofac-sdn-cyber":
@@ -514,6 +530,10 @@ def _headline(s: Session, start: str | None, end: str | None) -> dict:
         h["wa"] = {"notices": n, "residents": int(res)}
     else:
         h["wa"] = None
+    h["ca"] = ({"notices": s.scalar(select(func.count()).select_from(CaBreach).where(*_window_sql(CaBreach.submitted, start, end)))}
+               if _count(s, CaBreach) else None)
+    h["advisories"] = ({"advisories": s.scalar(select(func.count()).select_from(Advisory).where(*_window_sql(Advisory.released, start, end))),
+                        "total": _count(s, Advisory)} if _count(s, Advisory) else None)
     if _count(s, FraudReportStat):
         n, v, loss = s.execute(select(func.coalesce(func.sum(FraudReportStat.reports), 0), func.coalesce(func.sum(FraudReportStat.victims), 0),
                                       func.coalesce(func.sum(FraudReportStat.loss_cad), 0))
@@ -708,14 +728,34 @@ def _sec(s: Session, start, end) -> dict:
                       "actor_name": names.get(r.actor_id) if r.actor_id else None} for r in rows[:300]]}
 
 
+def _ca(s: Session, start, end) -> dict:
+    """California AG notices: how many were filed per year and in the window, and the newest notices. The list carries
+    no attack type and no count of residents, so nothing else is claimed."""
+    if not _count(s, CaBreach):
+        return {"total": 0, "by_year": [], "window": None, "rows": []}
+    subs = [r[0] for r in s.execute(select(CaBreach.submitted)) if r[0]]
+    by_year = Counter(_year(d) for d in subs)
+    q = (select(CaBreach).where(*_window_sql(CaBreach.submitted, start, end))
+         .order_by(CaBreach.submitted.desc(), CaBreach.id))
+    rows = s.scalars(q).all()
+    matched = {m.record_ref for m in s.scalars(select(OrgMatch).where(OrgMatch.dataset == "ca-ag-breaches"))} if _count(s, OrgMatch) else set()
+    return {"total": len(subs), "by_year": [{"year": y, "notices": n} for y, n in sorted(by_year.items()) if y],
+            "window": {"notices": len(rows), "matched_to_leak_site": sum(1 for r in rows if r.id in matched)},
+            "rows": [{"id": r.id, "organization": r.organization, "submitted": r.submitted, "breach_dates": r.breach_dates,
+                      "started": r.started, "ended": r.ended, "leak_site_match": r.id in matched} for r in rows[:300]]}
+
+
 def _breaches(s: Session, start, end, include_flagged: bool) -> dict:
-    hhs, wa, hibp, sec = _hhs(s, start, end), _wa(s, start, end), _hibp(s, start, end, include_flagged), _sec(s, start, end)
+    hhs, wa, hibp, sec, ca = (_hhs(s, start, end), _wa(s, start, end), _hibp(s, start, end, include_flagged), _sec(s, start, end),
+                              _ca(s, start, end))
     loaded = {"hhs-ocr-breaches": hhs["window"] is not None, "wa-ag-breaches": wa["window"] is not None,
-              "hibp-breaches": hibp["window"] is not None, "sec-8k-105": sec["window"] is not None}
-    return {"sources": [k for k, v in loaded.items() if v] or list(loaded), "loaded": loaded, "hhs": hhs, "wa": wa, "hibp": hibp, "sec": sec,
-            "fetch_hint": FETCH_HINT,
+              "ca-ag-breaches": ca["window"] is not None, "hibp-breaches": hibp["window"] is not None, "sec-8k-105": sec["window"] is not None}
+    return {"sources": [k for k, v in loaded.items() if v] or list(loaded), "loaded": loaded, "hhs": hhs, "wa": wa, "ca": ca, "hibp": hibp,
+            "sec": sec, "fetch_hint": FETCH_HINT,
             "caveats": ["HHS lists breaches of health information affecting 500 or more people; descriptions exist for archived cases only.",
                         "Washington notices cover breaches affecting 500 or more Washington residents; the figures are residents, not all victims.",
+                        "California notices are filed when more than 500 California residents are affected; the list gives only the organisation and the dates, "
+                        "so California counts notices, not people.",
                         "Have I Been Pwned counts accounts, which overlap between breaches: the same person appears in many. "
                         "Breaches marked fabricated or spam lists are left out unless include_flagged is set.",
                         "An SEC 8-K Item 1.05 filing is a company's own materiality statement; companies that judge an incident immaterial file nothing."]}
@@ -1069,7 +1109,7 @@ def _matches(s: Session, start, end) -> dict:
     rows = s.scalars(select(OrgMatch).where(*_window_sql(OrgMatch.claim_date, start, end))
                      .order_by(OrgMatch.claim_date.desc(), OrgMatch.id)).all()
     by = Counter(r.dataset for r in rows)
-    return {"sources": sorted(by) or ["hhs-ocr-breaches", "wa-ag-breaches", "sec-8k-105"], "loaded": {"crime_org_matches": True},
+    return {"sources": sorted(by) or ["hhs-ocr-breaches", "wa-ag-breaches", "ca-ag-breaches", "sec-8k-105"], "loaded": {"crime_org_matches": True},
             "total": len(rows), "by_dataset": [{"dataset": k, "matches": v} for k, v in by.most_common()], "note": MATCH_NOTE,
             "rows": [{"dataset": r.dataset, "record_ref": r.record_ref, "record_name": r.record_name, "record_date": r.record_date,
                       "victim_id": r.victim_id, "victim_title": r.victim_title, "claim_date": r.claim_date, "actor_id": r.actor_id,
@@ -1078,9 +1118,26 @@ def _matches(s: Session, start, end) -> dict:
 
 
 # ================================================================== exploited
+def epss_for(s: Session, cves) -> dict[str, dict]:
+    """{CVE id: {epss, percentile}} for the CVEs that have a FIRST EPSS score (probability and percentile, both 0..1)."""
+    ids = {c.upper() for c in cves if c}
+    if not ids or not _has(s, Epss):
+        return {}
+    return {e.cve: {"epss": e.epss, "percentile": e.percentile}
+            for e in s.scalars(select(Epss).where(Epss.cve.in_(ids)))}
+
+
+def epss_meta(s: Session) -> dict | None:
+    """Which model and day the loaded EPSS scores are from, with the attribution FIRST asks for; None when not loaded."""
+    if not _count(s, Epss):
+        return None
+    mv, day = s.execute(select(Epss.model_version, Epss.score_date).limit(1)).one()
+    return {"model_version": mv, "score_date": day, "attribution": EPSS_ATTRIBUTION, "url": "https://www.first.org/epss"}
+
+
 def _exploited(s: Session, start, end) -> dict:
     if not _count(s, Vulnerability):
-        return {"sources": ["cisa-kev"], "loaded": {"cisa-kev": False}, "by_year": [], "by_month": [], "window": None, "top_vendors": [],
+        return {"sources": ["cisa-kev"], "loaded": {"cisa-kev": False, "first-epss": False}, "epss": None, "by_year": [], "by_month": [], "window": None, "top_vendors": [],
                 "recent": [], "fetch_hint": FETCH_HINT}
     rows = s.execute(select(Vulnerability.cve, Vulnerability.vendor, Vulnerability.product, Vulnerability.name, Vulnerability.kev_added,
                             Vulnerability.kev_ransomware).where(Vulnerability.kev_added.is_not(None))).all()
@@ -1094,17 +1151,46 @@ def _exploited(s: Session, start, end) -> dict:
     vend = Counter(r.vendor for r in win if r.vendor)
     vend_all = Counter(r.vendor for r in rows if r.vendor)
     recent = sorted(win, key=lambda r: r.kev_added, reverse=True)[:15]
-    return {"sources": ["cisa-kev"], "loaded": {"cisa-kev": True},
+    scores = epss_for(s, [r.cve for r in recent])
+    meta = epss_meta(s)
+    return {"sources": ["cisa-kev"] + (["first-epss"] if meta else []), "loaded": {"cisa-kev": True, "first-epss": bool(meta)}, "epss": meta,
             "by_year": [{"year": y, "added": v[0], "ransomware_known": v[1]} for y, v in sorted(yr.items())],
             "by_month": [{"month": m, "added": n} for m, n in sorted(mo.items())],
             "window": {"added": len(win), "ransomware_known": sum(1 for r in win if r.kev_ransomware == "Known")},
             "top_vendors": [{"vendor": k, "added": v} for k, v in vend.most_common(12)],
             "top_vendors_all": [{"vendor": k, "added": v} for k, v in vend_all.most_common(12)],
             "recent": [{"cve": r.cve, "vendor": r.vendor, "product": r.product, "name": r.name, "kev_added": r.kev_added,
-                        "ransomware": r.kev_ransomware, "url": f"https://nvd.nist.gov/vuln/detail/{r.cve}"} for r in recent],
+                        "ransomware": r.kev_ransomware, "url": f"https://nvd.nist.gov/vuln/detail/{r.cve}",
+                        "epss": scores.get(r.cve, {}).get("epss"), "epss_percentile": scores.get(r.cve, {}).get("percentile")} for r in recent],
             "fetch_hint": FETCH_HINT,
             "caveats": ["KEV lists vulnerabilities CISA has evidence of being exploited; 'known ransomware use' is CISA's own flag and is updated later, "
-                        "so recent additions are under-flagged."]}
+                        "so recent additions are under-flagged.",
+                        "EPSS is FIRST's modelled probability of exploitation in the next 30 days, re-scored daily: a prediction, not evidence. "
+                        "EPSS by FIRST, https://www.first.org/epss"]}
+
+
+# ================================================================== advisories
+def _advisory_row(a, names: dict[str, str]) -> dict:
+    ids = list(a.actor_ids or [])
+    return {"code": a.code, "title": a.title, "released": a.released, "updated": a.updated, "url": _http(a.url),
+            "stix_url": _http(a.stix_url), "actor_ids": ids, "actors": [{"id": i, "name": names.get(i, i)} for i in ids]}
+
+
+def _advisories(s: Session, start, end) -> dict:
+    if not _count(s, Advisory):
+        return {"sources": ["cisa-stopransomware"], "loaded": {"cisa-stopransomware": False}, "total": 0, "window": None, "by_year": [],
+                "rows": [], "fetch_hint": FETCH_HINT}
+    names = _actor_names(s)
+    rows = s.scalars(select(Advisory).order_by(Advisory.released.desc(), Advisory.code)).all()
+    win = [r for r in rows if _inwin(r.released, start, end)]
+    by_year = Counter(_year(r.released) for r in rows)
+    return {"sources": ["cisa-stopransomware"], "loaded": {"cisa-stopransomware": True}, "total": len(rows),
+            "window": {"advisories": len(win), "linked_to_actor": sum(1 for r in win if r.actor_ids)},
+            "by_year": [{"year": y, "advisories": n} for y, n in sorted(by_year.items()) if y],
+            "rows": [{**_advisory_row(r, names), "in_window": _inwin(r.released, start, end)} for r in rows],
+            "fetch_hint": FETCH_HINT,
+            "caveats": ["CISA's #StopRansomware page also lists advisories that are not about ransomware. An advisory is linked to an actor only "
+                        "when the title names the actor exactly (name or alias); most advisories name no single group and stay unlinked."]}
 
 
 # ================================================================== for api.py: claims, actor profile, timeline
@@ -1147,7 +1233,11 @@ def official_lane(s: Session, start: str, end: str, actor: str | None = None) ->
 def actor_extras(s: Session, actor_id: str, start: str | None, end: str | None) -> dict:
     """Crime-statistics facts about one actor, for its profile."""
     out: dict = {"sanctions": [], "political_incidents": None, "crypto_hacks": None, "sec_filings": [], "official_matches": [],
-                 "payments_by_year": []}
+                 "payments_by_year": [], "advisories": []}
+    if _count(s, Advisory):
+        names = _actor_names(s)
+        out["advisories"] = [_advisory_row(a, names) for a in s.scalars(select(Advisory).order_by(Advisory.released.desc()))
+                             if actor_id in (a.actor_ids or [])]
     if _count(s, Sanction):
         out["sanctions"] = [{"uid": r.uid, "name": r.name, "kind": r.kind, "programs": r.programs or [], "linked_to": (r.linked_to or [])[:6],
                              "countries": r.countries or [], "crypto_addresses": len(r.crypto_addresses or []), "remarks": _trim(r.remarks, 300)}
@@ -1229,6 +1319,10 @@ def make_router(db, cached=None) -> APIRouter:
     @r.get("/matches")
     def matches(w=Depends(window), s: Session = Depends(db)):
         return memo(s, ("matches", *w), lambda: _matches(s, *w))
+
+    @r.get("/advisories")
+    def advisories(w=Depends(window), s: Session = Depends(db)):
+        return memo(s, ("advisories", *w), lambda: _advisories(s, *w))
 
     @r.get("/exploited")
     def exploited(w=Depends(window), s: Session = Depends(db)):
