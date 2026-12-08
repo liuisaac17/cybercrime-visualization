@@ -22,7 +22,7 @@ pw = pytest.importorskip("playwright.sync_api")
 BACKEND = Path(__file__).resolve().parents[1]
 BUNDLED = BACKEND.parent / "db" / "cti.sqlite"
 PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "crime", "sources"]
-CRIME_TABS = ["", "complaints", "breaches", "phishing", "attacks", "crypto", "matches", "sources"]
+CRIME_TABS = ["", "complaints", "breaches", "phishing", "attacks", "crypto", "exploited", "matches", "sources"]
 
 
 @pytest.fixture(scope="module")
@@ -1272,15 +1272,24 @@ def test_sidebar_collapses_to_icons_and_remembers(base_url, browser):
     _until(lambda: abs(page.locator(".sidebar").bounding_box()["width"] - 72) <= 2, 5)
     assert page.locator("nav.pages").get_by_role("link", name="Overview").count() == 1    # labels stay the accessible names
     crime = page.locator('nav.pages a[data-page="crime"]')
-    crime.hover()
+    graph = page.locator('nav.pages a[data-page="graph"]')
+    graph.hover()
     tip = page.locator("#side-tip[role='tooltip']")
     tip.wait_for(state="visible")
-    assert "Crime statistics" in tip.inner_text()
-    tb, cb = tip.bounding_box(), crime.bounding_box()
+    assert "Graph" in tip.inner_text()
+    tb, cb = tip.bounding_box(), graph.bounding_box()
     assert tb["x"] >= cb["x"] + cb["width"]                                            # to the right of the rail
-    crime.click()
+    crime.hover()                                                                      # hover: its tooltip, like every icon
+    _until(lambda: "Crime statistics" in tip.inner_text(), 5)
     menu = page.locator("#crime-menu[role='menu']")
+    page.wait_for_timeout(400)
+    assert not menu.is_visible()
+    crime.click()                                                                      # click: the rail menu, focus inside
     menu.wait_for(state="visible")
+    assert menu.locator(".side-menu-h").inner_text().strip() == "Crime statistics"
+    assert menu.locator(".side-menu-h").evaluate("e => getComputedStyle(e).textTransform") != "uppercase"
+    assert page.evaluate("document.activeElement.getAttribute('role')") == "menuitem"
+    cb = crime.bounding_box()
     assert menu.get_by_role("menuitem").count() >= 6 and menu.bounding_box()["x"] >= cb["x"] + cb["width"]
     page.keyboard.press("Escape")
     menu.wait_for(state="hidden")
@@ -1584,6 +1593,7 @@ def test_bluf_in_the_intelligence_community_form(base_url, browser):
     for w, q in (({"start": "2025-11-28", "end": "2026-11-27"}, WIN), ({"start": "2026-08-30", "end": "2026-11-27"}, "?start=2026-08-30&end=2026-11-27")):
         _open(page, f"{base_url}/#/overview{q}")
         box = page.locator("section.bluf")
+        _until(lambda: page.locator(".fx-decrypt-ov").count() == 0, 3)              # the Decrypt overlay (a hidden copy) has finished
         assert box.locator(".tlp").inner_text().strip() == "TLP:CLEAR"
         assert box.locator(".bluf-asof time").get_attribute("datetime") == w["end"]
         assert box.locator(".bluf-text").inner_text().strip().startswith("BLUF:")
@@ -1702,3 +1712,155 @@ def test_sound_effects_one_per_gesture_and_a_switch(base_url, browser):
     assert log() == [], log()                                                         # Sound off: silence
     assert page.evaluate("document.documentElement.scrollWidth") <= 1441
     ctx.close()
+
+
+
+# ---------------------------------------------------------------- v18: sidebar keyboard (Ctrl+B, arrow keys)
+def test_sidebar_ctrl_b_and_arrow_keys(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    coll = lambda: page.evaluate("document.documentElement.classList.contains('sb-collapsed')")
+    assert "Control+B" in (page.get_attribute("#side-toggle", "aria-keyshortcuts") or "")
+    page.locator('nav.pages a[data-page="overview"]').focus()
+    page.keyboard.press("Control+b")
+    _until(coll, 5)
+    page.keyboard.press("Control+b")
+    _until(lambda: not coll(), 5)
+    page.focus("#find")
+    page.keyboard.press("Control+b")
+    page.wait_for_timeout(300)
+    assert not coll()                                                                  # ignored while typing
+    page.locator('nav.pages a[data-page="overview"]').focus()
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.dataset.page") == "news"
+    page.keyboard.press("End")
+    last = page.evaluate("document.activeElement.dataset.page")
+    page.keyboard.press("Home")
+    assert page.evaluate("document.activeElement.dataset.page") == "overview" and last != "overview"
+    page.locator('nav.pages a[data-page="crime"]').focus()
+    page.keyboard.press("ArrowRight")
+    assert page.get_attribute("#crime-disc", "aria-expanded") == "true"
+    assert page.evaluate("document.activeElement.classList.contains('nsub')")
+    page.keyboard.press("ArrowLeft")
+    assert page.get_attribute("#crime-disc", "aria-expanded") == "false"
+    assert page.evaluate("document.activeElement.dataset.page") == "crime"
+    page.close()
+
+
+# ---------------------------------------------------------------- v18: the exploded pipeline view on Sources & pipeline
+def test_sources_exploded_view(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/sources{WIN}")
+    sec = page.locator("section.exploded")
+    assert sec.count() == 1
+    assert page.locator("section.window").is_hidden()                                 # Sources takes no time window
+    assert sec.locator(".xp-stage").get_attribute("aria-hidden") == "true"
+    labels = sec.locator("ol.xp-labels > li")
+    assert labels.count() == 6                                                         # v18 round 2: a cover over five plates
+    heads = [t.strip() for t in sec.locator("ol.xp-labels > li h3").all_inner_texts()]
+    for want in ("Security, access and licences", "Dashboard and API", "Knowledge graph", "STIX 2.1 standardizer", "Sources", "Infrastructure"):
+        assert any(want in t for t in heads), (want, heads)
+    assert not heads[0].startswith("0")                                                # the cover is not "layer 0"
+    for i in range(6):
+        n = labels.nth(i).locator("button[aria-expanded]").count()
+        assert 3 <= n <= 4, (i, n)
+    meta = httpx.get(f"{base_url}/api/meta").json()
+    assert f"{meta['claims']:,}" in labels.nth(1).inner_text()                       # real figures, not placeholders
+    btn = labels.nth(1).locator("button[aria-expanded]").first
+    panel = page.locator("#" + btn.get_attribute("aria-controls"))
+    assert btn.get_attribute("aria-expanded") == "false" and panel.is_hidden()
+    btn.click()
+    assert btn.get_attribute("aria-expanded") == "true" and panel.is_visible()
+    btn.click()
+    assert btn.get_attribute("aria-expanded") == "false" and panel.is_hidden()
+    stripes = page.evaluate("""[...document.querySelectorAll('section.exploded *')].filter(e => parseFloat(getComputedStyle(e).borderLeftWidth) >= 2
+        && getComputedStyle(e).borderLeftStyle !== 'none' && !e.closest('[aria-hidden="true"]')).length""")
+    assert stripes == 0                                                                # no coloured left stripes
+    bad = page.evaluate("""[...document.querySelectorAll('section.exploded *')].filter(e => { const s = getComputedStyle(e);
+        return s.textTransform === 'uppercase' || parseFloat(s.letterSpacing) > 0.5; }).map(e => e.className).slice(0, 5)""")
+    assert bad == [], bad
+    assert page.locator("#layers-detail").count() == 0                                # the detail now lives in the disclosures
+    top = sec.bounding_box()["y"]
+    assert top < 900, top                                                              # the stage is in view when the page opens
+    page.close()
+    phone = browser.new_page(viewport={"width": 375, "height": 812})
+    _open(phone, f"{base_url}/#/sources{WIN}")
+    assert phone.locator("section.exploded .xp-stage").is_hidden() and phone.locator("section.exploded .xp-card").first.is_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 376
+    phone.close()
+
+
+# ---------------------------------------------------------------- v19: surging now, claimed more than once, lifelines
+def test_surging_and_repeat_panels_match_the_api(base_url, browser):
+    w = {"start": "2025-11-28", "end": "2026-11-27"}
+    surge = httpx.get(f"{base_url}/api/insights/surge", params=w).json()
+    rep = httpx.get(f"{base_url}/api/insights/repeat-victims", params={**w, "limit": 50}).json()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/overview{WIN}")
+    cols = page.locator(".surge-col")
+    assert cols.count() == 3
+    names = page.locator(".surge-col").first.locator(".surge-name").all_inner_texts()
+    want = [r.get("label") or r["key"] for r in surge["rows"]["actor"]]
+    assert sorted(n.strip() for n in names) == sorted(want), (names, want)
+    for r in surge["rows"]["actor"]:
+        if r["ratio"] is None:                                                         # no baseline: new or returning, never "x inf"
+            row = page.locator(".surge-col").first.locator("li", has_text=r.get("label") or r["key"])
+            assert "none in the 12 weeks before" in row.inner_text()
+    take = page.locator(".repeat-take").inner_text()
+    assert f"{rep['total']:,}" in take and "two or more groups" in take
+    page.close()
+
+
+def test_insights_panels_fail_soft(base_url, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.route("**/api/insights/**", lambda route: route.fulfill(status=500, body="boom"))
+    _open(page, f"{base_url}/#/overview{WIN}")
+    assert page.locator(".surge-col").count() == 0 and page.locator("#hero .hero-num").count() == 1
+    _open(page, f"{base_url}/#/actors{WIN}")
+    assert page.locator(".ll-list").count() == 0 and page.locator("#main").inner_text().strip()
+    page.close()
+
+
+def test_lifelines_panel(base_url, browser):
+    data = httpx.get(f"{base_url}/api/insights/lifelines", params={"limit": 40}).json()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    _open(page, f"{base_url}/#/actors{WIN}")
+    rows = page.locator(".ll-list > li")
+    assert rows.count() == len(data["rows"]) == 40
+    quiet = sum(1 for r in data["rows"] if r["status"] == "quiet")
+    page.locator('[data-ll="quiet"]').click()
+    _until(lambda: page.locator(".ll-list > li:visible").count() == quiet, 5)
+    page.locator('[data-ll="all"]').click()
+    first = rows.first.locator("a").first
+    first.hover()
+    text = page.locator(".ll-readout").inner_text()
+    assert re.search(r": [\d,]+ claims, first ", text) and " ," not in text and " ." not in text, text   # reads as prose
+    assert "rebrand" not in page.locator("#main").inner_text().lower().replace("not a confirmed rebrand", "")
+    page.close()
+
+
+# ---------------------------------------------------------------- v19: EPSS, CISA advisories, California notices (verified open data)
+def test_new_open_datasets_on_screen(base_url, browser):
+    ex = httpx.get(f"{base_url}/api/crime/exploited", params={"start": "2025-11-28", "end": "2026-11-27"}).json()
+    adv = httpx.get(f"{base_url}/api/crime/advisories", params={"start": "2000-01-01", "end": "2030-01-01"}).json()
+    br = httpx.get(f"{base_url}/api/crime/breaches", params={"start": "2025-11-28", "end": "2026-11-27"}).json()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(15_000)
+    if ex.get("epss"):
+        _open(page, f"{base_url}/#/crime/exploited{WIN}")
+        text = page.locator("#main").inner_text()
+        assert "Exploit probability (EPSS)" in text and "EPSS by FIRST" in text and ex["epss"]["model_version"] in text
+        assert page.locator('#main a[href="https://www.first.org/epss"]').count() >= 1
+    linked = [r for r in adv.get("rows", []) if r.get("actor_ids")]
+    if linked:
+        r = linked[0]
+        _open(page, f"{base_url}/#/actors/{r['actor_ids'][0]}{WIN}")
+        assert r["code"] in page.locator("#main").inner_text()
+    if br.get("ca", {}).get("total"):
+        _open(page, f"{base_url}/#/crime/breaches{WIN}")
+        assert "California" in page.locator("#main").inner_text()
+    page.close()

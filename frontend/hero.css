@@ -1,10 +1,12 @@
-/* v14: Crimson Rose. A rounded crimson box, one light from the top-left, a rose ribbon, a frosted dock on crimson.
+/* v18: one fixed key light straight above the figure: the background falls off top to bottom (180deg), the shadows fall straight down,
+   the text follows the pointer (depth follow, js/hero.js).
+   v14: Crimson Rose. A rounded crimson box, one light from the top-left, a rose ribbon, a frosted dock on crimson.
    v13: the Overview hero. One number edge to edge, one extruded ribbon centred on it, four corner specs, one frosted dock.
-   The light comes from the top-left and falls to the bottom-right: a linear falloff behind, shadows down-right. No radial gradients, no blur glows. */
+   The light comes from above and falls straight down: a linear falloff behind, shadows straight down. No radial gradients, no blur glows. */
 .hero { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto auto auto auto; column-gap: 24px; row-gap: 8px;
   padding: 28px 24px 32px; position: relative; overflow: hidden;
   margin: 16px 24px 24px; border-radius: 28px;
-  background: linear-gradient(122deg, #9B2626 0%, #7F1D1D 46%, #5E1515 100%); color: #FFF5F5; }
+  background: linear-gradient(180deg, #9B2626 0%, #7F1D1D 46%, #5E1515 100%); color: #FFF5F5; }
 .hero.hidden { display: none; }
 /* v16: every child sits above the WebGL canvas (agent G's canvas.hero-gl, z-index 0). Low specificity, so the rules below can raise one. */
 .hero > :where(:not(.hero-gl)) { position: relative; z-index: 1; }
@@ -29,9 +31,9 @@
 .hero-line { display: block; max-width: 32ch; margin-top: 30px; font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.2; color: #FEE2E2; }
 .hero-date { color: #FDE68A; }
 
-/* v15: the ribbon is in the flow, under the number: 60% of the hero's inner width, centred, nothing over the digits. Its shadow falls down-right. */
+/* v15: the ribbon is in the flow, under the number: 60% of the hero's inner width, centred, nothing over the digits. Its shadow falls straight down. */
 .hero-obj { display: block; position: relative; width: var(--ink-w, 60%); height: clamp(56px, 9vw, 120px); margin: calc(var(--num-size, 100px) * .125 + 14px) 0 0; z-index: 2; overflow: visible; pointer-events: none;
-  filter: drop-shadow(16px 20px 18px rgba(30, 4, 4, .40)); }
+  filter: drop-shadow(0 22px 18px rgba(30, 4, 4, .40)); }
 
 .hero-spec { margin: 0; position: relative; z-index: 1; }
 .hero-spec dt { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #FECACA; font-variant-numeric: normal; }
@@ -52,10 +54,10 @@
 
 .hero-dock { grid-column: 4 / 10; grid-row: 4; align-self: end; justify-self: center; display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 5px; max-width: 100%;
   border-radius: 16px; -webkit-backdrop-filter: var(--lg-blur, blur(22px) saturate(180%)); backdrop-filter: var(--lg-blur, blur(22px) saturate(180%));
-  /* v14 Liquid Glass, crimson: a rose fill over the hero, sheen at half strength (second background layer), a down-right shadow */
-  background: linear-gradient(135deg, rgba(255, 255, 255, .30) 0%, rgba(255, 255, 255, .05) 34%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, .07) 100%), var(--lg-rose-fill, rgba(255, 245, 245, .12));
+  /* v14 Liquid Glass, crimson: a rose fill over the hero, sheen at half strength (second background layer), a shadow straight down */
+  background: linear-gradient(180deg, rgba(255, 255, 255, .30) 0%, rgba(255, 255, 255, .05) 34%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, .07) 100%), var(--lg-rose-fill, rgba(255, 245, 245, .12));
   border: 1px solid rgba(255, 245, 245, .28);
-  box-shadow: var(--lg-rose-rim, inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 0 0 1px rgba(255, 245, 245, .22)), 8px 12px 28px rgba(30, 4, 4, .35); position: relative; z-index: 3; isolation: isolate; }
+  box-shadow: var(--lg-rose-rim, inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 0 0 1px rgba(255, 245, 245, .22)), 0 14px 28px rgba(30, 4, 4, .35); position: relative; z-index: 3; isolation: isolate; }
 /* v16: with the WebGL glass (agent G draws the lens under the dock) the CSS glass is off */
 .hero.has-gl .hero-dock { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
 @media (prefers-reduced-transparency: reduce) { .hero-dock { background: #7F1D1D; -webkit-backdrop-filter: none; backdrop-filter: none; } }
@@ -92,7 +94,7 @@
   .hero-spec.tr { grid-column: 6 / 13; }
   .hero { padding: 20px 14px; margin: 12px 12px 20px; border-radius: 22px; }
   .hero-spec dd { font-size: 24px; }
-  .hero-obj { filter: drop-shadow(8px 10px 10px rgba(30, 4, 4, .40)); }
+  .hero-obj { filter: drop-shadow(0 11px 10px rgba(30, 4, 4, .40)); }
 }
 /* very narrow phones: the five dock buttons wrap rather than push the page sideways */
 @media (max-width: 380px) { .hero-dock { flex-wrap: wrap; justify-content: flex-start; } }

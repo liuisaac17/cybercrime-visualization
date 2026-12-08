@@ -1,0 +1,46 @@
+/* v19 Lifelines (Actors list): rows of month cells on a shared axis. Strips are drawn in pixels by js/lifelines.js. */
+.ll-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.ll-bar .seg { margin: 0; }
+.ll-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.ll-key { display: inline-flex; align-items: center; gap: 4px; }
+.ll-sw { display: inline-block; width: 14px; height: 10px; background: var(--ink); }
+.ll-sw.s1 { opacity: .12; } .ll-sw.s2 { opacity: .35; } .ll-sw.s3 { opacity: .65; } .ll-sw.s4 { opacity: 1; }
+.ll-readout { min-height: 20px; margin: 8px 0 4px; font-size: 13px; color: var(--ink); }
+.ll-list { list-style: none; margin: 0; padding: 0; }
+.ll-axis-row, .ll-row { display: grid; grid-template-columns: auto minmax(120px, 200px) 78px minmax(0, 1fr) 56px; align-items: center; column-gap: 10px; }
+.ll-axis-row { height: 20px; }
+.ll-axis svg, .ll-strip svg { display: block; }
+.ll-yr { font-size: 11px; fill: var(--muted); }
+.ll-tick-ax { stroke: var(--axis); stroke-width: 1; }
+.ll-row { position: relative; min-height: 30px; padding: 3px 4px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.ll-row:hover { background: var(--well); }
+.ll-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; background: var(--well); }
+.ll-g { align-self: stretch; position: relative; min-height: 22px; }
+.ll-gsvg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.ll-br { stroke: var(--axis); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ll-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-row:hover .ll-name, .ll-row:focus-visible .ll-name { text-decoration: underline; }
+.ll-strip { display: block; min-width: 0; height: 22px; }
+.ll-cell { fill: var(--ink); }
+.ll-span { stroke: var(--axis); stroke-width: 1; opacity: .5; }
+.ll-tick { stroke: var(--rose-900); stroke-width: 2; }
+.ll-tick.last { stroke-dasharray: 3 2; }
+.ll-n { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ll-chip { display: inline-flex; align-items: center; gap: 5px; justify-self: start; padding: 0 8px; min-height: 22px; border: 1px solid; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ll-chip::before { font-size: 11px; line-height: 1; }
+.ll-chip.st-new { color: #104281; background: #e3edf9; border-color: #104281; } .ll-chip.st-new::before { content: "\2726"; }
+.ll-chip.st-active { color: #7f1d1d; background: #fee2e2; border-color: #7f1d1d; } .ll-chip.st-active::before { content: "\25CF"; }
+.ll-chip.st-quiet { color: #5a4700; background: #fdf3d4; border-color: #5a4700; } .ll-chip.st-quiet::before { content: "\25D0"; }
+.ll-chip.st-gone { color: #454b52; background: #f1eeee; border-color: #454b52; border-style: dashed; } .ll-chip.st-gone::before { content: "\2715"; }
+.ll-note { margin-top: 10px; }
+@media (max-width: 639px) {
+  .ll-axis-row { grid-template-columns: auto 1fr; }
+  .ll-axis-name, .ll-axis-chip, .ll-axis-n { display: none; }
+  .ll-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "g name chip" "g strip strip"; row-gap: 2px; padding: 5px 4px; }
+  .ll-row .ll-g { grid-area: g; } .ll-row .ll-name { grid-area: name; } .ll-row .ll-chip { grid-area: chip; } .ll-row .ll-strip { grid-area: strip; } .ll-row .ll-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* the ghost readout is prose: tabular figures space out the punctuation in this typeface */
+/* v19: CISA advisory markers: an ink diamond with a white edge, at the advisory's release month */
+.ll-adv { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+.ll-keydia { display: block; flex: none; }
+.ll-legend .ll-key { white-space: nowrap; }

@@ -10,10 +10,17 @@ App.pages.actors = {
 
   async directory(main, st) {
     const { h, fmt, api, win, href } = App;
-    const res = await api("/actors", win());
+    // v19 lifelines: whole history (not windowed), bulk-aware; the page still loads if this endpoint is unavailable
+    const [res, life] = await Promise.all([api("/actors", win()),
+      App.lifelines ? api("/insights/lifelines", { limit: 40, ...(App.bulkExcluded() ? { bulk: "exclude" } : {}) }).catch(() => null) : null]);
     main.replaceChildren();
     App.head(main, `${fmt.int(res.rows.filter((r) => r.claims).length)} groups posted claims in the window`,
       `Each row is one actor after entity resolution: leak-site names from different crawlers, MITRE ATT&CK groups and software, MISP families, the Ransomware Tool/Vulnerability Matrices and names used in news are merged when the evidence says they are the same. ${fmt.int(res.total)} actors in all.`);
+    if (life && life.rows && life.rows.length) {
+      const lgrid = h("div", { class: "grid" });
+      main.appendChild(lgrid);
+      App.lifelines.panel(lgrid, life);
+    }
     // The filter pill (facets.js), applied in the browser: the whole directory is fetched once. Counts follow the same rule as
     // the server's facets: each facet counts the rows that pass the search and every OTHER facet's ticks, not its own.
     const FACETS = [
@@ -124,16 +131,26 @@ App.pages.actors = {
       pt.body.appendChild(h("div", { class: "ttp" }, [...byC.entries()].map(([c, ts]) => h("section", {}, h("h4", { text: c }),
         h("ul", {}, ts.map((t) => h("li", { title: t.sources.join(", ") }, h("b", { text: t.name }))))))));
     }
-    const pv = Charts.panel(grid, { title: "Vulnerabilities exploited", span: 6,
-      note: "From the Ransomware Vulnerability Matrix, with CISA KEV status." });
-    if (a.cves.length) Charts.renderTable(pv.body, { rows: a.cves, initialSort: { key: "cve", dir: -1 }, columns: [
+    // v19: exploit probability (FIRST EPSS) for each CVE; the model version and date come with /crime/exploited
+    const epssMeta = a.cves.some((c) => c.epss != null) ? await api("/crime/exploited", win()).then((r) => r.epss).catch(() => null) : null;
+    const epssPct = (v) => (v > 0 && v < 0.0005 ? "<0.1%" : `${(v * 100).toFixed(1)}%`);
+    const epssTop = (p) => (p == null ? null : `top ${Math.max(1, Math.ceil((1 - p) * 100 - 1e-9))}%`);
+    const epssCol = { key: "epss_s", label: "Exploit probability (EPSS)", align: "r", cls: "nowrap",
+      render: (c) => (c.epss == null ? h("span", { class: "muted", text: "not scored" })
+        : h("span", {}, epssPct(c.epss), epssTop(c.epss_percentile) ? h("small", { class: "muted", text: ` ${epssTop(c.epss_percentile)}` }) : null)) };
+    const pv = Charts.panel(grid, { title: "Vulnerabilities exploited", span: 12,
+      note: "From the Ransomware Vulnerability Matrix, with CISA KEV status and FIRST's exploit probability (EPSS)." });
+    if (a.cves.length) Charts.renderTable(pv.body, { rows: a.cves.map((c) => ({ ...c, epss_s: c.epss == null ? -1 : c.epss })), initialSort: { key: "cve", dir: -1 }, columns: [
       { key: "cve", label: "CVE", cls: "nowrap", render: (c) => h("a", { href: href("graph", "", { node: `cve:${c.cve}` }), text: c.cve }) },
       { key: "vendor", label: "Vendor" }, { key: "product", label: "Product" },
       { key: "kev_added", label: "In KEV since", fmt: fmt.date, cls: "nowrap" },
-      { key: "kev_ransomware", label: "CISA ransomware flag", render: (c) => c.kev_ransomware ? h("span", { class: `tag ${c.kev_ransomware === "Known" ? "kev" : ""}`, text: c.kev_ransomware }) : "—" }] });
+      { key: "kev_ransomware", label: "CISA ransomware flag", render: (c) => c.kev_ransomware ? h("span", { class: `tag ${c.kev_ransomware === "Known" ? "kev" : ""}`, text: c.kev_ransomware }) : "—" },
+      epssCol] });
     else pv.body.appendChild(h("p", { class: "empty", text: "None recorded." }));
+    if (a.cves.length) pv.el.querySelector(".panel-inner").appendChild(h("p", { class: "source" }, "Exploit probabilities: ", App.extLink("https://www.first.org/epss", "EPSS by FIRST"),
+      epssMeta ? ` (model ${epssMeta.model_version}, scored ${fmt.date(epssMeta.score_date)})` : ""));
 
-    const pi = Charts.panel(grid, { title: "Indicators of compromise", span: 6,
+    const pi = Charts.panel(grid, { title: "Indicators of compromise", span: 12,
       note: a.indicators.total ? `${fmt.int(a.indicators.total)} from malware-analysis reports: ${Object.entries(a.indicators.by_type).map(([k, v]) => `${fmt.int(v)} ${k}`).join(", ")}.`
         : "None linked yet. With a free abuse.ch key, update.bat adds ThreatFox IoCs." });
     if (a.indicators.sample.length) Charts.renderTable(pi.body, { rows: a.indicators.sample, sortable: false, columns: [
@@ -169,6 +186,16 @@ App.pages.actors = {
     const cr = a.crime || {};
     const credit = (text) => h("p", { class: "source", text });
     const money = (n) => (n == null ? "—" : n >= 1e9 ? `$${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)} million` : fmt.usd(n));
+    if (cr.advisories && cr.advisories.length) {
+      const pg = Charts.panel(grid, { title: "Government advisories", span: 12,
+        note: `${fmt.plural(cr.advisories.length, "CISA #StopRansomware advisory names", "CISA #StopRansomware advisories name")} this group in its title.` });
+      Charts.renderTable(pg.body, { rows: cr.advisories, initialSort: { key: "released", dir: -1 }, caption: "Government advisories naming this group", columns: [
+        { key: "code", label: "Advisory", cls: "nowrap", render: (r) => App.extLink(r.url, r.code) },
+        { key: "title", label: "Title", render: (r) => App.extLink(r.url, r.title) },
+        { key: "released", label: "Released", fmt: fmt.date, cls: "nowrap" },
+        { key: "updated", label: "Updated", cls: "nowrap", render: (r) => (r.updated && r.updated !== r.released ? fmt.date(r.updated) : "—") }] });
+      pg.el.querySelector(".panel-inner").append(credit("Source: CISA #StopRansomware advisories (US Government work, public domain). An advisory is linked to a group only when its title names the group."));
+    }
     if (cr.payments_by_year && cr.payments_by_year.length) {
       const py = Charts.panel(grid, { title: "Ransom payments by year", span: 7, note: "Payments into this actor's attributed wallets, valued at the day's closing price. A floor: only reported wallets.",
         table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "payments", label: "Payments", align: "r", fmt: fmt.int }, { key: "usd", label: "USD", align: "r", fmt: fmt.usd }], rows: cr.payments_by_year }) });
@@ -203,7 +230,7 @@ App.pages.actors = {
       const pm = Charts.panel(grid, { title: "Official breach records that may match this group's claims", span: 12,
         note: "Possible matches: the same organisation name and dates within a year. Check before relying on one; names collide and a claim is not a confirmed breach." });
       if (cr.official_matches.length) Charts.renderTable(pm.body, { rows: cr.official_matches, initialSort: { key: "claim_date", dir: -1 }, columns: [
-        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${App.OFFICIAL_LABEL[r.dataset] || r.dataset}, ${fmt.date(r.record_date)}` })) },
+        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${r.dataset === "ca-ag-breaches" ? "California AG" : App.OFFICIAL_LABEL[r.dataset] || r.dataset}, ${fmt.date(r.record_date)}` })) },
         { key: "victim_title", label: "Claim on the leak site" }, { key: "claim_date", label: "Claimed", fmt: fmt.date, cls: "nowrap" },
         { key: "days_apart", label: "Days apart", align: "r", fmt: fmt.int }] });
       if (cr.sec_filings.length) pm.body.appendChild(h("p", { class: "note" }, "SEC 8-K Item 1.05 filings by companies it claimed: ",

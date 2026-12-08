@@ -1,0 +1,26 @@
+{
+  "id": "first-epss",
+  "title": "FIRST EPSS: Exploit Prediction Scoring System scores",
+  "publisher": "FIRST (Forum of Incident Response and Security Teams), Empirical Security",
+  "homepage": "https://www.first.org/epss",
+  "license": "Published freely by FIRST, no registration; attribution requested: \"EPSS by FIRST, https://www.first.org/epss\"",
+  "license_url": "https://www.first.org/epss/faq",
+  "what_it_is": "For every published CVE, the modelled probability (0 to 1) that it will be exploited in the wild in the next 30 days, and its percentile among all scored CVEs. Re-scored daily. Only the CVEs the dashboard shows (CISA KEV and the actor profiles) are loaded.",
+  "caveats": [
+    "EPSS is a prediction of exploitation, not evidence of it: a low score does not mean a vulnerability is safe, and the score changes every day.",
+    "Only CVEs already in the dashboard (the CISA KEV catalogue and CVEs named in actor profiles) are loaded; the raw file holds all scored CVEs.",
+    "Attribution: EPSS by FIRST, https://www.first.org/epss"
+  ],
+  "model_version": "v2026.06.15",
+  "score_date": "2026-12-08",
+  "rows_in_file": 421025,
+  "files": [
+    {
+      "path": "epss_scores.csv.gz",
+      "bytes": 2948887,
+      "sha256": "47df4ffc6e71063de50c26517db6a2babcbebf6fdffd2fdefb4fbbca63afb824",
+      "upstream_url": "https://epss.empiricalsecurity.com/epss_scores-2026-12-08.csv.gz"
+    }
+  ],
+  "retrieved_at": "2026-12-08T15:19:08+00:00"
+}

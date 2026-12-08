@@ -1,5 +1,5 @@
 // Crime statistics: what official and community datasets show about the crime that leak sites don't cover.
-// Eight tabs (#/crime/<tab>), each backed by one /api/crime/<tab> call plus /api/crime/summary (the source cards the
+// Nine tabs (#/crime/<tab>), each backed by one /api/crime/<tab> call plus /api/crime/summary (the source cards the
 // panels cite). Every panel says what it shows in one sentence computed from its data, names its source, carries the
 // caveat that could mislead, has a table twin (the Table button) and an honest empty state. Charts show whole history;
 // panels marked "in your window" use the time window.
@@ -12,18 +12,20 @@ App.pages.crime = (() => {
     ["complaints", "Complaints & fraud", "Complaints and fraud reports",
       "What victims told the FBI's Internet Crime Complaint Center and the Canadian Anti-Fraud Centre. Complaints are reports, not crimes."],
     ["breaches", "Breaches", "Data breaches on the official record",
-      "Health-data breaches reported to HHS, Washington State notices, accounts in breaches found by Have I Been Pwned, and SEC cyber-incident filings."],
+      "Health-data breaches reported to HHS, Washington State and California attorney-general notices, accounts in breaches found by Have I Been Pwned, and SEC cyber-incident filings."],
     ["phishing", "Phishing & identity", "Phishing, identity theft and harassment",
       "Phishing volume and brands in Japan, and what victims reported about phishing, identity theft and cyberstalking."],
     ["attacks", "Attacks & state activity", "Attacks, DDoS and state-linked operations",
       "Politically relevant incidents (EuRepoC) and publicly reported incidents coded by the VERIS Community Database."],
     ["crypto", "Crypto & sanctions", "Crypto theft, ransom payments and sanctions",
       "Hacks of crypto protocols, payments into ransomware wallets, and US Treasury cyber designations."],
+    ["exploited", "Exploited vulnerabilities", "Exploited vulnerabilities and government advisories",
+      "Vulnerabilities CISA says attackers are using, each with FIRST's exploit-probability score, and the #StopRansomware advisories."],
     ["matches", "Official records vs leak sites", "Official records that may match leak-site claims",
       "Where an official breach record and a leak-site claim name the same organisation within a year of each other."],
     ["sources", "Sources", "Where each dataset comes from", "Publisher, licence, what each dataset is and is not, and how much of it is loaded."],
   ];
-  const SHORT = { "fbi-ic3": "FBI IC3", "cafc-fraud": "Canada CAFC", "hhs-ocr-breaches": "HHS OCR", "wa-ag-breaches": "Washington AG",
+  const SHORT = { "fbi-ic3": "FBI IC3", "cafc-fraud": "Canada CAFC", "hhs-ocr-breaches": "HHS OCR", "wa-ag-breaches": "Washington AG", "ca-ag-breaches": "California AG", "first-epss": "FIRST EPSS", "cisa-stopransomware": "CISA advisories",
     "sec-8k-105": "SEC 8-K", "hibp-breaches": "HIBP", "jpcert-phishurl": "JPCERT/CC", vcdb: "VCDB", eurepoc: "EuRepoC",
     "defillama-hacks": "DeFiLlama", "ofac-sdn-cyber": "OFAC", "leak-sites": "Leak sites", news: "News", "cisa-kev": "CISA KEV", ransomwhere: "Ransomwhere" };
   // categorical series colours (the dashboard's validated set first); "Other" is always grey
@@ -44,6 +46,16 @@ App.pages.crime = (() => {
   const compact = (n) => d3.format("~s")(n).replace("G", "B");
   const looseDate = (s) => (!s ? "—" : s.length === 4 ? s : s.length === 7 ? fmt.month(s) : fmt.date(s));
   const label = (s) => String(s).replace(/-/g, " ");
+  // v19: exploit probability (FIRST EPSS). A score is a percentage with one decimal; the percentile reads "top N%" (N rounded up, at least 1).
+  const epssPct = (v) => (v == null ? null : v > 0 && v < 0.0005 ? "<0.1%" : `${(v * 100).toFixed(1)}%`);
+  const epssTop = (p) => (p == null ? null : `top ${Math.max(1, Math.ceil((1 - p) * 100 - 1e-9))}%`);
+  const withEpss = (rows) => rows.map((r) => ({ ...r, epss_s: r.epss == null ? -1 : r.epss }));
+  const epssCol = { key: "epss_s", label: "Exploit probability (EPSS)", align: "r", cls: "nowrap",
+    render: (r) => (r.epss == null ? h("span", { class: "muted", text: "not scored" })
+      : h("span", {}, epssPct(r.epss), epssTop(r.epss_percentile) ? h("small", { class: "muted", text: ` ${epssTop(r.epss_percentile)}` }) : null)) };
+  const epssSource = (m) => h("p", { class: "source" }, "Exploit probabilities: ", App.extLink("https://www.first.org/epss", "EPSS by FIRST"),
+    m ? ` (model ${m.model_version}, scored ${fmt.date(m.score_date)})` : "");
+  const officialLabel = (ds) => (ds === "ca-ag-breaches" ? "California AG" : App.OFFICIAL_LABEL[ds] || ds);
   const plural = (n, a, b) => fmt.plural(n, a, b);
   const bars = (rows, key) => rows.map((r) => ({ t: String(r.year), claims: r[key] ?? 0 }));
   const seriesFor = (types) => types.map((k, i) => ({ key: k, label: k, color: k === "Other" ? OTHER : PAL[i % PAL.length] }));
@@ -388,6 +400,29 @@ App.pages.crime = (() => {
             { key: "days_to_identify", label: "Days to identify", align: "r", fmt: fmt.int }, { key: "days_to_notify", label: "Days to notify", align: "r", fmt: fmt.int }] });
         }
       }
+      // ---- California
+      if (!d.loaded["ca-ag-breaches"]) notLoaded(grid, `California breach notices: ${NOT_LOADED}`);
+      else if (d.ca) {
+        const ca = d.ca, w = ca.window;
+        const p = box(c, grid, { title: "California breach notices by year", span: 7, sources: ["ca-ag-breaches"],
+          take: w.notices ? `${fmt.int(w.notices)} notices in your window; ${fmt.int(w.matched_to_leak_site)} may match a leak-site claim.` : whyEmpty(cards["ca-ag-breaches"], "notices"),
+          caveat: "A notice gives only the organisation, the breach dates when known and the date it was reported to the California attorney general: not the attack type or how many people were affected. The year is the reported date. A leak-site match is the same organisation name within a year, so check it before relying on it.",
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "notices", label: "Notices", align: "r", fmt: fmt.int }], rows: ca.by_year, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p.body, bars(ca.by_year, "notices"), { granularity: "year", height: 200, color: "var(--k-official)", label: "notices" });
+        const p2 = box(c, grid, { title: "California notices in your window", span: 5, sources: ["ca-ag-breaches"],
+          take: w.notices ? `${fmt.pct(w.matched_to_leak_site / w.notices)} of the notices in your window may match a leak-site claim: ${fmt.int(w.matched_to_leak_site)} of ${fmt.int(w.notices)}.` : "",
+          caveat: "Most breaches never appear on a leak site, and most leak-site claims never appear in a state notice." });
+        if (w.notices) Charts.hbars(p2.body, [{ name: "May match a leak-site claim", value: w.matched_to_leak_site }, { name: "No match found", value: w.notices - w.matched_to_leak_site }], { kind: "victim" });
+        else emptyIn(p2, whyEmpty(cards["ca-ag-breaches"], "notices"), cards["ca-ag-breaches"]);
+        if (ca.rows.length) {
+          const p3 = box(c, grid, { title: "Latest California notices", sources: ["ca-ag-breaches"],
+            take: `The ${fmt.int(ca.rows.length)} most recent notices are listed, newest first.` });
+          Charts.renderTable(p3.body, { rows: ca.rows.map((r) => ({ ...r, match_s: r.leak_site_match ? 1 : 0 })), initialSort: { key: "submitted", dir: -1 }, caption: "Latest California attorney general breach notices", columns: [
+            { key: "organization", label: "Organisation" }, { key: "submitted", label: "Reported", fmt: fmt.date, cls: "nowrap" },
+            { key: "breach_dates", label: "Breach dates", render: (r) => r.breach_dates || "not given" },
+            { key: "match_s", label: "Leak-site claim", render: (r) => (r.leak_site_match ? h("a", { class: "tag", href: App.href("crime", "matches"), "aria-label": `possible match: ${r.organization} may match a leak-site claim`, text: "possible match" }) : "") }] });
+        }
+      }
       // ---- HIBP
       if (!d.loaded["hibp-breaches"]) notLoaded(grid, `Have I Been Pwned: ${NOT_LOADED}`);
       else {
@@ -632,6 +667,51 @@ App.pages.crime = (() => {
       draw();
     },
 
+    // ================================================================ exploited vulnerabilities and advisories
+    async exploited(ctx) {
+      const { data: d, grid, cards, sum } = ctx;
+      const c = { cards, sum };
+      if (!d.loaded["cisa-kev"]) notLoaded(grid, `CISA exploited-vulnerabilities list: ${NOT_LOADED}`);
+      else {
+        const w = d.window, scored = !!(d.loaded["first-epss"] && d.epss);
+        const p = box(c, grid, { title: "Vulnerabilities added to CISA's exploited list, by year", span: 7, sources: ["cisa-kev"],
+          take: w.added ? `${fmt.int(w.added)} vulnerabilities were added in your window; CISA flags ${fmt.int(w.ransomware_known)} as used in ransomware attacks.` : whyEmpty(cards["cisa-kev"], "additions"),
+          caveat: d.caveats[0],
+          table: () => ({ columns: [{ key: "year", label: "Year" }, { key: "added", label: "Added", align: "r", fmt: fmt.int }, { key: "ransomware_known", label: "Known ransomware use", align: "r", fmt: fmt.int }],
+            rows: d.by_year, initialSort: { key: "year", dir: -1 } }) });
+        Charts.timeBars(p.body, bars(d.by_year, "added"), { granularity: "year", height: 200, color: "var(--k-cve)", label: "vulnerabilities" });
+        const p2 = box(c, grid, { title: "Vendors with the most additions (in your window)", span: 5, sources: ["cisa-kev"],
+          take: d.top_vendors.length ? `${d.top_vendors[0].vendor} products account for ${fmt.int(d.top_vendors[0].added)} additions.` : "",
+          caveat: "A count of vulnerabilities, not of attacks, and a widely used vendor has more products to be listed." });
+        if (d.top_vendors.length) Charts.hbars(p2.body, d.top_vendors.map((r) => ({ name: r.vendor, value: r.added })), { kind: "actor" }); else emptyIn(p2, whyEmpty(cards["cisa-kev"], "additions"), cards["cisa-kev"]);
+        const top = scored ? d.recent.filter((r) => r.epss != null).sort((a, b) => b.epss - a.epss)[0] : null;
+        const p3 = box(c, grid, { title: "Latest additions and how likely each is to be exploited", sources: scored ? ["cisa-kev", "first-epss"] : ["cisa-kev"],
+          take: d.recent.length ? `The ${fmt.int(d.recent.length)} latest additions in your window are listed${top ? `; ${top.cve} has the highest exploit probability, ${epssPct(top.epss)}` : ""}.` : whyEmpty(cards["cisa-kev"], "additions"),
+          caveat: scored ? "EPSS is FIRST's modelled probability that a vulnerability is exploited in the next 30 days, re-scored daily: a prediction, not evidence. \"Top 1%\" means the score is higher than that of 99% of scored vulnerabilities. Click a column heading to sort." : "Exploit probabilities are not loaded." });
+        if (d.recent.length) {
+          Charts.renderTable(p3.body, { rows: withEpss(d.recent), initialSort: { key: "kev_added", dir: -1 }, caption: "Latest vulnerabilities added to CISA's exploited list", columns: [
+            { key: "cve", label: "CVE", cls: "nowrap", render: (r) => (r.url ? App.extLink(r.url, r.cve) : r.cve) },
+            { key: "name", label: "Vulnerability", render: (r) => h("span", {}, r.name || "", h("small", { class: "muted", text: ` ${[r.vendor, r.product].filter(Boolean).join(": ")}` })) },
+            { key: "kev_added", label: "Added", fmt: fmt.date, cls: "nowrap" },
+            { key: "ransomware", label: "CISA ransomware flag", render: (r) => (r.ransomware ? h("span", { class: `tag ${r.ransomware === "Known" ? "kev" : ""}`, text: r.ransomware }) : "\u2014") },
+            ...(scored ? [epssCol] : [])] });
+          if (scored) p3.el.querySelector(".panel-inner").appendChild(epssSource(d.epss));
+        } else emptyIn(p3, whyEmpty(cards["cisa-kev"], "additions"), cards["cisa-kev"]);
+      }
+      // ---- government advisories (all of them: there are only a few dozen)
+      const adv = await App.api("/crime/advisories").catch(() => null);
+      if (!adv || !adv.loaded["cisa-stopransomware"]) { notLoaded(grid, `CISA #StopRansomware advisories: ${NOT_LOADED}`); return; }
+      const linked = adv.rows.filter((r) => r.actor_ids.length).length;
+      const pa = box(c, grid, { title: "CISA #StopRansomware advisories", sources: ["cisa-stopransomware"],
+        take: `${fmt.int(adv.total)} advisories, ${fmt.int(linked)} of them linked to a group on this dashboard.`,
+        caveat: adv.caveats[0] });
+      Charts.renderTable(pa.body, { rows: adv.rows.map((r) => ({ ...r, groups: r.actors.map((x) => x.name).join(", ") })), initialSort: { key: "released", dir: -1 }, caption: "CISA #StopRansomware advisories", columns: [
+        { key: "code", label: "Advisory", cls: "nowrap", render: (r) => App.extLink(r.url, r.code) },
+        { key: "title", label: "Title" }, { key: "released", label: "Released", fmt: fmt.date, cls: "nowrap" },
+        { key: "updated", label: "Updated", cls: "nowrap", render: (r) => (r.updated && r.updated !== r.released ? fmt.date(r.updated) : "—") },
+        { key: "groups", label: "Group", render: (r) => (r.actors.length ? h("span", {}, r.actors.flatMap((x, i) => (i ? [", ", actorLink(x.id, x.name)] : [actorLink(x.id, x.name)]))) : h("span", { class: "muted", text: "no single group" })) }] });
+    },
+
     // ================================================================ official records vs leak sites
     async matches(ctx) {
       const { data: d, grid, cards, sum } = ctx;
@@ -639,14 +719,14 @@ App.pages.crime = (() => {
       grid.appendChild(h("div", { class: "callout span-12", role: "note" }, h("span", {}, h("b", { text: "Possible matches, not confirmations. " }),
         "Same organisation name and dates within a year: check before relying on it. Names collide, and a leak-site claim is a criminal group's statement, not a confirmed breach.")));
       if (!d.loaded.crime_org_matches) { notLoaded(grid, `Matches between official records and leak-site claims: ${NOT_LOADED}`); return; }
-      const by = d.by_dataset.map((x) => `${fmt.int(x.matches)} with ${App.OFFICIAL_LABEL[x.dataset] || x.dataset}`);
+      const by = d.by_dataset.map((x) => `${fmt.int(x.matches)} with ${officialLabel(x.dataset)}`);
       const p = box(c, grid, { title: "Possible matches in your window", sources: d.sources,
         take: d.total ? `${fmt.int(d.total)} leak-site claims in your window may match an official record: ${by.join(", ")}.` : "No possible matches in this window.",
         caveat: "The match is by organisation name and date only. A hospital group with a common name can match the wrong claim; a company can be breached twice." });
       const scroll = h("div", { class: "scroll" });
       p.body.appendChild(scroll);
       if (d.rows.length) Charts.renderTable(scroll, { rows: d.rows, initialSort: { key: "claim_date", dir: -1 }, caption: "Possible matches between official records and leak-site claims", columns: [
-        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${App.OFFICIAL_LABEL[r.dataset] || r.dataset}, ${fmt.date(r.record_date)}` })) },
+        { key: "record_name", label: "Official record", render: (r) => h("span", {}, r.record_name, h("small", { class: "muted", text: ` ${officialLabel(r.dataset)}, ${fmt.date(r.record_date)}` })) },
         { key: "victim_title", label: "Leak-site claim", render: (r) => h("span", {}, r.victim_title, h("small", { class: "muted", text: ` ${fmt.date(r.claim_date)}` })) },
         { key: "actor_name", label: "Group", render: (r) => actorLink(r.actor_id, r.actor_name) },
         { key: "days_apart", label: "Claim vs record", align: "r", render: (r) => (r.days_apart == null ? "—" : r.days_apart === 0 ? "same day" : `${Math.abs(r.days_apart)} days ${r.days_apart > 0 ? "after" : "before"}`) }] });

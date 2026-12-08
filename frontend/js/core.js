@@ -146,7 +146,7 @@ const App = (() => {
 
   // ---------- crime statistics: a claim that an official record (HHS, a state attorney general, an SEC 8-K) possibly matches.
   // `official` is [{dataset, record_name, record_date}] from /api/claims. A lead to check, never a confirmation.
-  const OFFICIAL_LABEL = { "hhs-ocr-breaches": "HHS health-breach portal", "wa-ag-breaches": "Washington attorney general notice",
+  const OFFICIAL_LABEL = { "hhs-ocr-breaches": "HHS health-breach portal", "wa-ag-breaches": "Washington attorney general notice", "ca-ag-breaches": "California attorney general notice",
     "sec-8k-105": "SEC 8-K Item 1.05 filing" };
   function officialBadge(list) {
     if (!list || !list.length) return null;
@@ -403,6 +403,7 @@ const App = (() => {
     }
     Object.assign(state, r, { start, end });
     document.querySelectorAll("nav.pages a[data-page]").forEach((a) => a.setAttribute("aria-current", a.dataset.page === state.page ? "page" : "false"));
+    document.body.dataset.page = state.page;                    // page-level CSS hooks (v18: Sources has no time window)
     if (App.nav) App.nav.sync(state);            // sidebar.js: the Crime sub-pages, their current one, and which row the pill sits on
     placeNavIndicator(!!navInd);
     document.title = `${PAGE_TITLE[state.page] || "Overview"} – Cybercrime Visualization`;
