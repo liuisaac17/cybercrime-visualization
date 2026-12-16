@@ -1,0 +1,93 @@
+/* v21 shell: the context bar, the phone header and time window, the data charge popover, the data notes box.
+   Loaded after every other stylesheet (index.html), so it overrides app.css, nav.css, pour.css and fx.css without editing them.
+   No figures in tabular form anywhere (Schibsted Grotesk spaces the punctuation of tabular figures: "31 , 675"). */
+
+/* ---------------------------------------------------------------- the context bar: an opaque capsule, the pour as a band on its bottom edge */
+html .shell .ctxbar, html.has-split .shell .ctxbar, html.fx-off.has-split .shell .ctxbar {
+  background: rgba(255, 255, 255, .97); }                                   /* the page no longer shows through; the blur stays */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {                 /* solid, no blur, as v14's fallbacks */
+  html .shell .ctxbar, html.has-split .shell .ctxbar, html.fx-off.has-split .shell .ctxbar { background: #ffffff; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.ctxbar .ctx-win { font-variant-numeric: normal; }
+.ctxbar .ctx-where, .ctxbar .ctx-win { text-shadow: none; }                 /* the fill is not behind the text any more, so no halo */
+.ctxbar .ctx-pour { inset: auto 0 0 0; height: 4px; border-radius: 0 0 17px 17px; background: rgba(127, 29, 29, .10); }
+.ctxbar .ctx-pour i::before { inset: 0 2px 0 0; }
+.ctxbar .ctx-pour i.is-full::before { inset: 0; }
+.ctxbar .ctx-wave { left: calc(100% - 8px); }
+.ctxbar #ctx-sec { color: var(--ink-2); }
+.ctxbar .ctx-where { margin-right: 4px; }
+
+/* "On this page" */
+.ctxbar > .ctx-menu { position: relative; flex: none; }
+.ctx-menu[hidden], .ctx-menu-list[hidden] { display: none; }
+.ctx-menu-list { position: absolute; top: calc(100% + 12px); right: 0; z-index: 5; width: max-content; min-width: 240px; max-width: min(380px, calc(100vw - 32px)); max-height: min(62vh, 440px);
+  margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; background: #ffffff; border: 1px solid var(--lg-edge, rgba(127, 29, 29, .10)); border-radius: 14px;
+  box-shadow: var(--lg-shadow, 8px 14px 34px rgba(40, 10, 10, .14)); }
+.ctx-menu-item { display: block; width: 100%; min-height: 36px; margin: 0; padding: 7px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 14px;
+  line-height: 1.3; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ctx-menu-item:hover { background: var(--well, #FBEFEF); }
+.ctx-menu-item[aria-current="true"] { background: var(--rose-100, #FEE2E2); color: var(--rose-900, #7F1D1D); font-weight: 650; }
+.ctx-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (max-width: 640px) {
+  .ctxbar > .ctx-menu { position: static; }
+  .ctx-menu-list { left: 0; right: 0; top: calc(100% + 8px); width: auto; max-width: none; }
+  .ctxbar.has-menu .ctx-where b { display: none; }                         /* the section name gets the room; the page is in the tab row */
+  .ctxbar .btn.small { padding: 4px 8px; }
+}
+@media print { .ctx-menu { display: none; } }
+
+/* ---------------------------------------------------------------- the header's three switches: in a Display panel on a phone */
+.display-btn, .shell .top .display-btn { display: none; }      /* beats .btn's display on wide screens */
+.display-wrap, .display-panel { display: contents; }
+.display-wrap + .bell-wrap { margin-left: 0; }
+@media (max-width: 640px) {
+  .shell .top .display-wrap { display: block; position: relative; flex: none; margin-left: auto; }
+  .display-btn, .shell .top .display-btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; font-size: 14px; }
+  .display-panel { display: none; }
+  .display-wrap.open .display-panel { display: flex; flex-direction: column; gap: 14px; position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: max-content; min-width: 220px;
+    max-width: calc(100vw - 24px); padding: 14px 16px; background: #ffffff; border: 1px solid var(--lg-edge, rgba(127, 29, 29, .10)); border-radius: 16px;
+    box-shadow: var(--lg-shadow, 8px 14px 34px rgba(40, 10, 10, .14)); }
+  .shell .top .display-panel .fx-toggle { display: flex; margin: 0; }
+  .display-panel .fx-toggle .switch-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: nowrap; }
+  .display-panel .switch-row { display: flex; width: 100%; justify-content: space-between; gap: 16px; }
+  .display-panel .switch-row .switch-label { order: 0; }
+}
+
+/* ---------------------------------------------------------------- the time window: the freshness line, and one line on a phone */
+.window .presets-note { flex: 1 1 100%; order: 1; margin: 0; color: var(--ink-2); font-size: 13px; }
+.window .presets-note:empty { display: none; }
+.window .bulk-note { order: 2; }
+.window-phone { display: none; }
+@media (max-width: 640px) {
+  .window-phone { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .window-phone-line { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+  .window.is-collapsed { padding-top: 10px; padding-bottom: 10px; }
+  .window.is-collapsed .window-row, .window.is-collapsed .timebar { display: none; }
+  .window:not(.is-collapsed) .window-phone { margin-bottom: 10px; }
+}
+
+/* ---------------------------------------------------------------- the data charge: a button with a popover */
+.side-charge .charge { padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: help; }
+.side-charge .charge:hover { background: #262B31; }
+.side-charge .charge:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+html.sb-collapsed .side-charge .charge { margin: 0; padding: 4px; }
+.charge-pop { position: fixed; z-index: 85; width: 280px; max-width: calc(100vw - 24px); padding: 12px 14px; border-radius: 12px; background: #ffffff; color: #111418; font-size: 13px; line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(17, 20, 24, .22), 0 1px 3px rgba(17, 20, 24, .18); pointer-events: none; opacity: 0; visibility: hidden;
+  transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out), visibility 0s linear var(--dur-1, 120ms); }
+.charge-pop.show { opacity: 1; visibility: visible; transition-delay: 0s; }
+.charge-pop p { margin: 0; }
+.charge-pop p + p { margin-top: 6px; color: #3d4046; }
+
+/* ---------------------------------------------------------------- "About the data": three lines always visible, the rest in a closed box */
+.data-notes.data-notes-wrap { display: block; max-width: 90ch; }
+.data-notes-wrap .data-key { margin: 0; }
+.data-notes-box { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.data-notes-box > summary { display: list-item; min-height: 24px; padding: 6px 0; color: var(--ink); font-size: 15px; font-weight: 700; cursor: pointer; }
+.data-notes-box > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.data-notes-box[open] > summary { margin-bottom: 10px; }
+.data-notes-cols section + section { margin-top: 20px; }
+@media (min-width: 1100px) {
+  .data-notes.data-notes-wrap { max-width: none; }
+  .data-notes-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 40px; }
+  .data-notes-cols section + section { margin-top: 0; }
+  .data-notes-wrap .data-key { max-width: none; }
+}

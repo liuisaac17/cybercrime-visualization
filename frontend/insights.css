@@ -8,7 +8,7 @@
 .surge-main { display: flex; flex-direction: column; min-width: 0; }
 .surge-name { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .surge-nums { color: var(--ink-2); font-size: 12.5px; }
-.ratio { background: var(--rose-600); color: #fff; font-weight: 700; font-size: 12.5px; padding: 1px 7px; border-radius: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ratio { background: var(--rose-600); color: #fff; font-weight: 700; font-size: 12.5px; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
 .chart svg.spark { display: block; overflow: visible; width: 96px; height: 28px; }
 .spark-line { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .spark-line.early { stroke: var(--axis); }
@@ -26,7 +26,7 @@
 .chart svg.timeline { display: block; overflow: visible; width: 220px; height: 34px; max-width: 100%; }
 .tl-line { stroke: var(--axis); stroke-width: 1.5; }
 .tl-dot { fill: var(--k-actor); stroke: var(--surface); stroke-width: 1.5; }
-.tl-gap { fill: var(--ink-2); font-size: 11.5px; font-family: var(--sans); }
+.tl-gap { fill: var(--ink-2); font-size: 12px; font-family: var(--sans); }
 .repeat-who { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
 .repeat-who .muted { color: var(--ink-2); }
 

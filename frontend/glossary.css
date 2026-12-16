@@ -1,0 +1,37 @@
+/* v20: Glossary page (js/pages/glossary.js). It describes words, not a time window, so the window panel is hidden here as on Sources. */
+body[data-page="glossary"] section.window { display: none; }
+body[data-page="glossary"] #ctx-change { display: none; }
+.gl-filter { margin: 0 0 8px; max-width: 520px; }
+.gl-filter input { width: 100%; }
+.gl-count { margin: 0 0 14px; }
+.gl-list { margin: 0; max-width: 78ch; }
+.gl-item { padding: 14px 12px; margin: 0 -12px; border-top: 1px solid var(--rule); scroll-margin-top: 64px; }
+.gl-item[hidden] { display: none; }
+.gl-item dt { margin: 0 0 4px; font-weight: 700; font-size: 16px; color: var(--ink); }
+.gl-item dt:focus { outline: none; }
+.gl-item dd { margin: 0; color: var(--ink); }
+.gl-see a { color: var(--ink); }
+.gl-item.gl-target { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: var(--r); }
+/* v21: App.term links on other pages: the surrounding text colour, a dotted underline that says "defined elsewhere" */
+a.term { color: inherit; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a.term:hover { text-decoration-style: solid; }
+.tlp a.term { color: inherit; }
+.gl-intro { margin: 0 0 14px; max-width: 78ch; }
+/* v21: Actors list and profile (js/pages/actors.js) */
+.act-count { margin: 0 0 14px; max-width: 78ch; }
+.act-key { margin: 0 0 10px; }
+.act-key .kind { margin-right: 10px; }
+.act-rows tbody tr { cursor: pointer; }
+.act-rows tbody tr:hover td { background: var(--well); }
+.act-pager { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; color: var(--ink); font-size: 14px; }
+.act-pager:empty { display: none; }
+.profile-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.profile-title h1 { margin: 0; }
+.ransom-lead { margin: 0 0 16px; max-width: 80ch; font-size: 16px; font-weight: 600; color: var(--ink); }
+.wa { display: inline-flex; max-width: 18ch; vertical-align: bottom; }
+.wa-s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-e { flex: none; }
+.doc-found { margin: 14px 0 0; padding: 0 0 0 22px; }
+.doc-found li { margin: 4px 0; }
+/* v21: Overview claims table */
+.claims-status .linklike { margin-left: 2px; }

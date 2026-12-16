@@ -41,3 +41,85 @@ def normalize_query(q: str) -> str:
     # CVE ids in any spacing, case or separator
     t = _CVE.sub(lambda m: f"CVE-{m.group(1)}-{m.group(2)}", t)
     return t.strip()
+
+
+# ---------------------------------------------------------------- matching keys and ranking (v21)
+_STRIP = re.compile(r"[\s.\-_\u00a0]+")
+
+
+def match_key(text: str) -> str:
+    """The form two names are compared in: lower case with spaces, dots, hyphens and underscores removed, so
+    "lockbit3" matches "LockBit 3.0", "lock bit" matches "LockBit" and "Wolters  Kluwer" (two spaces) matches
+    "wolters kluwer". Letters and digits are kept as they are."""
+    return _STRIP.sub("", unicodedata.normalize("NFKC", text or "").lower())
+
+
+# match tiers, best first
+EXACT, ALIAS, PREFIX, ALIAS_PREFIX, CONTAINS, ALIAS_CONTAINS = range(6)
+
+
+def match_tier(qk: str, label: str, aliases=()) -> int | None:
+    """How well a name (and its aliases) matches the query key `qk` (match_key of the query): an exact name, an exact alias,
+    a name that starts with it, an alias that starts with it, a name that contains it, an alias that contains it; None if none."""
+    if not qk:
+        return None
+    k = match_key(label)
+    if k == qk:
+        return EXACT
+    aks = [match_key(a) for a in aliases if isinstance(a, str)]
+    if qk in aks:
+        return ALIAS
+    if k.startswith(qk):
+        return PREFIX
+    if any(a.startswith(qk) for a in aks):
+        return ALIAS_PREFIX
+    if qk in k:
+        return CONTAINS
+    if any(qk in a for a in aks):
+        return ALIAS_CONTAINS
+    return None
+
+
+# what a result is worth when two match equally well: the things people look for first
+KIND_RANK = {"actor": 0, "group": 1, "malware": 2, "cve": 3, "tool": 4, "wallet": 5, "indicator": 6, "technique": 7,
+             "country": 8, "sector": 9, "victim": 10, "report": 11}
+
+
+def _band(t: int) -> int:
+    return 0 if t in (EXACT, ALIAS) else 1 if t in (PREFIX, ALIAS_PREFIX) else 2
+
+
+BAND_NAME = ("exact", "prefix", "contains")
+
+
+def rank_entities(qk: str, nodes: list[dict], limit: int = 30) -> list[dict]:
+    """Order graph nodes for the header search: exact name or alias first, then prefix matches, then the rest; within a
+    band actors before groups before malware ... (KIND_RANK), then the shorter name. Nodes that do not match are dropped.
+    Each result gets `match`: "exact" | "prefix" | "contains"."""
+    scored = []
+    for n in nodes:
+        al = (n.get("props") or {}).get("aliases") or []
+        t = match_tier(qk, n.get("label") or "", al if isinstance(al, (list, tuple)) else [])
+        if t is not None:
+            scored.append((t, n))
+    scored.sort(key=lambda x: (_band(x[0]), KIND_RANK.get(x[1].get("kind"), 12), x[0], len(x[1].get("label") or ""), x[1].get("id") or ""))
+    return [{**n, "match": BAND_NAME[_band(t)]} for t, n in scored[:limit]]
+
+
+def rank_claims(qk: str, rows: list[tuple]) -> list[tuple]:
+    """rows: (date, title_key, org_key, payload). Claims whose victim name matches the query key: an exact name first,
+    then names that start with it, then names that contain it; newest first within a band. Returns the payloads."""
+    scored = []
+    for date, tk, ok, payload in rows:
+        if tk == qk or ok == qk:
+            band = 0
+        elif tk.startswith(qk) or ok.startswith(qk):
+            band = 1
+        elif qk in tk or qk in ok:
+            band = 2
+        else:
+            continue
+        scored.append((band, date or "", payload))
+    scored.sort(key=lambda x: x[1], reverse=True)          # newest first ...
+    scored.sort(key=lambda x: x[0])                        # ... then by band (the sort is stable)
+    return [p for _, _, p in scored]

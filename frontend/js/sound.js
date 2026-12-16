@@ -1,6 +1,6 @@
 // v17 section 7: interface sounds, synthesised with the Web Audio API. No audio files, no fetches, no music, no loops.
 //   App.sound.play(name, opts) -> plays one sound now (names: tick slide on off pluck pluck-off move popup popdown chime buzz shatter decrypt)
-//   App.sound.on()             -> true while the "Sound" switch is on (saved in localStorage "sound": "1" or "0"; default on)
+//   App.sound.on()             -> true while the "Sound" switch is on (saved in localStorage "sound": "1" or "0"; default off since v20)
 //   App.sound.set(bool)        -> change it; the header switch follows
 // Everything is wired by event delegation and observers, so no other file knows about it. Rules (spec section 7):
 //   - only trusted user events cause a sound (event.isTrusted); page loads and scripted changes are silent
@@ -10,7 +10,7 @@
 //   - master gain 0.12 into a compressor: soft attack/decay envelopes, no clipping
 (() => {
   const KEY = "sound";
-  const DEFAULT_ON = true;            // spec: on because the user asked for sound; a public release may prefer false
+  const DEFAULT_ON = false;           // v20: off until the reader turns it on; a saved "1" or "0" still wins
   const MASTER = 0.12;
   const GESTURE_MS = 30;              // how long a gesture collects candidates before the strongest one plays
   const MIN_GAP_MS = 40;              // global rate limit

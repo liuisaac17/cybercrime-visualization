@@ -12,7 +12,7 @@
 .hero > :where(:not(.hero-gl)) { position: relative; z-index: 1; }
 
 /* v16: the illustration (js/hero-art.js) across the top, under the corner specs; the number, ribbon and sentence follow */
-.hero-art { grid-column: 1 / -1; grid-row: 2; height: clamp(220px, 26vw, 380px); margin: 6px 0 0; position: relative; }
+.hero-art { grid-column: 1 / -1; grid-row: 2; height: clamp(150px, min(26vw, calc(100vh - 670px)), 380px); margin: 6px 0 0; position: relative; }
 .hero-art-svg { display: block; width: 100%; height: 100%; overflow: hidden; }
 .hero-art-link { outline: none; cursor: pointer; }
 .hero-art-link .art-ring { opacity: 0; pointer-events: none; }
@@ -28,17 +28,17 @@
 .hero-num { display: block; width: var(--num-w, max-content); margin-left: var(--num-shift, 0); max-width: none; text-align: center; white-space: nowrap;
   font-family: inherit; font-size: var(--num-size, 100px); font-weight: 900; font-stretch: 100%; letter-spacing: -.055em; line-height: .78;
   font-variant-numeric: lining-nums proportional-nums; color: #FFF5F5; }
-.hero-line { display: block; max-width: 32ch; margin-top: 30px; font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.2; color: #FEE2E2; }
+.hero-line { display: block; max-width: 32ch; margin-top: calc(var(--num-size, 100px) * .125 + 12px); font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.2; color: #FEE2E2; }
 .hero-date { color: #FDE68A; }
 
 /* v15: the ribbon is in the flow, under the number: 60% of the hero's inner width, centred, nothing over the digits. Its shadow falls straight down. */
-.hero-obj { display: block; position: relative; width: var(--ink-w, 60%); height: clamp(56px, 9vw, 120px); margin: calc(var(--num-size, 100px) * .125 + 14px) 0 0; z-index: 2; overflow: visible; pointer-events: none;
+.hero-obj { display: block; position: relative; width: var(--ink-w, 60%); height: clamp(56px, 9vw, 120px); margin: 18px 0 0; z-index: 2; overflow: visible; pointer-events: none;
   filter: drop-shadow(0 22px 18px rgba(30, 4, 4, .40)); }
 
 .hero-spec { margin: 0; position: relative; z-index: 1; }
 .hero-spec dt { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #FECACA; font-variant-numeric: normal; }
 .hero-ico { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.hero-spec dd { margin: 0; font-size: 30px; font-weight: 800; line-height: 1.15; color: #FFF5F5; font-variant-numeric: tabular-nums; }
+.hero-spec dd { margin: 0; font-size: 30px; font-weight: 800; line-height: 1.15; color: #FFF5F5; }
 .hero-spec dd a { color: #FDE68A; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .hero-spec dd a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 2px; }
 .hero-spec small { font-variant-numeric: normal; display: block; font-size: 13px; font-weight: 500; line-height: 1.4; color: #FECACA; }
@@ -89,7 +89,7 @@
 @media (max-width: 640px) {
   .hero-dock { flex-wrap: nowrap; gap: 0; padding: 3px; }
   .hero-dock button { padding: 0 6px; font-size: 13px; min-width: 36px; }
-  .hero-art { height: 200px; }
+  .hero-art { height: 120px; }
   .hero-spec.tl { grid-column: 1 / 6; }
   .hero-spec.tr { grid-column: 6 / 13; }
   .hero { padding: 20px 14px; margin: 12px 12px 20px; border-radius: 22px; }

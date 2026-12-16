@@ -11,27 +11,17 @@ App.pages.timeline = {
       ? "Its leak-site claims, the news and malware reports that name it, CVEs it is reported to exploit (when CISA added them to KEV), and payments into wallets attributed to it."
       : "Leak-site claims, cybercrime news stories (each story once, on the day it was first reported), malware IoC reports, CVEs CISA flags as used in ransomware campaigns (on the day they were added to KEV), and payments into known ransom wallets.");
 
-    // actor picker
+    // actor picker (v21: App.Combobox: keyboard operable, an exact typed name is accepted, the label is visible)
     const picker = h("div", { class: "picker" });
-    const sug = h("div", { class: "suggest" });
-    const inp = h("input", { type: "search", id: "tl-group", placeholder: "Type a group name", value: actor ? prof.name : "", autocomplete: "off" });
-    const res = h("div", { class: "results hidden" });
-    sug.append(inp, res);
-    picker.append(...[h("label", { for: "tl-group", text: "Group" }), sug,
+    const inp = h("input", { type: "text", id: "tl-group", maxlength: 100, placeholder: "Type a group name" });
+    const gcb = App.Combobox.mount({ input: inp, label: "Group", minChars: 2, delay: 200,
+      noMatch: (q) => `No group is called \u201c${q}\u201d. Check the spelling or pick one of the suggestions.`,
+      fetch: async (q) => (await api("/actors", { ...win(), q })).rows.slice(0, 12).map((a) => ({ id: a.id, label: a.name, kind: a.kind === "threat-group" ? "group" : "actor", detail: `${fmt.int(a.claims)} in window` })),
+      onPick: (o) => App.go("timeline", "", { actor: o.id }) });
+    if (actor) gcb.set({ id: actor, label: prof.name, kind: "actor" });
+    picker.append(...[h("div", { class: "cbx-field" }, h("label", { for: "tl-group", text: "Group" }), gcb.wrap),
       actor ? h("button", { class: "btn secondary", type: "button", text: "All groups", onclick: () => App.go("timeline", "", {}) }) : null,
       actor ? h("a", { href: href("actors", actor), text: `${prof.name} profile` }) : null].filter(Boolean));
-    let t = null;
-    inp.addEventListener("input", () => {
-      clearTimeout(t);
-      t = setTimeout(async () => {
-        const q = inp.value.trim();
-        if (q.length < 2) { res.classList.add("hidden"); return; }
-        const r = await api("/actors", { ...win(), q });
-        res.replaceChildren(...r.rows.slice(0, 12).map((a) => h("button", { type: "button", onclick: () => App.go("timeline", "", { actor: a.id }) },
-          App.kindChip(a.kind === "threat-group" ? "group" : "actor", ""), h("span", { text: a.name }), h("span", { class: "muted", text: `${fmt.int(a.claims)} in window` }))));
-        res.classList.toggle("hidden", !r.rows.length);
-      }, 200);
-    });
     main.appendChild(picker);
 
     const open = (e) => { if (e.story) App.go("news", e.story); else if (App.safeUrl(e.url)) window.open(App.safeUrl(e.url), "_blank", "noopener,noreferrer"); };
@@ -51,7 +41,7 @@ App.pages.timeline = {
     const W = box.clientWidth || 900, narrow = W < 640, L = narrow ? 4 : Math.min(150, W * 0.2);
     const claimH = 130, laneH = 52, top = 18;
     const H = top + claimH + lanes.length * laneH + 24;
-    const svg = d3.select(box).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "group").attr("aria-label", `${title}. Marks can be reached with Tab; the list below has every event.`);
+    const svg = d3.select(box).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "group").attr("aria-label", `${title}. Each lane of marks is one Tab stop, and the arrow keys move along it; the list below has every event.`);
     const x = d3.scaleUtc([new Date(tl.start + "T00:00:00Z"), new Date(Date.parse(tl.end) + 864e5)], [L, W - 8]);
     // claims lane
     const cb = tl.lanes.claims.buckets;
@@ -100,18 +90,30 @@ App.pages.timeline = {
         return { e, px, py: y0 + laneH - 16 - Math.min(k, 4) * 7, over: k >= 4 };
       });
       const amt = l.key === "payments" ? d3.scaleSqrt([0, d3.max(evs, (e) => e.usd || 0) || 1], [30, 160]) : null;
-      svg.append("g").selectAll("path").data(pts).join("path").attr("class", "ev")
+      const lg = svg.append("g").attr("role", "group").attr("aria-label", `${l.label}: ${pts.length} marks. Tab enters the lane once; Left and Right arrow keys move between marks.`);
+      lg.selectAll("path").data(pts).join("path").attr("class", "ev")
         .attr("d", (p) => d3.symbol(shapes[l.kind], amt ? amt(p.e.usd || 0) : 42)())
         .attr("transform", (p) => `translate(${p.px},${p.py})`).attr("fill", `var(--k-${l.kind})`)
-        .attr("stroke", "var(--surface)").attr("stroke-width", 1).attr("tabindex", pts.length < 300 ? 0 : null)
+        .attr("stroke", "var(--surface)").attr("stroke-width", 1).attr("tabindex", (p, i) => (i === 0 ? 0 : -1)).style("pointer-events", "none")
         .attr("role", (p) => (p.e.url || p.e.story ? "link" : "img")).attr("aria-label", (p) => `${l.label}, ${fmt.date(p.e.date)}: ${p.e.label}${p.e.story ? ". Opens the story" : p.e.url ? ". Opens the source in a new tab" : ""}`)
-        .on("pointerenter focus", (evt, p) => tip.show(evt, fmt.date(p.e.date), p.e.label, [{ text: p.e.source || l.label }]))
-        .on("pointerleave blur", tip.hide)
-        .on("click", (evt, p) => open(p.e))
-        .on("keydown", (evt, p) => { if (evt.key === "Enter") open(p.e); });
+        .on("focus", (evt, p) => tip.show(evt, fmt.date(p.e.date), p.e.label, [{ text: p.e.source || l.label }]))
+        .on("blur", tip.hide)
+        .on("keydown", (evt, p) => {
+          if (evt.key === "Enter") { open(p.e); return; }
+          const ns = lg.selectAll("path.ev").nodes(), i = ns.indexOf(evt.currentTarget);
+          const j = evt.key === "ArrowRight" ? Math.min(ns.length - 1, i + 1) : evt.key === "ArrowLeft" ? Math.max(0, i - 1) : evt.key === "Home" ? 0 : evt.key === "End" ? ns.length - 1 : -1;
+          if (j < 0) return;
+          evt.preventDefault(); ns[i].setAttribute("tabindex", "-1"); ns[j].setAttribute("tabindex", "0"); ns[j].focus();
+        });
+      // a 24 x 24 px invisible target per mark (the drawn mark is 7 x 12 px); pointer events live here
+      lg.selectAll("rect.evhit").data(pts).join("rect").attr("class", "evhit").attr("x", (p) => p.px - 12).attr("y", (p) => p.py - 12).attr("width", 24).attr("height", 24)
+        .attr("fill", "transparent").style("cursor", "pointer")
+        .on("pointerenter", (evt, p) => tip.show(evt, fmt.date(p.e.date), p.e.label, [{ text: p.e.source || l.label }]))
+        .on("pointerleave", tip.hide).on("click", (evt, p) => open(p.e));
       if (!evs.length) svg.append("text").attr("x", L + 6).attr("y", y0 + laneH - 14).attr("font-size", 12).attr("fill", "var(--muted)")
-        .text(l.key === "payments" ? (narrow ? "No payment data yet: run update.bat" : "No payment data yet: run update.bat to pull wallets (Ransomwhere, RansomLook) and the Bitcoin ledger.") : "None in this window");
+        .text(l.key === "payments" ? "No payment data for this window." : "None in this window");
     });
+    if (!(tl.lanes.payments || []).length) panel.appendChild(h("p", { class: "note" }, "Payments come from the Ransomwhere and RansomLook wallet data. ", h("a", { href: href("sources"), text: "Why is there none for this window?" })));
     Charts.reveal(box, "v", "timeline");           // first draw of this view only (charts.js)
     // axis + reference events across all lanes
     const ax = svg.append("g").attr("transform", `translate(0,${H - 18})`);

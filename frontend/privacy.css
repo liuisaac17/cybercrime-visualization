@@ -1,0 +1,14 @@
+/* v20: the "Victim names" header switch (js/privacy.js). It is the third switch after Effects and Sound, built the same way.
+   Under 900px fx.css already reduces every header switch to its knob with the label kept as the accessible name; this file keeps
+   three knobs plus the search box and the bell inside 320px. */
+.privacy-toggle { margin-right: 8px; }
+.privacy-toggle + .bell-wrap { margin-left: 0; }
+@media (max-width: 640px) {
+  .shell .top .fx-toggle { margin-right: 2px; }
+  .shell .top .privacy-toggle { margin-right: 4px; }
+  .shell .top .fx-toggle .switch-row { gap: 0; }
+}
+@media (max-width: 400px) {
+  .shell .top { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .shell .find input { padding-right: 8px; }
+}

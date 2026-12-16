@@ -236,3 +236,67 @@ const Timebar = (() => {
   return { init, setMode, redraw: draw, ghost, update(s, e) { if (glide) return; sel = [s, e]; paint(); },
     get newsRange() { return news && news.first ? [news.first, news.last] : null; } };
 })();
+
+// v21 window card. Three small jobs that belong to the time-window section but not to the bar itself:
+//   1. The freshness line under the presets: "Presets count back from the newest data, 27 Nov 2026." (the presets are built in core.js
+//      from meta.last, not from today's date, and until now only the sidebar's small text said how old that is).
+//   2. A phone (640px and narrower): the card is one line, "28 Nov 2025 to 27 Nov 2026, 365 days", and a "Change" button that expands
+//      the presets, the dates and the bar. Open or closed is remembered for the session (sessionStorage "window-card").
+//      App.windowCard.expand() opens it, for the callers that need #d-start on screen ("Change window" in the context bar, the hero's "Custom dates").
+//   3. The tip that shows what the time bar does (js/alive.js) is shown once per browser: the reader's first sight of it is
+//      remembered at once (alive.js remembers it only when the tip is closed, so a tip nobody closed came back on every visit).
+App.windowCard = (() => {
+  const { $ } = App;
+  const KEY = "window-card";
+  const mq = window.matchMedia ? matchMedia("(max-width: 640px)") : null;
+  const phone = () => !!(mq && mq.matches);
+  const saved = () => { try { return sessionStorage.getItem(KEY); } catch (e) { return null; } };
+  const save = (v) => { try { sessionStorage.setItem(KEY, v); } catch (e) { /* private mode: it lasts until reload */ } };
+  let open = saved() === "open";
+
+  function paint() {
+    const card = $("#window-card"), btn = $("#window-change");
+    if (!card || !btn) return;
+    const collapsed = phone() && !open;
+    card.classList.toggle("is-collapsed", collapsed);
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.textContent = collapsed ? "Change" : "Done";
+    const line = $("#window-phone-line");
+    if (line && App.windowText) line.textContent = App.windowText();
+  }
+  function set(v, focusBtn) {
+    open = !!v;
+    save(open ? "open" : "closed");
+    paint();
+    if (focusBtn) $("#window-change")?.focus({ preventScroll: true });
+  }
+
+  function note() {
+    const el = $("#presets-note"), last = App.meta && App.meta.last;
+    if (el && last) el.textContent = `Presets count back from the newest data, ${App.fmt.date(last)}.`;
+  }
+
+  function start() {
+    const btn = $("#window-change");
+    if (!btn) return;
+    btn.addEventListener("click", () => set(!open, false));
+    const span = $("#window-span");
+    if (span && "MutationObserver" in window) new MutationObserver(paint).observe(span, { childList: true, characterData: true, subtree: true });
+    if (mq) { if (mq.addEventListener) mq.addEventListener("change", paint); else if (mq.addListener) mq.addListener(paint); }
+    App.onRender(() => { note(); paint(); });
+    App.onData(() => { note(); paint(); });
+    note(); paint();
+    if ("MutationObserver" in window) {
+      const mo = new MutationObserver((recs) => {
+        for (const r of recs) for (const n of r.addedNodes) {
+          if (n.nodeType === 1 && n.classList && n.classList.contains("tb-tip")) {
+            try { if (localStorage.getItem("alive-timebar-demo") !== "1") localStorage.setItem("alive-timebar-demo", "1"); } catch (e) { /* private mode */ }
+          }
+        }
+      });
+      mo.observe(document.body, { childList: true });
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  return { expand: () => { if (phone() && !open) set(true, false); }, get collapsed() { return phone() && !open; } };
+})();

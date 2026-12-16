@@ -16,7 +16,7 @@
 Every endpoint takes start/end (YYYY-MM-DD), the dashboard's time window. Each one returns BOTH full-history series
 (named `by_year`, `monthly`, ... : context charts) and `window` figures (facts and tables for the window), plus
 `sources`: the dataset ids to cite, and `loaded`: whether each table has rows (an empty table is not an error: the
-UI says "not loaded yet: run python -m app.crimedata fetch"). Shapes (all keys always present, lists may be empty):
+pages say "Not loaded yet" and link to Sources & pipeline (the command stays in fetch_hint, for maintainers)). Shapes (all keys always present, lists may be empty):
 
   summary    {sources, cards: [{id, table, title, publisher, homepage, license, license_url, noncommercial, what_it_is,
               caveats, rows, first, last, retrieved_at, families, tab, loaded, layer}],
@@ -74,7 +74,9 @@ from .models import (Actor, Advisory, CaBreach, CodedIncident, ComplaintStat, Cr
 
 DATE = r"^\d{4}-\d{2}-\d{2}$"
 RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
-FETCH_HINT = "not loaded yet: run python -m app.crimedata fetch"
+FETCH_HINT = "not loaded yet: run python -m app.crimedata fetch"      # for maintainers; the pages say NOT_LOADED / NOT_INCLUDED and link to Sources & pipeline
+NOT_LOADED = "Not loaded yet"
+NOT_INCLUDED = "Not included in this build"
 # Opt-in sources are not in the published database (their terms forbid republishing): each user fetches them.
 OPT_IN = set(getattr(crimedata, "OPT_IN", {"defillama-hacks"}))
 OPT_IN_HINT = {"defillama-hacks": ("DeFiLlama's terms allow personal, non-commercial use and forbid republishing, so it isn't included. "
@@ -435,6 +437,15 @@ def _existing_counts(s: Session) -> dict[str, dict[str, int]]:
     return out
 
 
+def _maintainer_commands(cards: list[dict]) -> list[dict]:
+    """The command lines a maintainer needs to load what is missing (shown only inside the Sources page's \"For maintainers\" box)."""
+    out = [{"what": "Fetch and load the crime datasets that are not loaded", "command": "python -m app.crimedata fetch, then python -m app.crimedata load"}]
+    for c in cards:
+        if c.get("opt_in") and not c.get("loaded"):
+            out.append({"what": f"{c['title']} (opt-in)", "command": f"python -m app.crimedata fetch --only {c['id']}, then python -m app.crimedata load --only {c['id']}"})
+    return out
+
+
 def _summary(s: Session, start: str | None, end: str | None) -> dict:
     reg = _registry(s)
     src_rows = {x.name: x for x in s.scalars(select(Source))} if "sources" in _tables(s) else {}
@@ -459,7 +470,8 @@ def _summary(s: Session, start: str | None, end: str | None) -> dict:
             "what_it_is": meta.get("what_it_is"), "caveats": list(meta.get("caveats") or []),
             "rows": n, "first": lo, "last": hi, "retrieved_at": meta.get("retrieved_at"),
             "families": sorted(fam), "tab": ds["tab"], "unit": ds["unit"], "loaded": n > 0,
-            "opt_in": ds_id in OPT_IN, "opt_in_hint": opt_in_hint(ds_id) if ds_id in OPT_IN and n == 0 else None})
+            "opt_in": ds_id in OPT_IN, "opt_in_hint": opt_in_hint(ds_id) if ds_id in OPT_IN and n == 0 else None,
+            "status_text": None if n > 0 else NOT_INCLUDED if ds_id in OPT_IN else NOT_LOADED})
     ex = _existing_counts(s)
     snap = Q.DATA.get(s)
     ex_rows = {"leak-sites": (len(snap.claims), snap.first, snap.last), "news": (ex["_stories"]["n"], None, None)}
@@ -480,12 +492,13 @@ def _summary(s: Session, start: str | None, end: str | None) -> dict:
                       "noncommercial": False, "what_it_is": meta.get("what_it_is"), "caveats": list(meta.get("caveats") or []),
                       "rows": n, "first": lo, "last": hi, "retrieved_at": meta.get("retrieved_at"),
                       "families": sorted(ex.get(ds_id, {})), "tab": e["tab"], "unit": e["unit"], "loaded": n > 0,
-                      "opt_in": False, "opt_in_hint": None})
+                      "opt_in": False, "opt_in_hint": None, "status_text": None if n > 0 else NOT_LOADED})
     fams = [{"id": k, "label": v} for k, v in crimedata.FAMILIES.items()] + [{"id": k, "label": v} for k, v in EXTRA_FAMILIES.items()]
     cov_sources = [{"id": c["id"], "title": c["title"], "tab": c["tab"], "unit": c["unit"], "loaded": c["loaded"]} for c in cards]
     return {"sources": [c["id"] for c in cards if c["loaded"]], "cards": cards,
             "coverage": {"families": fams, "sources": cov_sources, "cells": {f: dict(v) for f, v in cells.items()}},
-            "headline": _headline(s, start, end), "fetch_hint": FETCH_HINT}
+            "headline": _headline(s, start, end), "fetch_hint": FETCH_HINT,
+            "not_loaded": NOT_LOADED, "not_included": NOT_INCLUDED, "maintainer_commands": _maintainer_commands(cards)}
 
 
 def _ic3_pick(ic3: dict, names: list[str]) -> dict | None:
@@ -956,8 +969,8 @@ def _payments(s: Session, start, end, actor_id: str | None = None) -> dict:
             wn += 1
             wusd += usd or 0
             f, a = wallets.get(addr, (None, None))
-            fam[f or "Unlabeled"][0] += 1
-            fam[f or "Unlabeled"][1] += usd or 0
+            fam[f or "Unlabelled"][0] += 1
+            fam[f or "Unlabelled"][1] += usd or 0
             act[a or "-"][0] += 1
             act[a or "-"][1] += usd or 0
     top = lambda m, n: sorted(m.items(), key=lambda kv: -kv[1][1])[:n]
@@ -965,6 +978,91 @@ def _payments(s: Session, start, end, actor_id: str | None = None) -> dict:
             "window": {"payments": wn, "usd": wusd},
             "by_family": [{"family": k, "payments": v[0], "usd": v[1]} for k, v in top(fam, 12)],
             "by_actor": [{"actor_id": k, "name": names.get(k, k), "payments": v[0], "usd": v[1]} for k, v in top({k: v for k, v in act.items() if k != "-"}, 12)]}
+
+
+def _is_unlabeled(fam: str | None) -> bool:
+    return not fam or not fam.strip() or fam.strip().lower() == "unlabeled"
+
+
+TOP_FAMILIES = 8
+
+
+def _payment_flows(s: Session) -> dict:
+    """Ransom payments by family and year, whole history (Ransomwhere). Same wallet de-duplication as _payments: one
+    family/actor per address, an actor-linked label wins; each wallet_txs row is counted once."""
+    caveats = ["Ransomwhere lists only payments into wallets that victims or researchers reported, so every figure is a floor.",
+               "Dollar values use each day's closing price."]
+    empty = {"loaded": False, "first": None, "last": None, "total_usd": 0.0, "total_payments": 0, "families": [], "years": [],
+             "links": [], "unlabeled_share": None, "recent": None, "caveats": caveats}
+    if not _count(s, WalletTx):
+        return empty
+    wallets: dict = {}
+    for addr, fam, act in s.execute(select(Wallet.address, Wallet.family_raw, Wallet.actor_id)):
+        if addr not in wallets or (act and not wallets[addr][1]):
+            wallets[addr] = (fam, act)
+    names = _actor_names(s)
+    meta: dict[str, tuple] = {}                           # key -> (label, actor_id)
+    fam_tot: dict[str, list] = defaultdict(lambda: [0, 0.0])
+    link: dict[tuple, list] = defaultdict(lambda: [0, 0.0])
+    yr: dict[int, list] = defaultdict(lambda: [0, 0.0])
+    first = last = None
+    for addr, t, usd in s.execute(select(WalletTx.address, WalletTx.time, WalletTx.usd).where(WalletTx.time.is_not(None))):
+        d = t.date().isoformat() if hasattr(t, "date") else str(t)[:10]
+        y = _year(d)
+        if y is None:
+            continue
+        usd = usd or 0.0
+        fam, act = wallets.get(addr, (None, None))
+        if act:
+            key = act
+            meta.setdefault(key, (names.get(act, act), act))
+        elif not _is_unlabeled(fam):
+            key = "family:" + fam.strip()
+            meta.setdefault(key, (fam.strip(), None))
+        else:
+            key = "unlabeled"
+        first = d if first is None or d < first else first
+        last = d if last is None or d > last else last
+        for m in (fam_tot[key], link[(key, y)], yr[y]):
+            m[0] += 1
+            m[1] += usd
+    if not yr:
+        return empty
+    total_usd = sum(v[1] for v in yr.values())
+    total_n = sum(v[0] for v in yr.values())
+    labelled = sorted(((k, v) for k, v in fam_tot.items() if k != "unlabeled" and v[1] > 0),
+                      key=lambda kv: (-kv[1][1], meta[kv[0]][0]))
+    families = [{"key": k, "label": meta[k][0], "actor_id": meta[k][1], "usd": v[1], "payments": v[0]}
+                for k, v in labelled[:TOP_FAMILIES]]
+    shown = {f["key"] for f in families}
+    rest = labelled[TOP_FAMILIES:]
+    other_keys = {k for k, _ in rest}
+    if rest:
+        families.append({"key": "other", "label": "Other labelled families", "actor_id": None,
+                         "usd": sum(v[1] for _, v in rest), "payments": sum(v[0] for _, v in rest), "count": len(rest)})
+    un = fam_tot.get("unlabeled")
+    if un and un[1] > 0:
+        families.append({"key": "unlabeled", "label": "Unlabelled", "actor_id": None, "usd": un[1], "payments": un[0]})
+        shown.add("unlabeled")
+    links = {}
+    for (k, y), v in link.items():
+        if v[1] <= 0:
+            continue
+        fk = k if k in shown else "other" if k in other_keys else None
+        if fk is None:
+            continue
+        cell = links.setdefault((fk, y), [0, 0.0])
+        cell[0] += v[0]
+        cell[1] += v[1]
+    since = max(yr) - 1
+    rec = [v for y, v in yr.items() if y >= since]
+    return {"loaded": True, "first": first, "last": last, "total_usd": total_usd, "total_payments": total_n,
+            "families": families,
+            "years": [{"year": y, "usd": v[1], "payments": v[0]} for y, v in sorted(yr.items())],
+            "links": [{"family": k, "year": y, "usd": v[1], "payments": v[0]} for (k, y), v in sorted(links.items(), key=lambda kv: (kv[0][1], kv[0][0]))],
+            "unlabeled_share": (un[1] / total_usd) if un and total_usd > 0 else (0.0 if total_usd > 0 else None),
+            "recent": {"since": since, "payments": sum(v[0] for v in rec), "usd": sum(v[1] for v in rec)},
+            "caveats": caveats + [f"The data ends {last}: Ransomwhere has received few new reports since 2022, so recent years look smaller than they were."]}
 
 
 def _ofac(s: Session) -> dict:
@@ -1311,6 +1409,10 @@ def make_router(db, cached=None) -> APIRouter:
     @r.get("/crypto")
     def crypto(w=Depends(window), s: Session = Depends(db)):
         return memo(s, ("crypto", *w), lambda: _crypto(s, *w))
+
+    @r.get("/payment-flows")
+    def payment_flows(s: Session = Depends(db)):
+        return memo(s, ("payment-flows",), lambda: _payment_flows(s))
 
     @r.get("/sanctions")
     def sanctions(w=Depends(window), s: Session = Depends(db)):

@@ -484,8 +484,8 @@ def doc_key(url: str) -> str:
     return hashlib.sha1(canonical_url(url).encode()).hexdigest()
 
 
-def _recent_titles(s: Session, days: int = 21) -> set[str]:
-    since = (date.today() - timedelta(days=days)).isoformat()
+def _recent_titles(s: Session, days: int = 21, today: date | None = None) -> set[str]:
+    since = ((today or date.today()) - timedelta(days=days)).isoformat()
     out = set()
     for title, meta in s.execute(select(Document.title, Document.meta).where(Document.kind.in_(DOC_KINDS), Document.published >= since)):
         out.add(f"{norm_title((meta or {}).get('outlet') or '')}|{norm_title(title)}")
@@ -500,7 +500,7 @@ def refresh(s: Session, feeds: list[Feed] | None = None, only: set[str] | None =
     http = http or Http()
     today = today or date.today()
     gaz = extract.Gazetteer.from_db(s)
-    seen_titles = _recent_titles(s)
+    seen_titles = _recent_titles(s, today=today)
     per_feed, new_docs = {}, []
     enriched = 0
     for feed in feeds:

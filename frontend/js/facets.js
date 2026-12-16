@@ -11,6 +11,8 @@
 // count at the first build and never re-ordered while the popover is open (object constancy); new values go to the end.
 App.Facets = (() => {
   const { h, fmt } = App;
+  // group names read as sentences everywhere: "Country", not "country" ("Country: Germany" in a status line)
+  const sentence = (t) => { const x = String(t == null ? "" : t); return x.charAt(0).toUpperCase() + x.slice(1); };
 
   function mount(o) {
     const id = o.id || "facets";
@@ -29,6 +31,7 @@ App.Facets = (() => {
     const fp = document.createElementNS("http://www.w3.org/2000/svg", "path"); fp.setAttribute("d", "M3 5h18l-7 8v6l-4 2v-8z"); funnel.appendChild(fp);
     const btn = h("button", { class: "btn secondary small filter-btn", type: "button", "aria-expanded": "false", "aria-controls": `${id}-pop`, onclick: () => setOpen(!open, false) },
       funnel, label);
+    btn.style.whiteSpace = "nowrap";                     // "Filters (3)" never wraps or clips
     const wrap = h("div", { class: "bub-filter" }, btn);
     const pop = h("div", { class: "bub-pop hidden", id: `${id}-pop`, role: "group", "aria-label": o.label || "Filter" });
     const footHost = h("span", { class: "bub-foot-extra" });
@@ -51,7 +54,12 @@ App.Facets = (() => {
       pop.classList.toggle("hidden", !on);
       btn.setAttribute("aria-expanded", String(on));
       cleanup();
-      if (on) { document.addEventListener("keydown", onKey, true); document.addEventListener("mousedown", onDoc, true); }
+      if (on) {
+        document.addEventListener("keydown", onKey, true); document.addEventListener("mousedown", onDoc, true);
+        // the keyboard reader lands inside the popover: the first option that can be ticked (Escape gives focus back to the pill)
+        const first = [...pop.querySelectorAll('input[type="checkbox"]')].find((x) => !x.disabled && !x.closest(".hidden"));
+        if (first) first.focus({ preventScroll: false });
+      }
       else if (refocus) btn.focus();
       if (was && !on && o.onClose) o.onClose();
     }
@@ -68,7 +76,7 @@ App.Facets = (() => {
     }
     function paint() {
       const n = active();
-      label.textContent = n ? `Filters: ${n}` : "Filter";
+      label.textContent = n ? `Filters (${n})` : "Filter";
       pop.classList.toggle("many", rows.size > 2);         // more than two facets: shorter lists, so the popover fits the screen
       for (const r of rows.values()) for (const it of r.items.values()) paintItem(it);
       if (clearBtn) clearBtn.disabled = n === 0;
@@ -81,7 +89,7 @@ App.Facets = (() => {
     // the find box exists only on a long list (more values than findAbove); a short list has no extra input at all
     function applyFind(r) {
       if (!r.find && r.items.size > findAbove) {
-        r.find = h("input", { class: "bub-find", type: "search", autocomplete: "off", placeholder: `Find a ${r.f.label}…`, "aria-label": `Find a ${r.f.label}`,
+        r.find = h("input", { class: "bub-find", type: "search", autocomplete: "off", placeholder: `Find a ${String(r.f.label).toLowerCase()}…`, "aria-label": `Find a ${String(r.f.label).toLowerCase()}`,
           oninput: () => applyFind(r) });
         r.fs.insertBefore(r.find, r.list);
       }
@@ -94,7 +102,8 @@ App.Facets = (() => {
     function emit() {
       paint();
       refreshFooter();
-      if (o.onChange) o.onChange(copy());
+      // a committed change is a step in the history (Back undoes it): withPush makes the first address-bar change in it a push
+      if (o.onChange) { if (App.withPush) App.withPush(() => o.onChange(copy())); else o.onChange(copy()); }
     }
 
     // ---- building
@@ -103,6 +112,7 @@ App.Facets = (() => {
       const input = h("input", { type: "checkbox", name: `${id}-${r.f.key}`, value: val,
         onchange: () => { if (input.checked) set.add(val); else set.delete(val); applyFind(r); emit(); } });
       input.style.setProperty("--dot", v.color || "var(--ink)");
+      input.style.borderRadius = "4px";                  // a square box: many can be ticked at once (a radio group would stay round)
       input.checked = set.has(val);
       const cnt = h("span", { class: "n" });
       const lab = h("label", {}, input, h("span", {}, h("span", { text }), cnt));
@@ -116,7 +126,7 @@ App.Facets = (() => {
       if (vals.some((v) => typeof v.n === "number")) vals.sort((a, b) => (b.n ?? -1) - (a.n ?? -1));       // stable: ties keep the given order
       const list = h("div", { class: "bub-list" });
       const r = { f, find: null, list, items: new Map(), fs: null };
-      r.fs = h("fieldset", {}, h("legend", { text: f.label }), list);
+      r.fs = h("fieldset", {}, h("legend", { text: sentence(f.label) }), list);
       for (const v of vals) addItem(r, v);
       applyFind(r);
       rows.set(f.key, r);
@@ -184,5 +194,5 @@ App.Facets = (() => {
     return api;
   }
 
-  return { mount };
+  return { mount, sentence };
 })();

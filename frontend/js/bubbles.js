@@ -133,7 +133,8 @@ const Bubbles = (() => {
     // One row per year. A record sits at its date within the calendar year (1 Jan at the left of the plot, 31 Dec at the
     // right); a force simulation (collision only keeps bubbles apart, x is pulled hard to the date) spreads the overlaps
     // vertically. Deterministic: fixed starting positions, no randomness, a fixed number of ticks.
-    const MONTHS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];   // v21: three letters (a single J was Jan, Jun or Jul)
+    const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];                                                          // under 600px a month is too narrow for its name
     const dayFrac = (date) => {
       const y = +date.slice(0, 4), t = Date.UTC(y, +date.slice(5, 7) - 1, +date.slice(8, 10));
       return (t - Date.UTC(y, 0, 1)) / (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1) - 864e5);
@@ -175,14 +176,24 @@ const Bubbles = (() => {
     }
 
     // the name on up to two lines (broken at a space, the last line shortened), then the size below
+    // v21: a name is never cut inside a word: whole words fill each line and an ellipsis follows the last whole word. When even the
+    // first word does not fit, no name is drawn (the size still is); the full name is always in the tooltip and the Table view.
     function nameLines(name, maxChars, lines) {
       if (name.length <= maxChars) return [name];
-      const cut = (s) => (s.length > maxChars ? `${s.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…` : s);
-      if (lines < 2) return [cut(name)];
-      const words = name.split(" ");
-      let first = "";
-      while (words.length && (first ? `${first} ${words[0]}` : words[0]).length <= maxChars) first = first ? `${first} ${words.shift()}` : words.shift();
-      return first && words.length ? [first, cut(words.join(" "))] : [cut(name)];
+      const words = name.split(" ").filter(Boolean);
+      const out = [];
+      for (let ln = 0; ln < lines && words.length; ln++) {
+        let line = "";
+        while (words.length && (line ? `${line} ${words[0]}` : words[0]).length <= maxChars) line = line ? `${line} ${words.shift()}` : words.shift();
+        if (!line) break;
+        out.push(line);
+      }
+      if (words.length && out.length) {                                    // words are left over: close the last line with an ellipsis
+        let last = out[out.length - 1];
+        while (last.includes(" ") && `${last}…`.length > maxChars) last = last.slice(0, last.lastIndexOf(" "));
+        out[out.length - 1] = `${last}…`;
+      }
+      return out;
     }
 
     // The chart is one persistent svg. Bubbles are a keyed join on the record's id: those that stay glide to their new place
@@ -245,8 +256,9 @@ const Bubbles = (() => {
       const starts = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
       for (let m = 0; m < 12; m++) {
         sc.appendChild(sv("line", { class: "mgrid", x1: mx(starts[m]), x2: mx(starts[m]), y1: band - 14, y2: H }));
-        sc.appendChild(sv("text", { class: "mtext", x: (mx(starts[m]) + mx(starts[m + 1])) / 2, y: band - 3, "text-anchor": "middle" })).textContent = MONTHS[m];
+        if (W >= 600) sc.appendChild(sv("text", { class: "mtext", x: (mx(starts[m]) + mx(starts[m + 1])) / 2, y: band - 3, "text-anchor": "middle" })).textContent = MONTHS[m];
       }
+      if (W < 600) for (let q = 0; q < 4; q++) sc.appendChild(sv("text", { class: "mtext", x: (mx(starts[q * 3]) + mx(starts[q * 3 + 3])) / 2, y: band - 3, "text-anchor": "middle" })).textContent = QUARTERS[q];
       sc.appendChild(sv("line", { class: "spine", x1: 30, x2: 30, y1: band - 14, y2: H }));
       for (const r of rows) {
         const cy = r.top + r.h / 2;

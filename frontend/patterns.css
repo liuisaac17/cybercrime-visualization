@@ -1,0 +1,9 @@
+/* v20: Overview panels "When claims appear" and "Sectors by country" (js/patterns.js). Colours come from the existing tokens only. */
+.pat-take { margin: 0 0 12px; font-size: 14.5px; color: var(--ink); max-width: 90ch; }
+.pat-take b { font-weight: 650; }
+.pat-sub { margin: 20px 0 8px; font-size: 13px; font-weight: 650; color: var(--ink-2); }
+.pat-cal, .pat-prof, .pat-matrix { min-width: 0; max-width: 100%; }
+.pat-prof { max-width: 640px; }
+@media (max-width: 639.98px) {
+  .pat-take { font-size: 14px; }
+}

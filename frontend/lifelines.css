@@ -10,7 +10,7 @@
 .ll-axis-row, .ll-row { display: grid; grid-template-columns: auto minmax(120px, 200px) 78px minmax(0, 1fr) 56px; align-items: center; column-gap: 10px; }
 .ll-axis-row { height: 20px; }
 .ll-axis svg, .ll-strip svg { display: block; }
-.ll-yr { font-size: 11px; fill: var(--muted); }
+.ll-yr { font-size: 12px; fill: var(--muted); }
 .ll-tick-ax { stroke: var(--axis); stroke-width: 1; }
 .ll-row { position: relative; min-height: 30px; padding: 3px 4px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .ll-row:hover { background: var(--well); }
@@ -25,7 +25,7 @@
 .ll-span { stroke: var(--axis); stroke-width: 1; opacity: .5; }
 .ll-tick { stroke: var(--rose-900); stroke-width: 2; }
 .ll-tick.last { stroke-dasharray: 3 2; }
-.ll-n { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ll-n { text-align: right; font-size: 13px; color: var(--muted); }
 .ll-chip { display: inline-flex; align-items: center; gap: 5px; justify-self: start; padding: 0 8px; min-height: 22px; border: 1px solid; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .ll-chip::before { font-size: 11px; line-height: 1; }
 .ll-chip.st-new { color: #104281; background: #e3edf9; border-color: #104281; } .ll-chip.st-new::before { content: "\2726"; }
