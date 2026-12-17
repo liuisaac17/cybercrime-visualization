@@ -150,6 +150,28 @@ const Explore = (() => {
       out += circle(298, 94, 10, "f-tool s-surface", 'stroke-width="2"') + path("M293 94l4 4 7-8", "f-none s-white", 'stroke-width="2.5"');
       return out;
     },
+
+    // two groups side by side: paired bars in two hues
+    compare: () => {
+      let out = badge("compare") + panel(60, 14, 240, 94) + ink(72, 24, 56);
+      out += line(72, 98, 288, 98, "s-rule", 1.5);
+      [[34, 26], [52, 40], [70, 22], [88, 34]].forEach(([h1, h2], i) => {
+        const x = 84 + i * 52;
+        out += rect(x, 98 - h1, 18, h1, "f-actor", 'rx="3"') + rect(x + 22, 98 - h2, 18, h2, "f-ink", 'rx="3"');
+      });
+      out += circle(266, 28, 4.5, "f-actor") + circle(280, 28, 4.5, "f-ink");
+      return out;
+    },
+
+    // a page of lines: a term in ink, its definition in grey, one entry outlined
+    glossary: () => {
+      let out = badge("glossary") + panel(70, 12, 220, 98);
+      [[24, 44], [50, 52], [76, 38]].forEach(([y, w], i) => {
+        out += ink(84, y, w, 6) + grey(84, y + 11, 180) + grey(84, y + 18, 130);
+        if (i === 1) out += rect(78, y - 6, 204, 32, "f-none s-select", 'rx="5" stroke-width="2.5"');
+      });
+      return out;
+    },
   };
 
   // current page -> three cards; title and subtitle per page
@@ -162,11 +184,14 @@ const Explore = (() => {
     actors: ["Actors", "Every group, resolved across crawlers"],
     crime: ["Crime statistics", "Official records: breaches, fraud and sanctions"],
     sources: ["Sources & pipeline", "Where every number comes from"],
+    compare: ["Compare", "Two groups side by side, or two periods"],
+    glossary: ["Glossary", "What the words on this dashboard mean"],
   };
   const RELATED = {
     overview: ["news", "actors", "crime"], news: ["watchlist", "timeline", "graph"], watchlist: ["news", "actors", "timeline"],
-    timeline: ["overview", "actors", "news"], graph: ["actors", "news", "sources"], actors: ["graph", "timeline", "crime"],
-    crime: ["actors", "overview", "sources"], sources: ["crime", "graph", "overview"],
+    timeline: ["overview", "actors", "news"], graph: ["actors", "news", "sources"], actors: ["graph", "timeline", "compare"],
+    crime: ["actors", "overview", "sources"], sources: ["crime", "glossary", "overview"],
+    compare: ["actors", "timeline", "glossary"], glossary: ["overview", "sources", "compare"],
   };
 
   function thumb(page) {

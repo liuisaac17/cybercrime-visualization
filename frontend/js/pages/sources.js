@@ -3,9 +3,9 @@
 App.pages.sources = {
   async render(main, st) {
     const { h, fmt, api } = App;
-    const [src, runs, q, er, gs, docs, feeds, nsum] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
+    const [src, runs, q, er, gs, docs, feeds, nsum, crimeSum] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
       api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 }),
-      api("/news/feeds"), api("/news/summary", {})]);
+      api("/news/feeds"), api("/news/summary", {}), api("/crime/summary", {}).catch(() => null)]);
     main.replaceChildren();
     App.head(main, "Where the numbers come from, and how far to trust them",
       "Six layers, from the cover down: a cover of security, access and licences over five working layers. Open sources are loaded as-is, standardized to STIX 2.1, resolved into one entity per group, organisation, indicator or wallet and linked into a knowledge graph, then served to this dashboard and over TAXII 2.1 from one FastAPI server.");
@@ -64,12 +64,17 @@ App.pages.sources = {
         { t: "start.bat and autostart.bat", d: "start.bat installs packages once, serves the dashboard on port 8000 (or the next free port) and runs the refresh in the background. autostart.bat starts both hidden every time you sign in to Windows." },
         { t: "The database comes with a SHA-256 check", d: "The database is not in git. It is published as a release file named in db/DATABASE.json with its SHA-256; start.bat downloads it, checks both hashes and only then uses it. Without it, the database is built from the datasets in data/raw/." } ] },
     ];
-    if (App.exploded) main.appendChild(App.exploded.build({ plates }));
+    const illustration = App.exploded ? App.exploded.build({ plates }) : null;
+    // v21: the index goes right under the heading (the illustration is ~4,000 px tall, so the tables used to start far below it)
+    const indexSlot = h("nav", { class: "page-index", "aria-label": "On this page" });
+    main.appendChild(indexSlot);
+    if (illustration) { illustration.id = "src-illustration"; main.appendChild(illustration); }
 
     // a second live crawler is what makes cross-checking possible; say how to switch it on when it is off
     const rwl = App.meta.refresh?.posts?.result?.ransomwarelive;
+    let rwlNote = null;
     if (rwl && rwl.skipped) {
-      main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {},
+      rwlNote = (h("div", { class: "callout", role: "note" }, h("span", {},
         h("b", { text: "One live leak-site crawler. " }),
         "Only RansomLook is pulled live, so few claims can be confirmed by a second crawler. Ransomware.live is free: make a key at ",
         App.extLink("https://my.ransomware.live", "my.ransomware.live"),
@@ -83,7 +88,7 @@ App.pages.sources = {
     // source health: when each leak-site crawler last recorded something, and the feeds that fail
     const hl = App.meta.health;
     if (hl && hl.crawlers && hl.crawlers.length) {
-      const ph = Charts.panel(grid, { title: "Source health", span: 12,
+      var ph = Charts.panel(grid, { title: "Source health", span: 12,
         note: `A live crawler is pulled by the refresh and should bring something new every day; one with nothing new for more than ${fmt.plural(hl.quiet_days, "day")} has broken, been blocked, or the refresh isn't running. An archive is a finished dataset: it ends where its data ends.` });
       const state = (c) => c.status === "quiet" ? `quiet for ${fmt.plural(c.days_silent ?? 0, "day")}` : c.status === "ok" ? "ok" : "ended (archive)";
       Charts.renderTable(ph.body, { columns: [{ key: "crawler", label: "Crawler" }, { key: "kind", label: "Kind" },
@@ -170,7 +175,7 @@ App.pages.sources = {
 
     // web feeds
     const pf = Charts.panel(grid, { title: "Web feeds", span: 12,
-      note: `The news, research, social and LinkedIn feeds in backend/app/data/${feeds.file || "news_feeds.json"} (edit it to add or drop one). refresh.bat reads them every 30 minutes with conditional requests; only items about cybercrime are kept, and LinkedIn pages are found through search-engine RSS, never fetched from linkedin.com.` });
+      note: "The news, research, social and LinkedIn feeds the refresh reads every 30 minutes with conditional requests. Only items about cybercrime are kept, and LinkedIn pages are found through search-engine RSS, never fetched from linkedin.com." });
     pf.el.id = "feeds";
     const fstat = (f) => !f.last_fetch ? ["feed-never", "never read"] : f.status === "failed" ? ["feed-failed", "failed"] : f.status === "not-modified" ? ["feed-ok", "unchanged"] : ["feed-ok", "ok"];
     if (feeds.error) pf.body.appendChild(h("p", { class: "delta-up", text: `The feed list could not be read: ${feeds.error}` }));
@@ -189,7 +194,7 @@ App.pages.sources = {
     if (st?.params?.show === "feeds") pf.el.scrollIntoView({ block: "start" });
 
     // pipeline runs
-    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "update.bat runs everything once; refresh.bat keeps it running (new posts every few minutes, the full pipeline on a schedule)." });
+    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "Each stage of the most recent full run: its status, when it finished, how long it took and any error. New posts are read every few minutes and the full pipeline runs on a schedule." });
     Charts.renderTable(pp.body, { sortable: false, rows: runs, columns: [
       { key: "stage", label: "Stage" }, { key: "status", label: "Status", render: (r) => h("span", { class: `status-${r.status}`, text: r.status, "aria-label": r.status === "ok" ? "ok" : r.status }) },
       { key: "finished", label: "Finished" }, { key: "stats", label: "Took", align: "r", render: (r) => r.stats?.seconds != null ? `${r.stats.seconds}s` : "" },
@@ -204,6 +209,25 @@ App.pages.sources = {
       { key: "records", label: "Loaded", render: (s) => Object.entries(s.records).map(([k, v]) => `${fmt.int(v)} ${k.replace("_", " ")}`).join(", ") || "—" },
       { key: "collections", label: "TAXII collection", render: (s) => h("span", {}, ...s.collections.map((c) =>
         h("a", { href: `/taxii2/cti/collections/${c.id}/objects/?limit=20`, target: "_blank", rel: "noopener", text: `${c.name} (${fmt.int(c.objects)})`, style: { display: "block" } }))) }] });
+    // v21: the commands live here, not on the pages that need the data
+    const cmds = (crimeSum && crimeSum.maintainer_commands) || [];
+    const maint = h("details", { class: "maintainers", id: "src-maintainers" }, h("summary", { text: "For maintainers" }),
+      h("p", { class: "note", text: "Command lines for whoever runs this dashboard. Visitors do not need them." }),
+      h("ul", { class: "plain" },
+        ...cmds.map((c) => h("li", {}, `${c.what}: `, h("span", { class: "mono", text: c.command }))),
+        h("li", {}, "Run the whole pipeline once: ", h("span", { class: "mono", text: "update.bat" })),
+        h("li", {}, "Keep it refreshing in the background: ", h("span", { class: "mono", text: "refresh.bat" }), ", or read the news feeds once: ", h("span", { class: "mono", text: "python -m app.news refresh" })),
+        h("li", {}, `The feed list is the file backend/app/data/${feeds.file || "news_feeds.json"}: edit it to add or drop a feed.`)),
+      rwlNote);
+    main.appendChild(maint);
+    // the index: one link per part of the page (a click scrolls to its heading and moves the focus there)
+    const parts = [["src-health", "Source health", typeof ph !== "undefined" ? ph : null], ["src-coverage", "Crawler completeness", pc], ["src-resolution", "Entity resolution", pr],
+      ["src-sources", "Sources list", ps], ["src-illustration", "Pipeline illustration", illustration], ["src-maintainers", "For maintainers", maint]];
+    const jump = (id) => { const el = document.getElementById(id); if (!el) return; const hd = el.querySelector("h2, summary") || el; hd.setAttribute("tabindex", "-1");
+      el.scrollIntoView({ block: "start", behavior: App.motion.behavior ? App.motion.behavior() : "auto" }); if (el.tagName === "DETAILS") el.open = true; hd.focus({ preventScroll: true }); };
+    indexSlot.append(h("span", { class: "page-index-label", text: "On this page: " }), h("ul", { class: "plain page-index-list" },
+      ...parts.filter((x) => x[2]).map(([id, text, p]) => { (p.el || p).id = id; return h("li", {}, h("a", { href: App.href("sources", "", { show: id }), text, onclick: (e) => { e.preventDefault(); jump(id); } })); })));
+    if (st?.params?.show && st.params.show !== "feeds" && document.getElementById(st.params.show)) requestAnimationFrame(() => jump(st.params.show));
     ps.body.appendChild(h("p", { class: "note", text: `Derived collections: ${src.derived_collections.map((c) => `${c.name} (${fmt.int(c.objects)} objects): ${c.description}`).join("; ")}.` }));
   },
 };

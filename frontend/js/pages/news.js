@@ -49,8 +49,8 @@ App.pages.news = (() => {
     const latest = sm.data.last;
     if (!ran.length) {
       callout.append(h("span", {}, h("b", { text: "Web feeds have not been read yet. " }),
-        `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. Run `, h("span", { class: "mono", text: "refresh.bat" }),
-        ` (or `, h("span", { class: "mono", text: "python -m app.news refresh" }), `) to read ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds; it repeats every 30 minutes.`));
+        `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. The ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds are read in the background every 30 minutes once the refresh is running. `,
+        h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
     } else {
       callout.append(h("span", {}, h("b", { text: "Feeds. " }), `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
         h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
@@ -194,6 +194,18 @@ App.pages.news = (() => {
     await load();
   }
 
+  // "52 outlets, 1 document" read as a contradiction: a ThreatCluster digest is one document that names every outlet it grouped,
+  // so when outlets outnumber documents say where the outlets came from (counts are the server's: s.outlets, s.docs, s.kinds.digest)
+  function reach(s) {
+    const { fmt } = App, dig = (s.kinds && s.kinds.digest) || 0;
+    if (dig && s.outlets > s.docs) {
+      const digs = fmt.plural(dig, "ThreatCluster digest", "ThreatCluster digests");
+      return dig >= s.docs ? `${fmt.plural(s.outlets, "outlet")}, via ${digs}`
+        : `${fmt.plural(s.outlets, "outlet")} in ${fmt.plural(s.docs, "document")}, ${digs} among them`;
+    }
+    return `${fmt.plural(s.outlets, "outlet")}, ${fmt.plural(s.docs, "document")}`;
+  }
+
   function storyCard(s, rank) {
     const { h, fmt, href } = App;
     const dates = s.first_seen === s.last_seen ? fmt.date(s.first_seen) : `${fmt.date(s.first_seen)} to ${fmt.date(s.last_seen)}`;
@@ -204,8 +216,7 @@ App.pages.news = (() => {
         h("h3", {}, h("a", { href: href("news", s.id), text: s.title })),
         h("p", { class: "story-meta" },
           h("time", { datetime: s.first_seen, text: dates }), ", ",
-          h("span", { text: fmt.plural(s.outlets, "outlet") }), ", ",
-          h("span", { text: fmt.plural(s.docs, "document") }), " ",
+          h("span", { text: reach(s) }), " ",
           h("span", { class: "chips" }, types.map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`)))),
         s.summary ? h("p", { class: "story-sum", text: s.summary }) : null,
         h("p", { class: "story-tags" },
@@ -253,6 +264,7 @@ App.pages.news = (() => {
       fact(fmt.int(fmt.days(s.first_seen, s.last_seen)), fmt.days(s.first_seen, s.last_seen) === 1 ? "day of coverage" : "days of coverage"),
       fact(h("span", { class: "chips" }, TYPES.filter((x) => s.kinds[x.key]).map((x) => typeChip(x.key, `${x.short} ${s.kinds[x.key]}`))), ""));
     main.appendChild(facts);
+    if ((s.kinds && s.kinds.digest) && s.outlets > s.docs) main.appendChild(h("p", { class: "note", text: `${fmt.int(s.outlets)} outlets: ThreatCluster's digest lists the outlets that reported the story, so there are more outlets than documents here.` }));
     if (outside) main.appendChild(h("div", { class: "callout", role: "note" }, h("span", {}, h("b", { text: "Note. " }), "This story is outside the current time window."),
       h("button", { class: "btn small", type: "button", text: "Move the window to it", onclick: () => App.setWindow(
         new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10) < App.meta.first ? App.meta.first : new Date(Date.parse(s.first_seen) - 14 * 864e5).toISOString().slice(0, 10),

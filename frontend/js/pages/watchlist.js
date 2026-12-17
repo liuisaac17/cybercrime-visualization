@@ -2,7 +2,7 @@
 // The analyst's first question is usually "is my organisation, a supplier or my sector in there?". A match is a lead
 // to check, not a confirmed breach: leak sites post claims, and names collide.
 App.pages.watchlist = {
-  async render(main) {
+  async render(main, st) {
     const { h, fmt, api, win, href } = App;
     const [list, res] = await Promise.all([api("/watchlist"), api("/watchlist/matches", win())]);
     main.replaceChildren();
@@ -23,7 +23,7 @@ App.pages.watchlist = {
       h("option", { value: "keyword", text: "Keyword (anywhere in the text)" }));
     const hint = h("p", { class: "form-hint", id: "wl-hint", role: "status" });
     const watch = h("button", { class: "btn", type: "submit", text: "Watch", disabled: true });
-    let norm = "", seq = 0, timer = null;
+    let norm = "", seq = 0, timer = null, focusSubmit = false;
     const have = (t, k) => list.terms.some((x) => x.kind === k && x.term.toLowerCase() === t.toLowerCase());
     function check() {
       const raw = term.value.trim(), k = kind.value, my = ++seq;
@@ -37,6 +37,7 @@ App.pages.watchlist = {
         if (norm.length < 2) { watch.disabled = true; hint.textContent = "Type at least two characters."; }
         else if (have(norm, k)) { watch.disabled = true; hint.textContent = "Already on your watchlist."; }
         else { watch.disabled = false; hint.textContent = norm !== raw ? `Will be watched as ${norm}.` : ""; }
+        if (focusSubmit) { focusSubmit = false; (watch.disabled ? term : watch).focus({ preventScroll: true }); }      // arrived from a Watch button: ready to confirm
       }, 120);
     }
     term.addEventListener("input", () => { status.textContent = ""; check(); });
@@ -55,6 +56,9 @@ App.pages.watchlist = {
       h("div", { class: "field" }, h("label", { for: "wl-kind", text: "Match as" }), kind),
       watch);
     main.append(form, h("p", { class: "note", id: "wl-help", text: "Names match whole words, so \"Ace\" doesn't match \"Grace\". Domains match with or without www. and include subdomains. The list is kept in the local database on this computer." }), status);
+    // v21: the Overview's Watch buttons arrive as #/watchlist?term=Name: fill the form and put the focus on the button; nothing is submitted
+    const want = ((st && st.params && st.params.term) || "").trim().slice(0, 120);
+    if (want) { term.value = want; focusSubmit = true; check(); }
     App.markWatchSeen();          // what is on this page now counts as seen; new matches later show on the menu
     if (!list.terms.length) return;
     // alerts: the menu shows a count of new matches while the dashboard is open; a browser notification is opt-in
@@ -88,7 +92,7 @@ App.pages.watchlist = {
         const box = h("div", { class: "scroll" });
         p.body.appendChild(box);
         Charts.renderTable(box, { sortable: false, rows: t.claims, caption: `Leak-site claims matching ${t.term}`, columns: [
-          { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" }, { key: "victim", label: "Victim as posted" },
+          { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" }, { key: "victim", label: "Victim as posted", render: (r) => (App.victimName || String)(r.victim) },
           { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
           { key: "country", label: "Country" }, { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
       }

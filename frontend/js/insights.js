@@ -84,7 +84,7 @@ App.insights = (() => {
     const p = Charts.panel(grid, { title: "Claimed more than once", span: 12, collapsible: true,
       note: "Claims are statements by criminal groups. A second claim can mean re-extortion, resale of stolen data, an affiliate posting under a new brand, or a mistaken match.",
       table: () => ({ caption: "Organisations claimed by two or more groups in this window",
-        columns: [{ key: "org", label: "Organisation" }, { key: "country", label: "Country" }, { key: "sector", label: "Sector" },
+        columns: [{ key: "org", label: "Organisation", render: (r) => (App.victimName || String)(r.org) }, { key: "country", label: "Country" }, { key: "sector", label: "Sector" },
           { key: "claims", label: "Claims", render: (r) => r.claims.map((c) => `${c.actor} (${fmt.date(c.date)})`).join("; ") },
           { key: "days_between", label: "Days between first two", align: "r", fmt: fmt.int }],
         rows, sortable: false }) });
@@ -104,7 +104,7 @@ App.insights = (() => {
       });
       if (r.claims.length > 6) who.push(h("span", { class: "muted", text: ` and ${r.claims.length - 6} more` }));
       ol.appendChild(h("li", {},
-        h("div", { class: "repeat-org" }, h("b", { text: r.org }), h("span", { class: "muted", text: [r.country, r.sector].filter(Boolean).join(", ") })),
+        h("div", { class: "repeat-org" }, h("b", { text: (App.victimName || String)(r.org) }), h("span", { class: "muted", text: [r.country, r.sector].filter(Boolean).join(", ") })),
         h("div", { class: "repeat-tl" }, timeline(r), h("p", { class: "repeat-who" }, ...who))));
     }
     p.body.appendChild(ol);

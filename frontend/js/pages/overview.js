@@ -10,7 +10,9 @@ App.pages.overview = {
       api("/watchlist/matches", w).catch(() => null)]);
     const crime = await api("/crime/summary", w).catch(() => null);      // one cheap call; the strip is left out if it fails
     // v19: two analyst panels; each fails soft (a null leaves its panel out) and uses the same window and bulk params as everything above
-    const [surgeD, repeatD] = await Promise.all([api("/insights/surge", w).catch(() => null), api("/insights/repeat-victims", { ...w, limit: 50 }).catch(() => null)]);
+    // v20: the posting calendar and the sector by country matrix, fetched with them and failing soft the same way
+    const [surgeD, repeatD, calD, matD] = await Promise.all([api("/insights/surge", w).catch(() => null), api("/insights/repeat-victims", { ...w, limit: 50 }).catch(() => null),
+      api("/insights/calendar", w).catch(() => null), api("/insights/matrix", { ...w, rows: 12, cols: 10 }).catch(() => null)]);
     main.replaceChildren();
 
     // the hero (js/hero.js): the page's only h1. The claims, groups, change on the previous period, countries and top group
@@ -96,8 +98,8 @@ App.pages.overview = {
         h("p", { class: "bluf-conf" }, h("b", { text: `Confidence: ${level}. ` }), why),
         h("p", { class: "note", text: "Claims are statements by criminal groups, not confirmed breaches." }));
       main.appendChild(h("section", { class: "bluf panel", "aria-labelledby": "bluf-h" },
-        h("div", { class: "bluf-head" }, h("h2", { id: "bluf-h", text: "Bottom line up front" }),
-          h("span", { class: "tlp", title: "Traffic Light Protocol: CLEAR. May be shared freely; the data is open source.", text: "TLP:CLEAR" }),
+        h("div", { class: "bluf-head" }, h("h2", { id: "bluf-h" }, App.term ? App.term("bluf", "Bottom line up front") : "Bottom line up front"),
+          h("span", { class: "tlp", title: "Traffic Light Protocol: CLEAR. May be shared freely; the data is open source." }, App.term ? App.term("tlp", "TLP:CLEAR") : "TLP:CLEAR"),
           h("span", { class: "bluf-asof" }, "As of ", h("time", { datetime: ov.end, text: fmt.date(ov.end) }))),
         body));
       if (changed && typeof App.decrypt === "function") requestAnimationFrame(() => App.decrypt(body));
@@ -165,6 +167,7 @@ App.pages.overview = {
     // v19: what is rising, and who was claimed more than once
     if (surgeD) App.insights.surge(grid, surgeD);
     if (repeatD) App.insights.repeat(grid, repeatD);
+    if (calD) App.patterns.calendar(grid, calD);
 
     // in the news: the most covered stories in the window (all cybercrime, not only ransomware)
     if (news) {
@@ -192,12 +195,6 @@ App.pages.overview = {
     Charts.hbars(p2.body, top.map((r) => ({ ...r, value: r.claims })), { kind: "actor", href: (r) => href("actors", r.id),
       sub: (r) => { const c = fmt.change(r.claims, r.prior, r.comparable); return c ? h("small", { class: c.cls, text: c.text }) : null; } });
 
-    const p3 = Charts.panel(grid, { title: "Who led each period", span: 7, open: false,
-      note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,
-      table: () => ({ columns: [{ key: "name", label: "Group" }, ...mat.columns.map((c, i) => ({ key: "c" + i, label: c, align: "r", fmt: fmt.int }))],
-        rows: mat.rows.map((r) => ({ name: r.name, ...Object.fromEntries(r.cells.map((v, i) => ["c" + i, v])) })) }) });
-    Charts.heat(p3.body, mat, { onRow: (r) => App.go("actors", r.id) });
-
     // where
     const p4 = Charts.panel(grid, { title: "Where the victims are", span: 7,
       note: `Country is known for ${fmt.int(ctry.with_country)} of ${fmt.int(ctry.total)} claims in the window (ThreatCluster records it from 2024; RansomWatch never did). Click a country to list its claims.`,
@@ -210,6 +207,13 @@ App.pages.overview = {
       table: () => ({ columns: [{ key: "name", label: "Sector" }, { key: "claims", label: "Claims", align: "r", fmt: fmt.int }], rows: sect.rows,
         onRow: (r) => App.go("overview", "", { sector: r.id }), caption: "Claims by sector. Press Enter on a row to list its claims." }) });
     Charts.hbars(p5.body, sect.rows.slice(0, 14).map((r) => ({ ...r, value: r.claims })), { kind: "victim", href: (r) => href("overview", "", { sector: r.id }) });
+    if (matD) App.patterns.matrix(grid, matD);
+    // v21: full width below the rows above, so the tall "Most active groups" no longer leaves a gap beside it
+    const p3 = Charts.panel(grid, { title: "Who led each period", span: 12, open: false,
+      note: `The 12 most active groups in the window, by ${mat.granularity}. Click a name for its profile.`,
+      table: () => ({ columns: [{ key: "name", label: "Group" }, ...mat.columns.map((c, i) => ({ key: "c" + i, label: c, align: "r", fmt: fmt.int }))],
+        rows: mat.rows.map((r) => ({ name: r.name, ...Object.fromEntries(r.cells.map((v, i) => ["c" + i, v])) })) }) });
+    Charts.heat(p3.body, mat, { onRow: (r) => App.go("actors", r.id) });
 
     // the claims themselves: the filter pill (facets.js) applies at once, server-side; the search box narrows by victim name
     const p6 = Charts.panel(grid, { title: "Claims", note: "Newest first. A claim merges the same post seen by several crawlers." });
@@ -217,8 +221,9 @@ App.pages.overview = {
     const csv = (v) => (v ? String(v).split(",").map((x) => x.trim()).filter(Boolean) : []);
     const region = (code) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code) || code; } catch (e) { return code; } };
     const initial = Object.fromEntries(KEYS.map((k) => [k, csv(st.params[PARAM[k]])]));
-    const q = h("input", { class: "bub-search", type: "search", placeholder: "search victims…", autocomplete: "off", maxlength: 100,
+    const q = h("input", { class: "bub-search", type: "search", placeholder: App.victimsHidden && App.victimsHidden() ? "search victims (names are hidden, matches still apply)…" : "search victims…", autocomplete: "off", maxlength: 100,
       "aria-label": "Filter claims by victim name" });
+    const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
     const labels = {};                                       // facet key -> { value: label }, for the status line and the Sector column
     const toFacets = (fx) => fx.map((f) => {
       labels[f.key] = Object.fromEntries(f.values.map((v) => [v.v, v.label]));
@@ -243,19 +248,27 @@ App.pages.overview = {
     const sync = () => { const p = apiParams(); for (const k of KEYS) App.setParam(PARAM[k], p[k]); };    // reload, back and share keep the filter
     const paintStatus = () => {
       const sel = fac.selected(), parts = KEYS.filter((k) => sel[k] && sel[k].size)
-        .map((k) => `${fx0.facets.find((f) => f.key === k).label}: ${[...sel[k]].map((v) => (k === "country" && v !== "-" ? region(v) : (labels[k] && labels[k][v]) || v)).join(", ")}`);
-      status.replaceChildren(...(parts.length ? [`Showing ${fmt.int(total)} claims. ${parts.join("; ")}. `,
+        .map((k) => `${cap(fx0.facets.find((f) => f.key === k).label)}: ${[...sel[k]].map((v) => (k === "country" && v !== "-" ? region(v) : (labels[k] && labels[k][v]) || v)).join(", ")}`);
+      status.replaceChildren(...(parts.length ? [`Showing ${fmt.int(total)} claims. ${parts.join("; ")}. Filters apply to the claims table only. `,
         h("button", { class: "linklike", type: "button", text: "Clear filters", onclick: () => fac.clear() })] : []));
     };
     const draw = (res) => {
       total = res.total;
       box.replaceChildren();
-      Charts.renderTable(box, { sortable: false, rows: res.rows, columns: [
+      const cols = [
         { key: "date", label: "Seen", fmt: fmt.date, cls: "nowrap" },
-        { key: "victim", label: "Victim", render: (r) => h("span", {}, r.victim, App.officialBadge(r.official)) },
+        { key: "victim", label: "Victim", render: (r) => h("span", {}, (App.victimName || String)(r.victim), App.officialBadge(r.official)) },
         { key: "actor_name", label: "Group", render: (r) => h("a", { href: href("actors", r.actor), text: r.actor_name }) },
         { key: "country", label: "Country" }, { key: "sector", label: "Sector", render: (r) => sectorName(r.sector) },
-        { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }] });
+        { key: "sources", label: "Seen by", render: (r) => r.sources.join(", ") }];
+      const hide = !!(App.victimsHidden && App.victimsHidden());
+      // v21: a Watch action per row (not when names are hidden); it opens the watchlist form with the name filled in
+      const watchCol = { key: "watch", label: "Watch", render: (r) => (!r.victim ? "" : h("button", { class: "linklike", type: "button", text: "Watch",
+        "aria-label": `Watch ${r.victim}`, onclick: () => App.go("watchlist", "", { term: r.victim }) })) };
+      Charts.renderTable(box, { sortable: false, rows: res.rows, columns: hide ? cols : [...cols, watchCol] });
+      // the CSV leaves out the Watch column, so it is built here from the other columns
+      box.querySelector(".tablewrap")?.before(h("div", { class: "table-tools" }, h("button", { type: "button", class: "btn secondary small csv-btn", text: "CSV",
+        "aria-label": "Download Claims as CSV", onclick: () => Charts.downloadCSV(`cybercrime-${App.state.page}-claims-${App.state.start}-to-${App.state.end}.csv`, cols, res.rows) })));
       pager.replaceChildren(
         h("button", { class: "btn secondary small", type: "button", disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - 100); load(); }, text: "Newer" }),
         h("span", { text: `${fmt.int(res.total ? offset + 1 : 0)}–${fmt.int(Math.min(offset + 100, res.total))} of ${fmt.int(res.total)}` }),

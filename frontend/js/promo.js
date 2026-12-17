@@ -73,6 +73,8 @@ App.Promo = (() => {
 
   let paintedKey = "";
   const onNews = () => App.state && App.state.page === "news";
+  // v21: the strip shows on Overview and News only (the bell keeps every item on every page)
+  const showHere = () => !!App.state && (App.state.page === "overview" || App.state.page === "news");
   const visible = () => { if (onNews()) return all.slice(); const d = new Set(dismissedList()); return all.filter((i) => !d.has(i.id)); };
   const current = () => { const v = visible(); return v.find((i) => i.id === curId) || v[0] || null; };
 
@@ -120,7 +122,7 @@ App.Promo = (() => {
     els.x.hidden = onNews();
     paintedKey = `${onNews()}|${v.map((i) => i.id).join(",")}`;
     const pos = v.findIndex((i) => i.id === item.id);
-    el.classList.toggle("hidden", onTarget(item, App.state));
+    el.classList.toggle("hidden", !showHere() || onTarget(item, App.state));
     const shown = els.cta.getAttribute("data-id");
     els.cta.setAttribute("data-id", item.id);
     const run = ++seq;
@@ -218,7 +220,7 @@ App.Promo = (() => {
     if (!item) { el.classList.add("hidden"); return; }
     const key = `${onNews()}|${visible().map((i) => i.id).join(",")}`;
     if (!els || key !== paintedKey) { paint(); return; }          // another page changed which items count (News shows them all)
-    el.classList.toggle("hidden", onTarget(item, state));
+    el.classList.toggle("hidden", !showHere() || onTarget(item, state));
     if (els) els.cta.setAttribute("href", hrefOf(item));         // keeps the current window
   }
 

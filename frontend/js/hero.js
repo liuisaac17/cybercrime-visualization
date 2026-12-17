@@ -344,6 +344,7 @@ App.hero = (() => {
       onclick: () => o.click() }));
     btns.push(h("button", { type: "button", class: "hero-custom", text: "Custom dates", onclick: () => {
       const w = $("section.window"), d = $("#d-start");
+      if (App.windowCard) App.windowCard.expand();
       if (w) w.scrollIntoView({ block: "center", behavior: App.motion.behavior() });
       if (d) d.focus({ preventScroll: true });
     } }));
@@ -366,7 +367,7 @@ App.hero = (() => {
       h("span", { class: "hero-date", text: fmt.date(ov.start) }), " and ", h("span", { class: "hero-date", text: fmt.date(ov.end) }));
     artCounts = Object.assign({ claims: fmt.int(ov.claims) }, counts || {});
     artHost = h("div", { class: "hero-art" });
-    const h1 = h("h1", { class: "hero-h", id: "hero-h" }, num, svg, line);      // the ribbon sits between the number and the sentence
+    const h1 = h("h1", { class: "hero-h", id: "hero-h" }, num, line, svg);      // v21: the sentence sits directly under the number (first screen), the ribbon under it
 
     const specs = [
       spec("tl", ov.actors === 1 ? "Group posting" : "Groups posting", h("span", kpi("actors", ov.actors), fmt.int(ov.actors)), null, icon("actors")),

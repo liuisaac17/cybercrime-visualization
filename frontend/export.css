@@ -1,0 +1,56 @@
+/* v20: CSV buttons, the posting calendar, the sector x country matrix and the payment flows. No new colours: every value is an existing token. */
+
+/* CSV button: the last item of a panel's header, as tall as the Chart | Table segment (28px buttons + 3px padding each side), 8px from it */
+.panel-head .csv-btn { flex: none; height: 34px; margin-left: -4px; padding: 0 12px; font-size: 13px; }
+.panel.collapsed .panel-head .csv-btn { display: none; }
+.table-tools { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+@media (max-width: 640px) {
+  .panel-head { flex-wrap: wrap; }
+  .panel-head .grow { flex-basis: 100%; }
+  .panel-head .csv-btn { margin-left: 0; }
+}
+
+/* v21: a panel narrower than 520px (class .narrow, set from the panel's own width in Charts.panel) puts Chart | Table | CSV under
+   the title, which then has the full width; the chevron stays with the title */
+.panel.narrow .panel-head { flex-wrap: wrap; row-gap: 8px; }
+.panel.narrow .panel-head .grow { flex: 1 1 100%; }
+.panel.narrow .panel-head .csv-btn { margin-left: 0; }
+
+/* posting calendar */
+.cal-wrap, .cal-scroll { max-width: 100%; }
+.cal-scroll { overflow-x: auto; }
+svg.cal { display: block; max-width: none; }
+.cal-wrap svg.cal { width: 100%; height: auto; }
+svg.cal .day { shape-rendering: crispEdges; }
+.scale .swatch.cal-holiday { background: transparent; border: 1.5px solid var(--ink); box-sizing: border-box; }
+.scale .ramp { margin-right: 6px; }
+
+/* sector x country matrix */
+.matrix-wrap { margin-top: 4px; position: relative; }   /* so the hidden "0" labels scroll and clip with the table */
+table.matrix { border-collapse: separate; border-spacing: 0; width: 100%; }
+table.matrix th, table.matrix td { padding: 0; border-bottom: 1px solid var(--grid); }
+table.matrix thead th { padding: 6px 5px; vertical-align: bottom; font-size: 12.5px; font-weight: 650; }
+table.matrix thead th.r { min-width: 52px; }
+table.matrix thead th.r span { display: block; margin-left: auto; white-space: normal; overflow-wrap: break-word; }
+table.matrix tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; padding: 6px 10px 6px 8px; background: var(--surface); text-align: left; font-weight: 600; white-space: nowrap; border-right: 1px solid var(--grid); }
+table.matrix thead th.corner { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; padding-left: 8px; border-right: 1px solid var(--grid); }
+table.matrix td { min-width: 44px; text-align: right; }
+table.matrix td a { display: block; padding: 7px 6px; text-decoration: none; font-weight: 600; }
+table.matrix td a:hover { text-decoration: underline; text-underline-offset: 2px; }
+table.matrix td a:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; box-shadow: inset 0 0 0 4px var(--surface); }
+table.matrix td.zero { background: var(--well); padding: 7px 8px; color: var(--muted); }
+table.matrix td.tot, table.matrix th.tot { padding: 7px 8px; font-weight: 700; }
+table.matrix tr.totals th, table.matrix tr.totals td { border-top: 2px solid var(--axis); border-bottom: 0; font-weight: 700; }
+table.matrix tr.totals th[scope="row"] { font-weight: 700; }
+
+/* payment flows */
+svg.flows { display: block; width: 100%; height: auto; overflow: visible; }
+svg.flows .rib { transition: fill-opacity var(--dur-1, .12s) linear; }
+svg.flows .rib:focus { outline: none; }
+svg.flows .rib:focus-visible { stroke: var(--focus); stroke-width: 2px; }
+svg.flows .flow-link:focus-visible text { outline: 2px solid var(--focus); outline-offset: 2px; }
+svg.flows .flow-link:hover text { text-decoration-thickness: 2px; }
+@media (prefers-reduced-motion: reduce) { svg.flows .rib { transition: none; } }
+
+/* colour keys: a ramp and its words stay on one line */
+.scale.binned [role="listitem"] { display: inline-flex; align-items: center; }

@@ -4,7 +4,7 @@
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
-  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", crime: "Crime statistics", sources: "Sources & pipeline" };
+  const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", crime: "Crime statistics", sources: "Sources & pipeline", compare: "Compare", glossary: "Glossary" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
   let lastKey = "";
@@ -181,8 +181,8 @@ const App = (() => {
     el.classList.add("edge");
     const upd = () => {
       const room = el.scrollWidth - el.clientWidth;
-      el.classList.toggle("more-left", room > 2 && el.scrollLeft > 2);
-      el.classList.toggle("more-right", room > 2 && el.scrollLeft < room - 2);
+      el.classList.toggle("more-left", room > 8 && el.scrollLeft > 2);
+      el.classList.toggle("more-right", room > 8 && el.scrollLeft < room - 2);
     };
     el.addEventListener("scroll", upd, { passive: true });
     new ResizeObserver(upd).observe(el);
@@ -222,11 +222,25 @@ const App = (() => {
     const p = { ...cur.params, start, end };
     location.hash = `#/${cur.page}${cur.rest ? "/" + encodeURIComponent(cur.rest).replace(/%3A/g, ":") : ""}?${new URLSearchParams(p)}`;
   }
-  function setParam(k, v) {
+  // One address-bar parameter. By default it replaces the current history entry (typing in a search box must not fill the
+  // Back button); { push: true } adds an entry, so Back undoes the change (a committed filter). withPush(fn) makes the first
+  // setParam that really changes something inside fn a push (a filter change that sets several parameters is one step back).
+  // The page is not drawn again (the caller already changed what is on screen), so the render key follows the address.
+  let pushOnce = false;
+  function setParam(k, v, opts) {
     const cur = parse();
     const p = { ...cur.params };
     if (v == null || v === "") delete p[k]; else p[k] = v;
-    history.replaceState(null, "", `#/${cur.page}${cur.rest ? "/" + encodeURIComponent(cur.rest).replace(/%3A/g, ":") : ""}?${new URLSearchParams(p)}`);
+    if (JSON.stringify(p) === JSON.stringify(cur.params)) return;
+    const push = opts && opts.push !== undefined ? !!opts.push : pushOnce;
+    if (push) pushOnce = false;
+    history[push ? "pushState" : "replaceState"](null, "", `#/${cur.page}${cur.rest ? "/" + encodeURIComponent(cur.rest).replace(/%3A/g, ":") : ""}?${new URLSearchParams(p)}`);
+    state.params = p;
+    lastKey = JSON.stringify([state.page, state.rest, p]);
+  }
+  function withPush(fn) {
+    pushOnce = true;
+    try { return fn(); } finally { pushOnce = false; }
   }
 
   // ---------- API
@@ -383,6 +397,25 @@ const App = (() => {
   const dataHooks = [];
   const onData = (fn) => { dataHooks.push(fn); };
 
+  // ---------- "Nothing here.": an address that is no page, an unknown Crime tab, or an item that is not in the data. Never a
+  // silent fallback to another page: say so, and offer the way on (the page list, the parent list, back).
+  const NOT_FOUND_PAGES = [["overview", "Overview"], ["actors", "Actors"], ["crime", "Crime statistics"], ["sources", "Sources & pipeline"]];
+  const PARENT_LIST = { actors: ["All actors", "actors"], news: ["All news stories", "news"], graph: ["The graph", "graph"], watchlist: ["The watchlist", "watchlist"] };
+  function notFound(main, { page, item } = {}) {
+    const links = [];
+    const parent = item && PARENT_LIST[page];
+    if (parent) links.push([parent[0], parent[1], ""]);
+    for (const [id, label] of NOT_FOUND_PAGES) if (!(parent && parent[1] === id)) links.push([label, id, ""]);
+    const back = h("button", { type: "button", class: "btn secondary", text: "Go back",
+      onclick: () => { if (history.length > 1) history.back(); else go("overview"); } });
+    main.replaceChildren(h("h1", { class: "lede", text: "Nothing here." }),
+      h("p", { class: "sub", text: item
+        ? "This item isn't in the data (it may have been merged with another, or the link is old). Search for it above, or choose a place to go."
+        : "There is no page at this address. Choose a place to go, or go back." }),
+      h("nav", { "aria-label": "Where to go" }, h("ul", { class: "nf-links", style: { display: "flex", flexWrap: "wrap", gap: "8px 20px", listStyle: "none", margin: "0 0 16px", padding: "0" } }, ...links.map(([label, id, rest]) => h("li", {}, h("a", { href: href(id, rest), text: label, style: { display: "inline-block", padding: "6px 0" } }))))),
+      h("p", {}, back));
+  }
+
   // ---------- render loop
   // Postel's law for the address bar: 2025-1-5, 2025/01/05 and 20250105 all mean 2025-01-05 (null when it is not a real date)
   function normDate(v) {
@@ -406,7 +439,10 @@ const App = (() => {
     document.body.dataset.page = state.page;                    // page-level CSS hooks (v18: Sources has no time window)
     if (App.nav) App.nav.sync(state);            // sidebar.js: the Crime sub-pages, their current one, and which row the pill sits on
     placeNavIndicator(!!navInd);
-    document.title = `${PAGE_TITLE[state.page] || "Overview"} – Cybercrime Visualization`;
+    const known = pages[state.page];
+    const tabs = state.page === "crime" && known && Array.isArray(known.TABS) ? known.TABS : null;
+    const unknown = !known || !!(tabs && state.rest && !tabs.some((t) => t[0] === state.rest));     // an unknown page or Crime tab
+    document.title = `${unknown ? "Nothing here" : PAGE_TITLE[state.page] || "Overview"} – Cybercrime Visualization`;
     drawWindowControls();
     for (const fn of renderHooks) { try { fn(state); } catch (e) { console.error(e); } }
     Timebar.setMode(state.page === "news" ? "news" : "claims");   // News draws news volume, the rest draw claims
@@ -416,11 +452,11 @@ const App = (() => {
     lastKey = key;
     ctrl?.abort();
     ctrl = new AbortController();
-    const page = pages[state.page] || pages.overview;
+    const page = known;
     const main = $("#main");
     const view = JSON.stringify([state.page, state.rest]);
     const fresh = view !== lastView;                   // another page (or sub-tab, or detail), not just another window or filter
-    const title = PAGE_TITLE[state.page] || "Overview";
+    const title = unknown ? "Nothing here" : PAGE_TITLE[state.page] || "Overview";
     main.setAttribute("aria-busy", "true");            // for assistive tech this is immediate; it costs nothing to look at
     announce(`Loading ${title}…`);
     // object constancy: when the same view is drawn again for a new window or filter, remember where its keyed pieces are
@@ -434,21 +470,21 @@ const App = (() => {
     if (fresh && lastView) window.scrollTo({ top: 0, behavior: "auto" });
     let ok = false;
     try {
-      await page.render(main, state, ctrl.signal);
+      if (unknown) notFound(main, { page: state.page });
+      else await page.render(main, state, ctrl.signal);
       ok = true;
       renderFailed = false;
       markScrollables(main);
       if (fresh) lastView = view;
       else App.motion.flip.play(main, snap);
-      announce(`${title} loaded, ${windowText()}.`);
+      announce(unknown ? "Nothing here." : `${title} loaded, ${windowText()}.`);
     } catch (e) {
       if (e.name !== "AbortError") {
         const missing = /^404\b/.test(e.message || "");
         renderFailed = !missing;                  // pollMeta re-renders when the server answers again
-        main.replaceChildren(h("h1", { class: "lede", text: missing ? "Nothing here." : "This view could not load." }),
-          h("p", { class: "sub", text: missing
-            ? "This item isn't in the data (it may have been merged with another, or the link is old). Search for it above, or go back."
-            : `${e.message}. Check that the server is running (start.bat); this page loads by itself once it answers.` }));
+        if (missing) notFound(main, { page: state.page, item: true });
+        else main.replaceChildren(h("h1", { class: "lede", text: "This view could not load." }),
+          h("p", { class: "sub", text: `${e.message}. Check that the server is running (start.bat); this page loads by itself once it answers.` }));
         announce(missing ? "Nothing here." : "This view could not load.");
         console.error(e);
       }
@@ -488,6 +524,14 @@ const App = (() => {
     return out;
   }
 
+  // Glossary terms whose name, id or alias is the query (case-insensitive, whole term, 3+ characters). Terms live in glossary.js.
+  function glossaryMatches(q) {
+    const ql = String(q || "").trim().toLowerCase();
+    const terms = (App.glossary && App.glossary.TERMS) || [];
+    if (ql.length < 3) return [];
+    return terms.filter((t) => [t.term, t.id, ...(t.aliases || [])].some((x) => String(x).toLowerCase() === ql)).slice(0, 2);
+  }
+
   function wireSearch() {
     const input = $("#find"), box = $("#find-results");
     let t = null, seq = 0, active = -1, opener = null;
@@ -504,7 +548,7 @@ const App = (() => {
     let n = 0;
     const optId = () => `find-opt-${n++}`;
     // a result: a link; opening it is remembered
-    const opt = (to, kind, label, ...kids) => h("a", { href: href(to.page, to.rest, to.params), role: "option", id: optId(), "aria-selected": "false",
+    const opt = (to, kind, label, ...kids) => h("a", { href: href(to.page, to.rest, to.params), role: "option", id: optId(), "aria-selected": "false", "data-name": label.replace(/^Glossary: /, ""),
       onclick: () => { remember({ type: "o", label, kind, to }); close(); } }, ...kids);
     // a suggestion that fills the box and searches (a button: there is no page to go to)
     const sug = (q, ...kids) => h("button", { type: "button", role: "option", class: "sug", id: optId(), "aria-selected": "false", "data-q": q,
@@ -548,23 +592,41 @@ const App = (() => {
       n = 0;
       let count = 0;
       if (res.normalized) box.appendChild(h("div", { class: "grp norm", text: `Searching for ${res.normalized}` }));
+      // Order: what the query names (an actor, CVE, wallet ...; the server puts exact matches first, then prefix matches), a
+      // glossary term, leak-site claims whose victim matches, then news, then the other graph nodes (victims, news posts).
+      // With victim names hidden, victim nodes and claims are left out, so a hidden name cannot be found by typing it.
+      const hideVictims = !!(App.victimsHidden && App.victimsHidden());
+      const graphOpt = (e) => {
+        count++;
+        const to = ["actor", "group"].includes(e.kind) ? { page: "actors", rest: e.id } : { page: "graph", rest: "", params: { node: e.id } };
+        return opt(to, e.kind, e.label, kindChip(e.kind, ""), h("span", { text: e.label }), h("span", { class: "muted", text: KIND_LABEL[e.kind] || e.kind }));
+      };
+      const named = res.entities.filter((e) => e.kind !== "victim" && e.kind !== "report");
+      const others = res.entities.filter((e) => e.kind === "report" || (e.kind === "victim" && !hideVictims));
+      if (named.length) box.appendChild(h("div", { class: "grp", text: "In the graph" }));
+      for (const e of named.slice(0, 10)) box.appendChild(graphOpt(e));
+      // a glossary term (or alias) that matches the whole query, 3 characters or more
+      const terms = glossaryMatches(q);
+      if (terms.length) box.appendChild(h("div", { class: "grp", text: "Glossary" }));
+      for (const t of terms) {
+        count++;
+        box.appendChild(opt({ page: "glossary", rest: "", params: { term: t.id } }, "glossary", `Glossary: ${t.term}`, h("span", { text: `Glossary: ${t.term}` })));
+      }
+      const claimHits = hideVictims ? [] : res.claims;
+      if (claimHits.length) box.appendChild(h("div", { class: "grp", text: `Leak-site claims (${fmt.int(res.claims_total)})` }));
+      for (const c of claimHits.slice(0, 8)) {
+        count++;
+        const vname = (App.victimName || String)(c.victim);
+        box.appendChild(opt({ page: "actors", rest: c.actor }, "victim", vname, kindChip("victim", ""), h("span", { text: vname }), h("span", { class: "muted", text: `${c.actor_name}, ${fmt.date(c.date)}` })));
+      }
       if (res.stories?.length) box.appendChild(h("div", { class: "grp", text: "News stories" }));
       for (const st of (res.stories || []).slice(0, 6)) {
         count++;
         box.appendChild(opt({ page: "news", rest: st.id }, "report", st.title, kindChip("report", ""), h("span", { text: st.title }),
           h("span", { class: "muted", text: `${fmt.date(st.first_seen)}, ${fmt.plural(st.outlets, "outlet")}` })));
       }
-      if (res.entities.length) box.appendChild(h("div", { class: "grp", text: "In the graph" }));
-      for (const e of res.entities.slice(0, 14)) {
-        count++;
-        const to = ["actor", "group"].includes(e.kind) ? { page: "actors", rest: e.id } : { page: "graph", rest: "", params: { node: e.id } };
-        box.appendChild(opt(to, e.kind, e.label, kindChip(e.kind, ""), h("span", { text: e.label }), h("span", { class: "muted", text: KIND_LABEL[e.kind] || e.kind })));
-      }
-      if (res.claims.length) box.appendChild(h("div", { class: "grp", text: `Leak-site claims (${fmt.int(res.claims_total)})` }));
-      for (const c of res.claims.slice(0, 8)) {
-        count++;
-        box.appendChild(opt({ page: "actors", rest: c.actor }, "victim", c.victim, kindChip("victim", ""), h("span", { text: c.victim }), h("span", { class: "muted", text: `${c.actor_name}, ${fmt.date(c.date)}` })));
-      }
+      if (others.length) box.appendChild(h("div", { class: "grp", text: "More in the graph" }));
+      for (const e of others.slice(0, 6)) box.appendChild(graphOpt(e));
       if (!count) box.appendChild(h("div", { class: "grp", text: "Nothing matches. Try a group name, a CVE or part of an address." }));
       run.last = { q, found: count > 0 };
       open();
@@ -586,10 +648,30 @@ const App = (() => {
       const o = opener; opener = null;
       if (o && o.isConnected && o !== document.body && o !== input) o.focus(); else input.blur();
     };
+    const nameKey = (x) => String(x || "").toLowerCase().replace(/[\s._-]+/g, "");
+    async function openBest(q) {
+      if (!run.last || run.last.q !== q) await run(q);              // typed and pressed Enter before the list arrived
+      if (input.value.trim() !== q) return;                         // the reader kept typing
+      const links = options().filter((o) => o.tagName === "A");
+      const el = links.find((o) => nameKey(o.dataset.name) === nameKey(q)) || links[0];
+      if (!el) return;                                              // nothing matches: the list already says so
+      commit();
+      el.click();
+      location.hash = el.getAttribute("href");
+    }
     input.addEventListener("keydown", (e) => {
       const opts = options();
       if (e.key === "Escape") { const shown = !box.classList.contains("hidden"); close(); if (opener || !shown) giveBack(); return; }
-      if (e.key === "Enter" && active < 0) { commit(); return; }
+      if (e.key === "Enter" && active < 0) {
+        // nothing highlighted: Enter opens the best result: the one named exactly as typed, else the first
+        const q = input.value.trim();
+        commit();
+        if (q.length < 2) return;
+        e.preventDefault();
+        clearTimeout(t);
+        openBest(q);
+        return;
+      }
       if (box.classList.contains("hidden") || !opts.length) {
         if (e.key === "ArrowDown" && !input.value.trim()) { e.preventDefault(); showEmpty(); }
         return;
@@ -824,7 +906,7 @@ const App = (() => {
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
+  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, withPush, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
     bulkExcluded, setBulkExcluded, markWatchSeen, placeNav: placeNavIndicator, applyNewData: applyPending, onRender, onData, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();

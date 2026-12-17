@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from . import graph as kg
 from . import crime_api, news_api, whatsnew
 from .scheduler import enable_wal, sqlite_path
-from .searchnorm import normalize_query
+from .searchnorm import match_key, normalize_query, rank_claims, rank_entities
 from . import queries as Q
 from .config import settings
 from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, ErLink, Extraction, Indicator, KgEdge, KgNode,
@@ -783,18 +783,48 @@ def normalize(q: str = Query("", max_length=200), kind: str | None = Query(None,
     return {"q": q, "normalized": n, "changed": n != q.strip()}
 
 
+_SMALL_OUT = ("victim", "wallet", "report")        # kinds with thousands of nodes: found by a query, not read whole
+_CLAIM_KEYS: dict = {}                              # id(snapshot) -> (snapshot, [(date, title key, org key, claim row)])
+
+
+def _claim_keys(snap):
+    """Every claim's victim name and organisation id in match_key form, built once per snapshot (kept for the last two)."""
+    hit = _CLAIM_KEYS.get(id(snap))
+    if hit and hit[0] is snap:
+        return hit[1]
+    rows = [(r[0], match_key(r[5]), match_key((r[6] or "").removeprefix("org:")), r) for r in snap.claims]
+    if len(_CLAIM_KEYS) >= 2:
+        _CLAIM_KEYS.pop(next(iter(_CLAIM_KEYS)))
+    _CLAIM_KEYS[id(snap)] = (snap, rows)
+    return rows
+
+
+def _search_entities(s: Session, qk: str) -> list[dict]:
+    """Graph nodes for the search box, best first (searchnorm.rank_entities): the small kinds (actors, groups, malware, tools,
+    CVEs, techniques, ...) are read whole so an alias or "lockbit3" for "LockBit 3.0" is found; victims, wallets and news
+    posts are found with a query on the label with spaces, dots, hyphens and underscores removed."""
+    nodes = [kg._node_dict(n) for n in s.scalars(select(KgNode).where(KgNode.kind.not_in(_SMALL_OUT)))]
+    key = func.lower(KgNode.label)
+    for ch in (" ", ".", "-", "_"):
+        key = func.replace(key, ch, "")
+    big = select(KgNode).where(KgNode.kind.in_(_SMALL_OUT), key.contains(qk, autoescape=True)).order_by(KgNode.id).limit(600)
+    nodes += [kg._node_dict(n) for n in s.scalars(big)]
+    return rank_entities(qk, nodes, 30)
+
+
 @api.get("/search")
 def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depends(db)):
     """Postel's law: the query is read liberally (searchnorm.normalize_query). `normalized` is present only when the
-    search used something other than what was typed, so the page can say "Searching for ..."."""
+    search used something other than what was typed, so the page can say "Searching for ...".
+    Names are compared with spaces, dots, hyphens and underscores removed (match_key). Order: exact name or alias of an
+    actor, CVE, wallet ... first, then names that start with the query, then the rest (`entities`, each with `match`);
+    `claims` are the leak-site listings whose victim name matches (exact, then prefix, then contains; newest first);
+    `stories` are news."""
     raw, q = q, normalize_query(q) or q.strip()
-    gs = kg.store(s)
-    nodes = gs.search(q, None, 30)
+    qk = match_key(q)
     snap = Q.DATA.get(s)
-    ql = q.lower()
-    hits = [r for r in snap.claims if ql in (r[5] or "").lower()]
-    hits.sort(key=lambda r: r[0], reverse=True)
-    out = {"entities": nodes, "stories": news_api.search(s, q),
+    hits = rank_claims(qk, _claim_keys(snap)) if qk else []
+    out = {"entities": _search_entities(s, qk) if qk else [], "stories": news_api.search(s, q),
            "claims": [{"date": r[0], "victim": r[5], "actor": r[2], "actor_name": snap.actors.get(r[2], {}).get("name", r[2]),
                        "country": r[3], "sector": r[4], "sources": Q.srcs(snap, r[7])} for r in hits[:100]],
            "claims_total": len(hits)}

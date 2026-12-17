@@ -20,8 +20,8 @@ import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
 BACKEND = Path(__file__).resolve().parents[1]
-BUNDLED = BACKEND.parent / "db" / "cti.sqlite"
-PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "crime", "sources"]
+BUNDLED = Path(os.environ.get("E2E_DB") or BACKEND.parent / "db" / "cti.sqlite")   # E2E_DB: test against another copy (e.g. the published one CI uses)
+PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "crime", "sources", "compare", "glossary"]
 CRIME_TABS = ["", "complaints", "breaches", "phishing", "attacks", "crypto", "exploited", "matches", "sources"]
 
 
@@ -91,6 +91,8 @@ def _open(page, url):
     page.goto(url)
     page.wait_for_selector('#main[aria-busy="false"] > *', timeout=30_000)
     page.wait_for_timeout(300)                     # charts draw after the data arrives
+    # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy
+    _until(lambda: not page.evaluate("() => document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
 
 
 def _until(fn, timeout=20.0):
@@ -490,6 +492,8 @@ def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _serve(page, {"items": [ALPHA, BRAVO, CHARLIE]})
@@ -540,7 +544,10 @@ def test_search_shortcuts_escape_and_recent(base_url, browser):
     # run one search, leave, come back: it is listed under Recent
     page.fill("#find", "lockbit")
     page.wait_for_selector('#find-results [role="option"]:not(.sug)')
-    page.press("#find", "Enter")
+    page.press("#find", "Enter")                 # v21: Enter opens the first result (the LockBit profile)
+    page.wait_for_selector('#main[aria-busy="false"] h1')
+    _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27")   # back where the audit started (the strip sits above the presets)
+    page.focus("#find")
     page.fill("#find", "")
     page.wait_for_selector("#find-results .grp")
     assert page.locator("#find-results .grp").first.inner_text() == "Recent"
@@ -765,6 +772,8 @@ def test_motion_surfaces_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
@@ -779,7 +788,10 @@ def test_motion_surfaces_have_no_accessibility_violations(base_url, browser):
     audit("search, empty list")
     page.fill("#find", "lockbit")
     page.wait_for_selector('#find-results [role="option"]:not(.sug)')
-    page.press("#find", "Enter")
+    page.press("#find", "Enter")                 # v21: Enter opens the first result (the LockBit profile)
+    page.wait_for_selector('#main[aria-busy="false"] h1')
+    _open(page, f"{base_url}/#/overview?start=2025-11-28&end=2026-11-27")   # back where the audit started (the strip sits above the presets)
+    page.focus("#find")
     page.fill("#find", "")
     page.wait_for_selector("#find-results .grp")
     assert page.locator("#find-results .grp").first.inner_text() == "Recent"
@@ -847,13 +859,13 @@ def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
     assert page.get_by_role("button", name="Clear filters").first.is_visible()
     box = page.get_by_role("button", name="Clear filters").first.bounding_box()
     assert box and box["y"] + box["height"] <= 900, box                      # in view in a 1280x900 window, not far below the fold
-    assert page.locator(".bub-pop legend").all_inner_texts() == ["group", "country", "sector", "seen by"]
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["Group", "Country", "Sector", "Seen by"]
     group = page.locator(".bub-pop fieldset").nth(0)
     first = group.locator("label").first
     name = re.sub(r"\s*\([\d,]+\)\s*$", "", first.inner_text().strip())
     group.locator("input[type=checkbox]").first.check()
     _until(lambda: "group=" in page.url, 10)
-    _until(lambda: pill.inner_text().strip() == "Filters: 1", 10)
+    _until(lambda: pill.inner_text().strip() == "Filters (1)", 10)
     _until(lambda: page.locator("#main .scroll tbody tr").count() > 0, 10)
 
     def rows_all_match():
@@ -869,7 +881,7 @@ def test_claims_filter_applies_at_once_and_survives_reload(base_url, browser):
     page.reload()
     page.wait_for_selector('#main[aria-busy="false"] > *')
     page.wait_for_selector(".bub-controls button.filter-btn")
-    _until(lambda: page.locator(".bub-controls button.filter-btn").inner_text().strip() == "Filters: 1", 10)
+    _until(lambda: page.locator(".bub-controls button.filter-btn").inner_text().strip() == "Filters (1)", 10)
     page.locator(".bub-controls button.filter-btn").click()
     assert page.locator(".bub-pop fieldset").nth(0).locator("input[type=checkbox]:checked").count() == 1
     # an old link that sets one country shows up as a ticked box
@@ -888,7 +900,7 @@ def test_news_filter_feeds_forward_then_applies(base_url, browser):
     pill = page.locator(".filters button.filter-btn")
     pill.click()
     assert page.locator(".bub-pop fieldset").count() == 3
-    assert page.locator(".bub-pop legend").all_inner_texts() == ["source", "category", "group"]
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["Source", "Category", "Group"]
     show = page.locator(".bub-pop .bub-actions .btn")
     start = show.inner_text()
     cat = page.locator(".bub-pop fieldset").nth(1).locator("label").last
@@ -915,12 +927,12 @@ def test_news_filter_feeds_forward_then_applies(base_url, browser):
 def test_actors_filter_by_kind_in_the_browser(base_url, browser):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(15_000)
-    _open(page, f"{base_url}/#/actors{WIN}")
+    _open(page, f"{base_url}/#/actors{WIN}&all=1")              # v21: the list defaults to actors with claims in the window
     page.wait_for_selector("#main .scroll tbody tr")
     before = page.locator(".claims-status").inner_text()
     assert re.match(r"Showing [\d,]+ of [\d,]+ actors", before), before
     page.locator(".bub-controls button.filter-btn").click()
-    assert page.locator(".bub-pop legend").all_inner_texts() == ["kind", "activity", "evidence"]
+    assert page.locator(".bub-pop legend").all_inner_texts() == ["Kind", "Activity", "Evidence"]
     page.locator('.bub-pop input[value="threat-group"]').check()
     _until(lambda: page.locator(".claims-status").inner_text() != before, 10)
     rows = page.locator("#main .scroll tbody tr")
@@ -949,7 +961,7 @@ def test_every_explore_thumbnail_shows_its_page_icon_and_no_text(base_url, brows
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.set_default_timeout(15_000)
     seen = set()
-    for here in ("overview", "news", "crime"):
+    for here in ("overview", "news", "crime", "actors", "sources"):       # v20: Actors and Sources lead to Compare and Glossary
         _open(page, f"{base_url}/#/{here}{WIN}")
         page.wait_for_selector("#explore .xcard")
         cards = page.locator("#explore a.xcard")
@@ -976,6 +988,8 @@ def test_filter_popovers_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
@@ -1521,8 +1535,11 @@ def test_data_notes_are_complete_bullets(base_url, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     _open(page, f"{base_url}/#/overview{WIN}")
     notes = page.locator(".data-notes")
-    assert notes.locator("h2").all_inner_texts() == ["About the data", "Machine access"]
-    items = notes.locator("li").all_inner_texts()
+    # v21: three key bullets stay visible; the full notes sit in a <details> that is closed by default
+    assert notes.locator("ul.data-key li").count() == 3 and notes.locator("ul.data-key").is_visible()
+    assert notes.locator("details.data-notes-box").get_attribute("open") is None
+    assert [t.strip() for t in notes.locator("h2").all_text_contents()] == ["About the data", "Machine access"]
+    items = notes.locator("li").all_text_contents()
     assert len(items) >= 12 and all(t.strip().endswith(".") for t in items), items           # complete sentences
     text = " ".join(items)
     for must in ("claim made by a criminal group", "floor", "not legal, insurance or investment advice", "never visits leak sites"):
@@ -1540,7 +1557,7 @@ def test_rail_mark_and_data_charge(base_url, browser):
     assert "CV" not in mark.inner_text() and mark.locator("svg").count() >= 1
     assert mark.locator("svg").first.evaluate("e => !!e.closest('[aria-hidden=\"true\"]')")                     # the glyph is decorative
     assert page.locator("nav.pages, .sidebar").first.get_by_role("link", name=re.compile("^Cybercrime Visualization")).count() >= 1
-    charge = page.locator("#side-charge [role='img']")
+    charge = page.locator("#side-charge button.charge")             # v21: a button with a popover
     assert re.match(r"Data charge \d+%", charge.get_attribute("aria-label")), charge.get_attribute("aria-label")
     assert page.evaluate("document.getElementById('side-charge').nextElementSibling.id") == "fresh"
     ctx.close()
@@ -1685,8 +1702,11 @@ def test_sound_effects_one_per_gesture_and_a_switch(base_url, browser):
     page = ctx.new_page()
     _open(page, f"{base_url}/#/overview{WIN}")
     sw = page.locator("#sound-toggle").get_by_role("switch", name="Sound")
-    assert sw.get_attribute("aria-checked") == "true"
+    assert sw.get_attribute("aria-checked") == "false"                                # v20: sound is off until the reader turns it on
+    sw.click()
+    assert page.evaluate("localStorage.getItem('sound')") == "1" and page.evaluate("App.sound.on()")
     log = lambda: page.evaluate("App.sound._log.slice()")
+    page.wait_for_timeout(500)                       # the switch's own "on" sound settles first (it can land late on a slow runner)
     page.evaluate("App.sound._log.length = 0")
     page.locator('nav.pages a[data-page="news"]').click()
     page.wait_for_selector('#main[aria-busy="false"] > *')

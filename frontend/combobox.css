@@ -1,0 +1,56 @@
+/* App.Combobox (v21, js/combobox.js): one-line options on an opaque surface, no overlap with the next field. */
+.cbx { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.cbx > input { width: 100%; }
+.cbx-list { position: absolute; left: 0; top: calc(100% + 2px); z-index: 40; min-width: 100%; width: max-content; max-width: min(420px, 92vw);
+  max-height: 300px; overflow: auto; margin: 0; padding: 4px 0; list-style: none;
+  background: #ffffff; border: 1px solid var(--box-edge, var(--rule)); border-radius: 12px; box-shadow: var(--pop-shadow, 0 8px 20px rgba(0, 0, 0, .14)); }
+.cbx-list[hidden] { display: none; }
+.cbx-opt { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+.cbx-opt:hover { background: var(--well); }
+.cbx-opt[aria-selected="true"] { background: var(--well); outline: 2px solid var(--ink); outline-offset: -2px; }
+.cbx-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cbx-kind { flex: none; color: var(--muted); font-size: 12.5px; }
+.cbx-err { margin: 4px 0 0; font-size: 13px; color: var(--up); white-space: normal; max-width: 36ch; }
+.cbx-err[hidden] { display: none; }
+.cbx > input[aria-invalid="true"] { border-color: var(--up); }
+/* a labelled field: label above its box, so every picker names itself without a placeholder */
+.cbx-field { display: flex; flex-direction: column; gap: 4px; }
+.cbx-field > label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+@media (max-width: 640px) { .cbx { display: block; } .cbx-list { max-width: 100%; width: 100%; } }
+
+/* Graph (v21): labelled fields, the connection card, the dimmed rest of the graph */
+.graph-tools-fields { align-items: flex-end; gap: 10px 14px; }
+.graph-tools-fields .cbx-field input { width: 230px; }
+.graph-tools-or { align-self: center; padding-bottom: 6px; }
+.graph-tools-act { display: flex; gap: 8px; align-items: center; }
+.graph-tools-fields > .muted[role="status"] { flex-basis: 100%; }
+.path-slot:empty { display: none; }
+.path-card, .path-none { margin: 0 0 14px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.path-card h2 { margin: 0 0 4px; font-size: 17px; }
+.path-card p { margin: 0 0 8px; font-size: 14px; }
+.path-steps { margin: 0 0 8px; padding-left: 22px; }
+.path-steps li { margin: 3px 0; overflow-wrap: anywhere; }
+.path-weak { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
+.tech { margin: 8px 0; font-size: 13px; }
+.tech summary { cursor: pointer; color: var(--ink-2); }
+.tech .mono { overflow-wrap: anywhere; margin-top: 3px; }
+.graph-canvas svg.has-path .node:not(.hl) { opacity: .25; }
+.graph-canvas svg.has-path .link:not(.path) { opacity: .25; }
+@media (max-width: 640px) { .graph-tools-fields .cbx-field, .graph-tools-fields .cbx-field input { width: 100%; } }
+
+/* Crime, Sources (v21): headline subheads, the coverage matrix as cards on narrow screens, the Sources index */
+.headline-groups { display: grid; gap: 14px; }
+.hl-sub { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+.hl-note { margin: 0 0 6px; }
+.mx-cards { display: none; }
+.mx-card { padding: 12px 14px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.mx-card h3 { margin: 0 0 4px; font-size: 15px; }
+.mx-card ul { margin: 0; padding-left: 18px; }
+.mx-more { margin: 6px 0 0; }
+@media (max-width: 899px) { .mx-table { display: none; } .mx-cards { display: block; } }
+.page-index { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 18px; font-size: 15px; }
+.page-index-label { color: var(--ink-2); }
+.page-index-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+.page-index-list a { display: inline-block; padding: 6px 0; min-height: 24px; }
+.maintainers { margin: 18px 0; padding: 12px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.maintainers summary { cursor: pointer; font-weight: 600; }

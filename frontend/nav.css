@@ -59,7 +59,7 @@ html.sb-collapsed { --side-w: 84px; }
 .bell:hover { background: var(--well, #FBEFEF); }
 .bell[aria-expanded="true"] { background: var(--tint, #FEE2E2); color: var(--tint-ink, #7F1D1D); }
 .bell-badge { position: absolute; top: -2px; right: -3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 4px; border: 2px solid #ffffff; border-radius: 10px;
-  background: var(--rose-600, #DC2626); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+  background: var(--rose-600, #DC2626); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 
 /* the panel: a rounded popover under the bell, not modal */
 .notify-panel { isolation: isolate; position: fixed; top: var(--np-top, 72px); right: 16px; z-index: 60; width: min(360px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto;

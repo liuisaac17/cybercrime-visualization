@@ -13,42 +13,35 @@ App.pages.graph = {
     }
     const caps = st.params.caps || "";
     const [nb] = await Promise.all([api("/graph/neighborhood", { id: center, ...win(), caps })]);
+    // victim names follow the header's "Victim names" switch: a victim node's label is replaced as it arrives, so every use below is covered
+    const veil = (list) => { for (const n of list || []) if (n.kind === "victim") n.label = (App.victimName || String)(n.label); return list; };
+    veil(nb.nodes);
     main.replaceChildren();
     const cnode = nb.nodes.find((n) => n.id === center);
     App.head(main, `Connections of ${cnode?.label || center}`,
       "Claims and reports are limited to the time window; tools, techniques and CVEs come from ATT&CK and the tool/vulnerability matrices and aren't dated. Click or Tab to a node for its details; the buttons on the canvas zoom and re-centre.");
 
     // ---- tools: centre search + path finder
-    const tools = h("div", { class: "graph-tools" });
-    const picker = (placeholder, onPick) => {
-      const wrap = h("div", { class: "suggest" });
-      const inp = h("input", { type: "search", placeholder, "aria-label": placeholder });
-      const res = h("div", { class: "results hidden" });
-      wrap.append(inp, res);
-      // Escape closes the list and puts the focus back on the box it belongs to
-      wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && !res.classList.contains("hidden")) { e.stopPropagation(); res.classList.add("hidden"); inp.focus(); } });
-      let t = null;
-      inp.addEventListener("input", () => {
-        clearTimeout(t);
-        t = setTimeout(async () => {
-          const q = inp.value.trim();
-          if (q.length < 2) { res.classList.add("hidden"); return; }
-          const r = await api("/graph/search", { q, limit: 14 });
-          res.replaceChildren(...r.map((n) => h("button", { type: "button", onclick: () => { inp.value = n.label; inp.dataset.id = n.id; res.classList.add("hidden"); onPick(n); } },
-            kindChip(n.kind, ""), h("span", { text: n.label }), h("span", { class: "muted", text: App.KIND_LABEL[n.kind] }))));
-          res.classList.toggle("hidden", !r.length);
-        }, 200);
-      });
-      return { wrap, inp };
+    // v21: three labelled App.Combobox fields (keyboard operable; an exact typed name is accepted), then the connection result card
+    const tools = h("div", { class: "graph-tools graph-tools-fields" });
+    const field = (id, text, hint) => {
+      const inp = h("input", { type: "text", id, maxlength: 100, placeholder: hint });
+      const cb = App.Combobox.mount({ input: inp, label: text, minChars: 2, delay: 200,
+        fetch: async (q) => veil(await api("/graph/search", { q, limit: 14 })).map((n) => ({ id: n.id, label: n.label, kind: n.kind })),
+        onPick: (o) => { if (id === "gt-centre") App.go("graph", "", { node: o.id }); } });
+      return { cb, el: h("div", { class: "cbx-field" }, h("label", { for: id, text }), cb.wrap) };
     };
-    const go = picker("Centre on…", (n) => App.go("graph", "", { node: n.id }));
-    const from = picker("Path from…", () => {});
-    const to = picker("…to", () => {});
-    from.inp.value = cnode?.label || ""; from.inp.dataset.id = center;
+    const go = field("gt-centre", "Centre on", "Name, CVE or tool");
+    const from = field("gt-from", "Path from", "Name, CVE or tool");
+    const to = field("gt-to", "To", "Name, CVE or tool");
+    from.cb.set(cnode ? { id: center, label: cnode.label, kind: cnode.kind } : null);
     const pathBtn = h("button", { class: "btn", type: "button", text: "Find connection" });
+    const pathClear = h("button", { class: "btn secondary", type: "button", text: "Clear connection", hidden: true });
     const pathNote = h("span", { class: "muted", role: "status" });
-    tools.append(go.wrap, h("span", { class: "muted", text: "or" }), from.wrap, to.wrap, pathBtn, pathNote);
+    tools.append(go.el, h("span", { class: "graph-tools-or muted", text: "or find how two connect:" }), from.el, to.el, h("div", { class: "graph-tools-act" }, pathBtn, pathClear), pathNote);
     main.appendChild(tools);
+    const pathSlot = h("div", { class: "path-slot" });
+    main.appendChild(pathSlot);
 
     const legendKinds = ["actor", "group", "malware", "victim", "indicator", "wallet", "cve", "tool", "technique", "report", "country", "sector"];
     main.appendChild(h("ul", { class: "legend", "aria-label": "Kinds of node" }, legendKinds.filter((k) => nb.nodes.some((n) => n.kind === k) || ["actor", "victim"].includes(k))
@@ -63,7 +56,7 @@ App.pages.graph = {
     // ---- graph model (mutable: expanding adds to it)
     const nodes = new Map(), links = new Map();
     const addData = (d, extra = {}) => {
-      for (const n of d.nodes) if (!nodes.has(n.id)) nodes.set(n.id, { ...n, ...extra });
+      for (const n of veil(d.nodes)) if (!nodes.has(n.id)) nodes.set(n.id, { ...n, ...extra });
       for (const e of d.edges) links.set(e.id, { ...e, source: e.src, target: e.dst });
       for (const [k, c] of Object.entries(d.more || {})) {
         const id = `more:${d.center}:${k}`;
@@ -154,7 +147,7 @@ App.pages.graph = {
     const sim = d3.forceSimulation().force("link", d3.forceLink().id((d) => d.id).distance((l) => { const r = Math.min(W, H); return l.type === "MORE" ? r * 0.14 : l.type === "CLAIMED" ? r * 0.18 : r * 0.3; }).strength(0.45))
       .force("charge", d3.forceManyBody().strength((n) => n.kind === "victim" ? -60 : -260))
       .force("center", d3.forceCenter(W / 2, H / 2)).force("collide", d3.forceCollide(15));
-    let pathIds = new Set(), pathEdges = new Set();
+    let pathIds = new Set(), pathEdges = new Set(), fitPath = false;
     let fresh0 = true;                       // the first draw of a re-visited graph starts from the old picture, gently
 
     function draw() {
@@ -170,6 +163,7 @@ App.pages.graph = {
         g.append("text").attr("dy", "-0.9em").attr("text-anchor", "middle");
         return g;
       });
+      svg.classed("has-path", pathIds.size > 0);          // a connection is shown: the rest of the graph is dimmed (combobox.css)
       node.attr("class", (d) => `node${d.id === center ? " center" : ""}${pathIds.has(d.id) ? " hl" : ""}`)
         .attr("aria-label", (d) => `${App.KIND_LABEL[d.kind] || "Group"}: ${d.label}`);
       node.select("path").attr("d", shape).attr("fill", fillOf).attr("stroke", strokeOf).attr("stroke-width", (d) => ["group", "malware"].includes(d.kind) ? 2.5 : d.kind === "more" ? 1 : 1.2)
@@ -198,6 +192,7 @@ App.pages.graph = {
         link.attr("x1", (d) => d.source.x).attr("y1", (d) => d.source.y).attr("x2", (d) => d.target.x).attr("y2", (d) => d.target.y);
         node.attr("transform", (d) => `translate(${d.x},${d.y})`);
         if (!fitted && sim.alpha() < 0.08) { fitted = true; fit(ns); }
+        if (fitPath && sim.alpha() < 0.1) { fitPath = false; const ps = ns.filter((d) => pathIds.has(d.id) && d.x != null); if (ps.length) fit(ps); }
       });
       sim.alpha(prior && fresh0 ? 0.3 : 0.9).restart();
       fresh0 = false;
@@ -230,8 +225,11 @@ App.pages.graph = {
       if (n.kind === "tool") add("Category", p.category);
       if (n.kind === "report") { add("Source", p.source); add("Link", p.url ? App.extLink(p.url, "Open report", { label: `Open report: ${n.label}` }) : null); }
       if (["actor", "group", "malware"].includes(n.kind)) { add("Also called", (p.aliases || []).filter((a, i, all) => a.toLowerCase() !== n.label.toLowerCase() && all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i).slice(0, 12).join(", ")); add("Sources", (p.sources || []).join(", ")); }
-      add("STIX objects", (n.stix_ids || []).length ? h("div", {}, ...(n.stix_ids || []).slice(0, 6).map((s) => h("div", { class: "mono", text: s }))) : null);
       side.appendChild(dl);
+      // v21: raw ids stay out of the way (a reader rarely needs them; a developer opens the disclosure)
+      side.appendChild(h("details", { class: "tech" }, h("summary", { text: "Technical ids" }),
+        n.kind === "victim" && App.victimsHidden && App.victimsHidden() ? h("p", { class: "muted", text: "Hidden while victim names are hidden." }) : h("div", {},
+          h("div", { class: "mono", text: `Node: ${n.id}` }), ...(n.stix_ids || []).slice(0, 6).map((s) => h("div", { class: "mono", text: s })))));
       const btns = h("div", { class: "graph-tools" },
         n.id !== center ? h("button", { class: "btn", type: "button", text: "Centre here", onclick: () => App.go("graph", "", { node: n.id }) }) : null,
         h("button", { class: "btn secondary", type: "button", text: "Expand", onclick: async () => {
@@ -254,23 +252,102 @@ App.pages.graph = {
       }
     }
 
-    // ---- path finder
-    pathBtn.addEventListener("click", async () => {
-      const a = from.inp.dataset.id, b = to.inp.dataset.id;
-      if (!a || !b) { pathNote.textContent = "Pick both ends from the suggestions."; return; }
+    // ---- path finder (v21): a result card, the path lit and the rest dimmed, and ?from=&to= in the URL (pushed, so Back undoes it)
+    const REL = { CLAIMED: ["claimed", "was claimed by"], USES: ["uses", "is used by"], EXPLOITS: ["exploits", "is exploited by"],
+      MENTIONS: ["mentions", "is mentioned by"], INDICATES: ["indicates", "is indicated by"], ABOUT: ["is about", "is the subject of"],
+      CONTAINS: ["contains", "is contained in"], RECEIVED_AT: ["received payment at", "received payment from"], VARIANT_OF: ["is a variant of", "has the variant"],
+      IN_SECTOR: ["is in the sector", "is the sector of"], LOCATED_IN: ["is located in", "is the location of"] };
+    const relText = (e, fromId) => { const r = REL[e.type]; if (r) return e.src === fromId ? r[0] : r[1]; return String(e.type || "linked to").toLowerCase().replace(/_/g, " "); };
+    const VERB = { tool: "used by", malware: "used by", cve: "exploited by", victim: "claimed by" };
+    const pushParams = (obj) => {
+      const [path, qs] = location.hash.replace(/^#/, "").split("?");
+      const q = new URLSearchParams(qs || "");
+      for (const [k, v] of Object.entries(obj)) { if (v == null) q.delete(k); else q.set(k, v); }
+      history.pushState(null, "", `#${path}${q.toString() ? "?" + q : ""}`);
+    };
+    let pathSeq = 0;
+    function clearPath(push) {
+      pathSeq++;
+      pathIds = new Set(); pathEdges = new Set();
+      for (const n of nodes.values()) n.hl = false;
+      pathSlot.replaceChildren(); pathClear.hidden = true; pathNote.textContent = "";
+      if (push) pushParams({ from: null, to: null });
+      draw();
+    }
+    // how many groups sit behind a shared node, from the graph API's own neighbour totals (never a guess)
+    async function sharedBy(n) {
+      const d = await api("/graph/neighborhood", { id: n.id, ...win() });
+      const k = (d.totals?.actor || 0) + (d.totals?.group || 0);
+      return { n, k };
+    }
+    async function showPath(a, b, { push, fromUrl } = {}) {
+      const my = ++pathSeq;
       pathNote.textContent = "Searching…";
       const p = await api("/graph/path", { a, b, ...win() });
-      if (!p.found) { pathNote.textContent = "No connection within 5 steps in this window (countries, sectors and techniques are skipped as too generic)."; return; }
-      for (const n of p.nodes) if (!nodes.has(n.id)) nodes.set(n.id, n);
+      if (my !== pathSeq) return;
+      if (!p.found) {
+        pathNote.textContent = "";
+        pathSlot.replaceChildren(h("p", { class: "path-none", role: "status", text: "No connection within 5 steps in this window. Countries, sectors and techniques are skipped as too generic; widening the time window can help." }));
+        pathClear.hidden = false;
+        if (push) pushParams({ from: a, to: b });
+        return;
+      }
+      veil(p.nodes);
+      for (const n of nodes.values()) n.hl = false;
+      for (const n of p.nodes) { if (!nodes.has(n.id)) nodes.set(n.id, n); }
       for (const e of p.edges) links.set(e.id, { ...e, source: e.src, target: e.dst });
       pathIds = new Set(p.nodes.map((n) => n.id));
       pathEdges = new Set(p.edges.map((e) => e.id));
-      for (const id of pathIds) nodes.get(id).hl = true;
-      pathNote.textContent = `${p.nodes.map((n) => n.label).join("  >  ")} (${p.edges.length} step${p.edges.length > 1 ? "s" : ""})`;
+      for (const id of pathIds) if (nodes.get(id)) nodes.get(id).hl = true;
+      if (fromUrl) { from.cb.set({ id: p.nodes[0].id, label: p.nodes[0].label, kind: p.nodes[0].kind }); to.cb.set({ id: p.nodes[p.nodes.length - 1].id, label: p.nodes[p.nodes.length - 1].label, kind: p.nodes[p.nodes.length - 1].kind }); }
+      const steps = p.edges.length;
+      pathNote.textContent = `Connection found: ${steps} step${steps > 1 ? "s" : ""}.`;
+      pathClear.hidden = false;
+      if (push) pushParams({ from: a, to: b });
+      fitPath = true;
       draw();
+      // the card: each step in words, and for a shared node how many groups it ties together
+      const first = p.nodes[0], last = p.nodes[p.nodes.length - 1];
+      const ol = h("ol", { class: "path-steps" });
+      p.edges.forEach((e, i) => {
+        const A = p.nodes[i], B = p.nodes[i + 1];
+        ol.appendChild(h("li", {}, h("b", { text: A.label }), " \u2014 ", relText(e, A.id), " \u2014 ", h("b", { text: B.label }),
+          e.confidence ? h("span", { class: "muted", text: ` (confidence ${e.confidence}${e.sources?.length ? ", " + e.sources.join(", ") : ""})` }) : null));
+      });
+      const weak = h("ul", { class: "path-weak plain" });
+      const tech = h("details", { class: "tech" }, h("summary", { text: "Technical ids" }),
+        h("div", {}, p.nodes.map((n) => (n.kind === "victim" && App.victimsHidden && App.victimsHidden() ? null : h("div", { class: "mono", text: `${n.id}${(n.stix_ids || []).length ? ": " + n.stix_ids.slice(0, 3).join(", ") : ""}` })))));
+      pathSlot.replaceChildren(h("section", { class: "path-card", "aria-labelledby": "path-h" },
+        h("h2", { id: "path-h", text: `How ${first.label} connects to ${last.label}` }),
+        h("p", { class: "muted", text: `${steps} step${steps > 1 ? "s" : ""}, shortest route in this window. A link through a node many groups share says little.` }),
+        ol, weak, tech));
+      const mids = p.nodes.slice(1, -1).filter((n) => !["actor", "group", "country", "sector"].includes(n.kind));
+      const counts = await Promise.all(mids.map((n) => sharedBy(n).catch(() => null)));
+      if (my !== pathSeq) return;
+      for (const c of counts.filter(Boolean)) {
+        const verb = VERB[c.n.kind] || "linked to";
+        // 10 or more groups is a common link (a heuristic, said as such); fewer is a specific one
+        weak.appendChild(h("li", { text: `${c.n.label} is ${verb} ${fmt.plural(c.k, "group")}${c.n.kind === "victim" ? " in this window" : ""}${c.k >= 10 ? ", so this link is weak." : c.k <= 3 ? ", so this link is specific." : "."}` }));
+      }
+    }
+    pathClear.addEventListener("click", () => { clearPath(true); to.cb.set(null); });
+    pathBtn.addEventListener("click", async () => {
+      from.cb.error(null); to.cb.error(null);
+      const [a, b] = await Promise.all([from.cb.resolve(), to.cb.resolve()]);
+      if (!a || !b) {
+        if (!a) from.cb.error(from.cb.input.value.trim() ? `Nothing is called \u201c${from.cb.input.value.trim()}\u201d. Pick one of the suggestions.` : "Enter where the path starts.");
+        if (!b) to.cb.error(to.cb.input.value.trim() ? `Nothing is called \u201c${to.cb.input.value.trim()}\u201d. Pick one of the suggestions.` : "Enter where the path ends.");
+        (!a ? from : to).cb.input.focus();
+        return;
+      }
+      if (a.id === b.id) { to.cb.error("Pick two different things."); to.cb.input.focus(); return; }
+      await showPath(a.id, b.id, { push: true });
     });
+    for (const f of [from, to]) f.cb.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.defaultPrevented) { e.preventDefault(); pathBtn.click(); } });
 
     draw();
     select(nodes.get(center));
+    // a shared link (?from=&to=) draws its connection at once
+    if (st.params.from && st.params.to) showPath(st.params.from, st.params.to, { fromUrl: true }).catch(() => { pathNote.textContent = "That connection could not be drawn."; });
   },
 };
