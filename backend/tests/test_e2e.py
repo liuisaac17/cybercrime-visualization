@@ -20,7 +20,7 @@ import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
 BACKEND = Path(__file__).resolve().parents[1]
-BUNDLED = BACKEND.parent / "db" / "cti.sqlite"
+BUNDLED = Path(os.environ.get("E2E_DB") or BACKEND.parent / "db" / "cti.sqlite")   # E2E_DB: test against another copy (e.g. the published one CI uses)
 PAGES = ["overview", "news", "watchlist", "timeline", "graph", "actors", "crime", "sources", "compare", "glossary"]
 CRIME_TABS = ["", "complaints", "breaches", "phishing", "attacks", "crypto", "exploited", "matches", "sources"]
 
@@ -91,6 +91,8 @@ def _open(page, url):
     page.goto(url)
     page.wait_for_selector('#main[aria-busy="false"] > *', timeout=30_000)
     page.wait_for_timeout(300)                     # charts draw after the data arrives
+    # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy
+    _until(lambda: not page.evaluate("() => document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
 
 
 def _until(fn, timeout=20.0):
@@ -490,6 +492,8 @@ def test_new_surfaces_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _serve(page, {"items": [ALPHA, BRAVO, CHARLIE]})
@@ -768,6 +772,8 @@ def test_motion_surfaces_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
@@ -982,6 +988,8 @@ def test_filter_popovers_have_no_accessibility_violations(base_url, browser):
     found = {}
 
     def audit(label):
+        # the loading dim stays at least 500 ms once shown (workcard.js), so on a slow runner it can outlast aria-busy: wait it out
+        _until(lambda: not page.evaluate("document.body.classList.contains('loading') || !!document.querySelector('#main.stale')"), 10)
         for v in axe.run(page, options=opts).response["violations"]:
             found.setdefault(f"{label}: {v['id']}", [n["target"] for n in v["nodes"]][:3])
     _open(page, f"{base_url}/#/overview{WIN}")
@@ -1698,6 +1706,7 @@ def test_sound_effects_one_per_gesture_and_a_switch(base_url, browser):
     sw.click()
     assert page.evaluate("localStorage.getItem('sound')") == "1" and page.evaluate("App.sound.on()")
     log = lambda: page.evaluate("App.sound._log.slice()")
+    page.wait_for_timeout(500)                       # the switch's own "on" sound settles first (it can land late on a slow runner)
     page.evaluate("App.sound._log.length = 0")
     page.locator('nav.pages a[data-page="news"]').click()
     page.wait_for_selector('#main[aria-busy="false"] > *')
