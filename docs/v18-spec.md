@@ -13,7 +13,7 @@ Opus design spec. Sonnet agents build; Opus reviews. Branch `v18-exploded` (from
 
 ## 1. Ground rules
 
-Vanilla JS, CSP (no inline `<script>`, no `style=""` in markup; `setProperty` fine), keep line endings, ASCII in JS, `node --check`, **no edits to `backend/tests/`**, never ports 8000/8010, stop your server by port. Ports: H **8091**, N **8092**, X **8093**. Test with Playwright (backend/.venv; for real GPU timings launch with `--use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist`; for the WebGL glass contract also check with SwiftShader args and `window.__glassSoft = true`), screenshots under `C:\Users\hongj\AppData\Local\Temp\claude\s\415463004521\scratchpad`, Read them. Every motion is behind `App.fx.on()` and reduced motion; text keeps WCAG AA contrast in every frame. Report the tests you break and what they should assert.
+Vanilla JS, CSP (no inline `<script>`, no `style=""` in markup; `setProperty` fine), keep line endings, ASCII in JS, `node --check`, **no edits to `backend/tests/`**, never ports 8000/8010, stop your server by port. Ports: H **8091**, N **8092**, X **8093**. Test with Playwright (backend/.venv; for real GPU timings launch with `--use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist`; for the WebGL glass contract also check with SwiftShader args and `window.__glassSoft = true`), screenshots under `%TEMP%\scratchpad`, Read them. Every motion is behind `App.fx.on()` and reduced motion; text keeps WCAG AA contrast in every frame. Report the tests you break and what they should assert.
 
 | Agent | Owns |
 |---|---|

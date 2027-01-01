@@ -96,7 +96,7 @@ Add CSS classes you need (`.th .th-ico`, `.th .th-ico-inv`, `.th .f-selink { fil
 `.th .s-white { stroke: #fff; }`, `.th .f-white { fill: #fff; }` …) next to the existing `.th` rules; colours only through
 classes. Keep the `aria-hidden` / `focusable="false"` SVG, the cards, titles and subtitles unchanged.
 
-**Preview page for Opus**: write `C:\Users\hongj\AppData\Local\Temp\claude\9ab3e8086beb8359\bf94c51a-81be-48c9-a3f5-570eaf0e37fc\scratchpad\v11shots\thumbs.png`
+**Preview page for Opus**: write `%TEMP%\scratchpad\v11shots\thumbs.png`
 by screenshotting the real app (not a mock): the explore section on three pages so all eight thumbnails appear, at 1280px, and
 one at 375px. Name them `thumbs-<page>-1280.png` etc.
 
@@ -196,6 +196,6 @@ E2E (test_e2e.py, explicit timeouts on every wait):
 ## 5. Report
 Files changed/added; deviations with reasons; the hover colour you chose for the Email button with its contrast; verbatim pytest
 summary lines (unit run, and each e2e slice); screenshots in
-`C:\Users\hongj\AppData\Local\Temp\claude\9ab3e8086beb8359\bf94c51a-81be-48c9-a3f5-570eaf0e37fc\scratchpad\v11shots\`:
+`%TEMP%\scratchpad\v11shots\`:
 footer at 1280 and 375; the explore thumbnails (all eight, see §2); the popover open on overview Claims, news and actors at 1280,
 and overview at 375. Take every screenshot after content has loaded. Stop your servers.

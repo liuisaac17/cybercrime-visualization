@@ -24,8 +24,7 @@ from sqlalchemy.orm import Session
 
 from . import queries as Q
 from .normalize import SECTOR_LABELS
-
-DATE = r"^\d{4}-\d{2}-\d{2}$"
+from .params import Day
 
 RECENT_DAYS = 28
 BASELINE_DAYS = 84
@@ -449,7 +448,7 @@ def compare_windows(snap: Q.Snapshot, a: tuple[str | None, str | None], b: tuple
 def make_router(db, cached=None) -> APIRouter:
     r = APIRouter(prefix="/api/insights", tags=["insights"])
 
-    def window(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE)):
+    def window(start: Day | None = Query(None), end: Day | None = Query(None)):
         _check(start, end)
         return start, end
 
@@ -490,7 +489,7 @@ def make_router(db, cached=None) -> APIRouter:
         return memo(s, f"ins:compare:{a}:{b}:{w}", lambda: compare_groups(snap, a, b, *w))
 
     @r.get("/compare-windows")
-    def compare_windows_ep(w=Depends(window), b_start: str = Query(..., pattern=DATE), b_end: str = Query(..., pattern=DATE),
+    def compare_windows_ep(b_start: Day, b_end: Day, w=Depends(window),
                            s: Session = Depends(db)):
         _check(b_start, b_end)
         return memo(s, f"ins:cmpwin:{w}:{b_start}:{b_end}", lambda: compare_windows(Q.DATA.get(s), w, (b_start, b_end)))

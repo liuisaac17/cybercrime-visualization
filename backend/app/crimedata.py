@@ -58,6 +58,7 @@ from sqlalchemy.orm import Session
 
 from .models import (Actor, Advisory, Base, CaBreach, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, Epss, FraudReportStat, HealthBreach, OrgMatch,
                      PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach)
+from .redact import redact
 from .opendata import RAW_DIR
 
 log = logging.getLogger("crimedata")
@@ -2135,7 +2136,7 @@ def load_all(s: Session, raw: Path = RAW_DIR, only: set[str] | None = None, forc
         except Exception as e:
             s.rollback()
             log.error("%s: load failed: %s", ds_id, e)
-            out[ds_id] = f"failed: {e.__class__.__name__}: {str(e)[:160]}"
+            out[ds_id] = f"failed: {e.__class__.__name__}: {redact(str(e))[:160]}"
     if not only or only & set(DATASETS):          # links are derived from the tables: rebuilt on every load, cheap
         for name, fn in (("actor links", lambda: link_actors(s, raw)), ("advisory links", lambda: link_advisories(s)),
                          ("org matches", lambda: rebuild_org_matches(s))):
@@ -2176,7 +2177,7 @@ def bootstrap(s: Session, raw: Path = RAW_DIR) -> dict:
             log.info("%s: loaded %s rows from data/raw", ds_id, out[ds_id])
         except Exception as e:
             s.rollback()
-            out[ds_id] = f"skipped: {e.__class__.__name__}: {str(e)[:160]}"
+            out[ds_id] = f"skipped: {e.__class__.__name__}: {redact(str(e))[:160]}"
             log.warning("%s: not loaded: %s", ds_id, e)
     try:
         if isinstance(out.get("cisa-stopransomware"), int):
@@ -2223,7 +2224,7 @@ def fetch_all(raw: Path = RAW_DIR, only: set[str] | None = None, from_dir: Path 
             out[ds_id] = len(fetch(raw, from_dir)["files"])
         except Exception as e:
             log.warning("%s: fetch failed: %s", ds_id, e)
-            out[ds_id] = f"failed: {e.__class__.__name__}: {str(e)[:160]}"
+            out[ds_id] = f"failed: {e.__class__.__name__}: {redact(str(e))[:160]}"
     return out
 
 

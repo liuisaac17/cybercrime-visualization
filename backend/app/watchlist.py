@@ -19,7 +19,7 @@ import re
 import threading
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, Integer, String, inspect, select
 from sqlalchemy.exc import OperationalError
@@ -28,9 +28,9 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from . import news_api
 from . import queries as Q
 from .models import Base
+from .params import MAX_ID, Day
 from .searchnorm import normalize_query
 
-DATE = r"^\d{4}-\d{2}-\d{2}$"
 KINDS = ("name", "domain", "keyword")
 
 
@@ -69,9 +69,12 @@ def matcher(term: str, kind: str):
 
 def same_origin(request: Request) -> None:
     """Refuse changes from other web pages: a JSON body (which a cross-site form can't send without a CORS preflight
-    this server doesn't allow) and, when the browser says where the request came from, this server's own origin."""
-    if "application/json" not in request.headers.get("content-type", ""):
+    this server doesn't allow) and, when the browser says where the request came from, this server's own origin.
+    The media type itself must be JSON: "text/plain;x=application/json" needs no preflight."""
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "send JSON")
+    if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+        raise HTTPException(403, "changes are only accepted from the dashboard itself")
     origin = request.headers.get("origin")
     if origin and origin.rstrip("/") != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(403, "changes are only accepted from the dashboard itself")
@@ -149,7 +152,7 @@ def make_router(db) -> APIRouter:
         return {"id": t.id, "term": t.term, "kind": t.kind}
 
     @r.delete("/{term_id}", status_code=204)
-    def remove_term(term_id: int, request: Request, s: Session = Depends(db)):
+    def remove_term(request: Request, term_id: int = Path(..., ge=0, le=MAX_ID), s: Session = Depends(db)):
         same_origin(request)
         ensure_table(s)
         t = s.get(WatchTerm, term_id)
@@ -159,7 +162,7 @@ def make_router(db) -> APIRouter:
         s.commit()
 
     @r.get("/matches")
-    def matches(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE),
+    def matches(start: Day | None = Query(None), end: Day | None = Query(None),
                 s: Session = Depends(db)):
         if start and end and start > end:
             raise HTTPException(422, "start is after end")

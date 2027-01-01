@@ -23,6 +23,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://cti:cti@postgres:5432/cti
       REFRESH_STATUS_PATH: /srv/db/refresh-status.json   # written by the updater service, shown in the dashboard header
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}                  # other names to answer to (localhost and 127.0.0.1 always work)
     volumes:
       - ./db:/srv/db                # the bundled SQLite build, copied into Postgres on first start
       - ./data:/srv/data            # raw open datasets (refreshed by `python -m app.pipeline update`)
@@ -39,6 +40,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://cti:cti@postgres:5432/cti
       REFRESH_STATUS_PATH: /srv/db/refresh-status.json
+      ALLOW_PRIVATE_FETCH: ${ALLOW_PRIVATE_FETCH:-}     # 1: feeds may come from private addresses (a local RSS bridge)
       # ABUSECH_AUTH_KEY: ...            # ThreatFox IoCs
       # RANSOMWARELIVE_API_KEY: ...      # Ransomware.live as a second live crawler
     volumes:

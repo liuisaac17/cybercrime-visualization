@@ -71,8 +71,8 @@ from . import queries as Q
 from .models import (Actor, Advisory, CaBreach, CodedIncident, ComplaintStat, CredentialBreach, CryptoHack, Epss, FraudReportStat,
                      HealthBreach, OrgMatch, PhishingMonthly, PoliticalIncident, Sanction, SecDisclosure, Source, StateBreach,
                      Vulnerability, Wallet, WalletTx)
+from .params import Day
 
-DATE = r"^\d{4}-\d{2}-\d{2}$"
 RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
 FETCH_HINT = "not loaded yet: run python -m app.crimedata fetch"      # for maintainers; the pages say NOT_LOADED / NOT_INCLUDED and link to Sources & pipeline
 NOT_LOADED = "Not loaded yet"
@@ -1376,7 +1376,7 @@ def source_counts(s: Session) -> dict[str, tuple[str, int]]:
 def make_router(db, cached=None) -> APIRouter:
     r = APIRouter(prefix="/api/crime", tags=["crime"])
 
-    def window(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE)):
+    def window(start: Day | None = Query(None), end: Day | None = Query(None)):
         if start and end and start > end:
             raise HTTPException(422, "start is after end")
         return start, end

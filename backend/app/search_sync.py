@@ -22,6 +22,7 @@ from typing import Iterable, Protocol
 from sqlalchemy import Date, cast, create_engine, func, select
 from sqlalchemy.orm import Session
 
+from .redact import redact
 from .config import settings
 from .models import Group, SearchOutbox, Victim
 
@@ -126,7 +127,7 @@ def sync_outbox(s: Session, index: SearchIndex, batch: int = 500) -> int:
                 r.processed_at, r.attempts = now, r.attempts + 1
         except Exception as e:
             for r in rows:
-                r.attempts, r.last_error = r.attempts + 1, repr(e)[:1000]
+                r.attempts, r.last_error = r.attempts + 1, redact(repr(e))[:1000]
             s.commit()
             raise
         s.commit()

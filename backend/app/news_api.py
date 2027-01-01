@@ -24,10 +24,12 @@ from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import func, inspect, select, text
 from sqlalchemy.orm import Session
 
+from .redact import redact
+from .params import MAX_NAME, MAX_OFFSET, Day
 from .models import Actor, Document, Extraction, PipelineRun, StoryCluster, StoryMember
 from .stories import SOURCE_TYPE, TEXT_KINDS, TYPE_ORDER, outlet_key
 from .queries import NEWS_STAGES
@@ -36,7 +38,6 @@ from .taxonomy import LABELS
 
 TYPE_LABEL = {"digest": "ThreatCluster digests", "news": "News articles", "research": "Research blogs & advisories",
               "social": "Social posts", "linkedin": "LinkedIn"}
-DATE = r"^\d{4}-\d{2}-\d{2}$"
 MAX_VALUES = 30
 
 
@@ -201,7 +202,7 @@ def _csv(name: str, v: str | None, ok=None) -> tuple:
     return out
 
 
-def filters(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE),
+def filters(start: Day | None = Query(None), end: Day | None = Query(None),
             type: str | None = Query(None, max_length=200), category: str | None = Query(None, max_length=400),
             actor: str | None = Query(None, max_length=4000), q: str | None = Query(None, max_length=100)) -> F:
     if start and end and start > end:
@@ -421,7 +422,7 @@ def make_router(db, cached) -> APIRouter:
 
     @r.get("/stories")
     def stories(f: F = Depends(filters), sort: str = Query("score", pattern="^(score|recent|coverage)$"),
-                limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0), s: Session = Depends(db)):
+                limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0, le=MAX_OFFSET), s: Session = Depends(db)):
         snap = NEWS.get(s)
         return memo(snap, ("stories", f.start, f.end, f.type, f.category, f.actor, f.q, sort, limit, offset),
                     lambda: _stories(snap, f, sort, limit, offset))
@@ -434,7 +435,7 @@ def make_router(db, cached) -> APIRouter:
         return {"total": len(sts), "ready": snap.ready, "rows": [_story_row(snap, st) for st in sts[offset:offset + limit]]}
 
     @r.get("/stories/{story_id}")
-    def story(story_id: str, s: Session = Depends(db)):
+    def story(story_id: str = Path(..., max_length=MAX_NAME), s: Session = Depends(db)):
         snap = NEWS.get(s)
         st = snap.by_id.get(story_id)
         if not st:
@@ -451,8 +452,8 @@ def make_router(db, cached) -> APIRouter:
         return out
 
     @r.get("/articles")
-    def articles(f: F = Depends(filters), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-                 s: Session = Depends(db)):
+    def articles(f: F = Depends(filters), limit: int = Query(50, ge=1, le=200),
+                 offset: int = Query(0, ge=0, le=MAX_OFFSET), s: Session = Depends(db)):
         snap = NEWS.get(s)
         docs = docs_in(snap, f)
         docs = docs[::-1]                                   # newest first
@@ -464,7 +465,7 @@ def make_router(db, cached) -> APIRouter:
         try:
             rows = news.feed_status(s)
         except Exception as e:                              # a broken news_feeds.json must not break the page
-            return {"feeds": [], "error": f"{e.__class__.__name__}: {e}"}
+            return {"feeds": [], "error": redact(f"{e.__class__.__name__}: {e}")}
         return {"feeds": rows, "types": [{"id": t, "label": TYPE_LABEL[t]} for t in TYPE_ORDER], "file": str(news.FEEDS_FILE.name)}
 
     return r

@@ -113,7 +113,8 @@ def test_hiding_names_on_overview_profile_and_search(base_url, browser):
     _switch(page).click()
     _open_page(page, f"{base_url}/#/overview{WIN}")
     assert page.evaluate("localStorage.getItem('victim-names')") is None
-    assert name in page.evaluate(CLAIM_CELLS)
+    # wait for the name itself: right after the change of page, the table on screen can still be the profile's
+    _until(lambda: name in (page.evaluate(CLAIM_CELLS) or []), 30)
     page.fill("#find", name)
     page.wait_for_timeout(900)
     assert name in page.locator("#find-results").inner_text()

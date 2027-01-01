@@ -234,7 +234,7 @@ sticky bar, work card or tooltips appear (reserve space or overlay).
 ## Report
 Files changed/added; per principle 1–19 one line "done / partial / skipped — why"; deviations; full-suite pytest
 summary line verbatim; screenshots (after content has loaded) in
-`C:\Users\hongj\AppData\Local\Temp\claude\9ab3e8086beb8359\bf94c51a-81be-48c9-a3f5-570eaf0e37fc\scratchpad\v9shots\`:
+`%TEMP%\scratchpad\v9shots\`:
 sticky bar on overview (1280), work card (delayed API), search Recent list, bubble filter with counts/disabled, 375px
 explore carousel, timebar ghost feedforward on a preset hover. Stop your servers afterwards.
 

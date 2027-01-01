@@ -1,6 +1,8 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from .redact import install_log_redaction
 
 # Portable default: the bundled SQLite copy in <repo>/db/cti.sqlite.
 # Set DATABASE_URL to use PostgreSQL instead (docker-compose does this).
@@ -29,6 +31,7 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+install_log_redaction()          # before anything can log a connection string or a key
 
 
 def _env(name: str, default: str | None) -> str | None:
@@ -36,20 +39,27 @@ def _env(name: str, default: str | None) -> str | None:
     return os.getenv(name) or default
 
 
+def _secret(name: str, default: str | None):
+    """A setting that can hold a key or password: left out of repr(Settings), which ends up in tracebacks and logs."""
+    return field(default=_env(name, default), repr=False)
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = _env("DATABASE_URL", f"sqlite:///{_DEFAULT_SQLITE.as_posix()}")
-    elastic_url: str = _env("ELASTIC_URL", "http://localhost:9200")
+    database_url: str = _secret("DATABASE_URL", f"sqlite:///{_DEFAULT_SQLITE.as_posix()}")
+    elastic_url: str = _secret("ELASTIC_URL", "http://localhost:9200")
     elastic_index: str = _env("ELASTIC_INDEX", "victims-v1")
-    redis_url: str = _env("REDIS_URL", "redis://localhost:6379/0")
+    redis_url: str = _secret("REDIS_URL", "redis://localhost:6379/0")
     cache_ttl_s: int = int(_env("CACHE_TTL_S", "300"))
     frontend_dir: str | None = _env("FRONTEND_DIR", None)
     neo4j_uri: str | None = _env("NEO4J_URI", None)            # e.g. bolt://localhost:7687 (docker-compose)
     neo4j_user: str = _env("NEO4J_USER", "neo4j")
-    neo4j_password: str = _env("NEO4J_PASSWORD", "cybercrime-dashboard")
+    neo4j_password: str = _secret("NEO4J_PASSWORD", "cybercrime-dashboard")
     # Live refresh (app.scheduler): where the scheduler writes its status for /api/meta, and optional keys.
     refresh_status_path: str = _env("REFRESH_STATUS_PATH", str(_DEFAULT_SQLITE.parent / "refresh-status.json"))
-    ransomwarelive_api_key: str | None = _env("RANSOMWARELIVE_API_KEY", None)   # free key from https://my.ransomware.live
+    ransomwarelive_api_key: str | None = _secret("RANSOMWARELIVE_API_KEY", None)   # free key from https://my.ransomware.live
+    # Names the server answers to besides localhost, 127.0.0.1 and [::1] (comma separated; api.HostCheck)
+    allowed_hosts: str = _env("ALLOWED_HOSTS", "")
 
 
 settings = Settings()
