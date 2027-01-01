@@ -23,10 +23,10 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Callable
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path as PathParam, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, desc, func, or_, select, text
 from sqlalchemy.exc import DBAPIError
@@ -42,6 +42,8 @@ from .models import (Actor, ActorFact, ActorRecord, Base, Document, FeedState, E
                      PipelineRun, Report, SearchOutbox, Sighting, Source, StixMember, StoryCluster, StoryMember, Victim,
                      Vulnerability, Wallet, WalletTx)
 from .normalize import SECTOR_LABELS
+from .params import MAX_ID, MAX_LIST, MAX_NAME, MAX_OFFSET, Day, Name
+from .redact import redact, redact_obj
 from .resolve import compact
 from .stix_layer import COLLECTIONS, collection_uuid
 
@@ -78,10 +80,11 @@ def _bootstrap_news() -> None:
             BOOTSTRAP["state"] = "done"
         else:
             tail = logf.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:] or ["no output"]
-            BOOTSTRAP.update(state="failed", error=f"exit code {code}: {tail[0][:300]} (see {logf})")
+            # no absolute path: this text is served by /api/meta
+            BOOTSTRAP.update(state="failed", error=f"exit code {code}: {redact(tail[0])[:300]} (see backend/{logf.name})")
             log.error("news bootstrap failed: %s", BOOTSTRAP["error"])
     except Exception as e:                       # never take the API down over this; /api/meta reports it
-        BOOTSTRAP.update(state="failed", error=f"{e.__class__.__name__}: {str(e)[:300]}")
+        BOOTSTRAP.update(state="failed", error=f"{e.__class__.__name__}: {redact(str(e))[:300]}")
         log.exception("news bootstrap failed")
 
 
@@ -182,19 +185,25 @@ async def revalidate_static(request, call_next):
     path = request.url.path
     if not path.startswith(("/api/", "/taxii2/")):
         response.headers.setdefault("Cache-Control", "no-cache")
+    security_headers(response.headers, path)
+    return response
+
+
+def security_headers(headers, path: str) -> None:
+    """The headers every answer carries, refusals included."""
     # Defence in depth for a page that shows text from the open web (feeds, leak-site titles): even if some text ever
     # slipped into the page as markup, the browser would refuse scripts, styles and connections from anywhere else.
     # The interactive API docs (/docs, /redoc) load Swagger/ReDoc from a CDN, so they get the other headers only.
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")          # opening an article doesn't reveal this page
-    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "no-referrer")          # opening an article doesn't reveal this page
+    headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
     if not path.startswith(("/docs", "/redoc", "/openapi.json")):
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Content-Security-Policy",
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Content-Security-Policy",
             "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
             "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-    return response
+
 
 @app.middleware("http")
 async def bulk_setting(request, call_next):
@@ -205,6 +214,49 @@ async def bulk_setting(request, call_next):
         return await call_next(request)
     finally:
         Q.EXCLUDE_BULK.reset(token)
+
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+_HOST = re.compile(r"(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]{1,5})?", re.I | re.ASCII)
+
+
+def allowed_hosts() -> set[str]:
+    """This computer's own names, plus ALLOWED_HOSTS. Ports are dropped: any port of an allowed name is fine."""
+    names = set(LOCAL_HOSTS)
+    for entry in settings.allowed_hosts.split(","):
+        entry = entry.strip().lower()
+        if entry.count(":") > 1 and not entry.startswith("["):       # a bare IPv6 address
+            entry = f"[{entry}]"
+        if m := _HOST.fullmatch(entry):
+            names.add(m[1])
+    return names
+
+
+class HostCheck:
+    """Answer only to the names this dashboard is known by. A hostile web site can point its own name at 127.0.0.1 (DNS
+    rebinding); the browser then treats this server as part of that site, so its pages could read and change the
+    watchlist. Such a request carries the site's name in Host. Starlette's TrustedHostMiddleware is not used: older
+    releases split "[::1]:8000" at the first colon."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            values = [v for k, v in scope["headers"] if k == b"host"]
+            m = _HOST.fullmatch(values[0].decode("latin-1")) if len(values) == 1 else None
+            if not m or m[1].lower() not in allowed_hosts():
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                response = PlainTextResponse("This dashboard does not answer to that host name. To serve it under another "
+                                             "name, add the name to ALLOWED_HOSTS (see .env.example).", status_code=400,
+                                             headers={"Cache-Control": "no-store"})
+                security_headers(response.headers, "/")
+                return await response(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(HostCheck)          # added last, so it runs first: before anything else looks at the request
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -230,10 +282,7 @@ def db():
         yield s
 
 
-DATE = r"^\d{4}-\d{2}-\d{2}$"
-
-
-def dates(start: str | None = Query(None, pattern=DATE), end: str | None = Query(None, pattern=DATE)):
+def dates(start: Day | None = Query(None), end: Day | None = Query(None)):
     if start and end and start > end:
         raise HTTPException(422, "start is after end")
     return start, end
@@ -257,16 +306,19 @@ def health(s: Session = Depends(db)):
     s.execute(text("select 1"))
     pending = s.scalar(select(func.count()).select_from(SearchOutbox).where(SearchOutbox.processed_at.is_(None)))
     return {"db": s.bind.dialect.name, "cache": _redis is not None, "graph": kg.store(s).name,
-            "neo4j": kg.store_status(), "search_outbox_pending": pending}
+            "neo4j": redact_obj(kg.store_status()), "search_outbox_pending": pending}
 
 
 def refresh_status() -> dict | None:
-    """What app.scheduler last wrote (db/refresh-status.json), plus when it last touched the file."""
+    """What app.scheduler last wrote (db/refresh-status.json), plus when it last touched the file. The database's
+    path on this computer and the scheduler's process id stay in the file: the dashboard uses neither."""
     p = Path(settings.refresh_status_path)
     try:
         st = json.loads(p.read_text(encoding="utf-8"))
         st["heartbeat"] = datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
-        return st
+        st.pop("database", None)
+        st.pop("pid", None)
+        return redact_obj(st)
     except (OSError, ValueError):
         return None
 
@@ -278,7 +330,7 @@ def meta(s: Session = Depends(db)):
     runs = {}
     updated = None
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
-        runs[r.stage] = {"status": r.status, "finished": Q.ymd(r.finished_at), "error": r.error}
+        runs[r.stage] = {"status": r.status, "finished": Q.ymd(r.finished_at), "error": redact(r.error)}
         if r.status == "ok" and r.finished_at and (updated is None or r.finished_at > updated):
             updated = r.finished_at
     return {"first": snap.first, "last": snap.last, "leak_sources": snap.sources, "db": s.bind.dialect.name,
@@ -293,7 +345,7 @@ def meta(s: Session = Depends(db)):
             "updated_at": (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds") if updated else None,
             "refresh": refresh_status(),
             "health": source_health(s, snap),
-            "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": BOOTSTRAP["error"]}}
+            "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": redact(BOOTSTRAP["error"])}}
 
 
 def source_health(s: Session, snap) -> dict:
@@ -302,7 +354,7 @@ def source_health(s: Session, snap) -> dict:
     failed = []
     try:
         from . import news
-        failed = [{"id": f["id"], "title": f["title"], "error": (f["error"] or "")[:200], "last_ok": f["last_ok"]}
+        failed = [{"id": f["id"], "title": f["title"], "error": redact(f["error"] or "")[:200], "last_ok": f["last_ok"]}
                   for f in news.feed_status(s) if f["enabled"] and f["status"] == "failed"]
     except Exception as e:                      # news tables missing (old database): no feed health, not an error
         log.debug("feed health: %s", e)
@@ -317,7 +369,7 @@ def overview(d=Depends(dates), s: Session = Depends(db)):
 
 
 @api.get("/series")
-def series(d=Depends(dates), actor: str | None = None, granularity: str | None = Query(None, pattern="^(day|week|month)$"),
+def series(d=Depends(dates), actor: str | None = Query(None, max_length=MAX_NAME), granularity: str | None = Query(None, pattern="^(day|week|month)$"),
            s: Session = Depends(db)):
     return Q.series(Q.DATA.get(s), *d, actor=actor, g=granularity)
 
@@ -333,12 +385,12 @@ def actors_matrix(d=Depends(dates), top: int = Query(12, ge=1, le=40), s: Sessio
 
 
 @api.get("/countries")
-def countries(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+def countries(d=Depends(dates), actor: str | None = Query(None, max_length=MAX_NAME), s: Session = Depends(db)):
     return Q.countries(Q.DATA.get(s), *d, actor=actor)
 
 
 @api.get("/sectors")
-def sectors(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+def sectors(d=Depends(dates), actor: str | None = Query(None, max_length=MAX_NAME), s: Session = Depends(db)):
     return Q.sectors(Q.DATA.get(s), *d, actor=actor)
 
 
@@ -354,7 +406,8 @@ def _multi(name: str, v: str | None, most: int = 60, long: int = 120) -> str | N
     return ",".join(parts) or None
 
 
-def claim_filters(actor: str | None = None, country: str | None = None, sector: str | None = None, seen: str | None = None) -> dict:
+def claim_filters(actor: str | None = Query(None, max_length=MAX_LIST), country: str | None = Query(None, max_length=MAX_LIST),
+                  sector: str | None = Query(None, max_length=MAX_LIST), seen: str | None = Query(None, max_length=MAX_LIST)) -> dict:
     return {"actor": _multi("actor", actor), "country": _multi("country", country), "sector": _multi("sector", sector),
             "seen": _multi("seen", seen)}
 
@@ -368,8 +421,8 @@ def claims_facets(d=Depends(dates), f: dict = Depends(claim_filters), q: str | N
 
 @api.get("/claims")
 def claims(d=Depends(dates), f: dict = Depends(claim_filters),
-           q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-           s: Session = Depends(db)):
+           q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500),
+           offset: int = Query(0, ge=0, le=MAX_OFFSET), s: Session = Depends(db)):
     res = Q.claims_list(Q.DATA.get(s), *d, q=q, limit=limit, offset=offset, **f)
     crime_api.official_for_claims(s, res["rows"])           # "possible official record" badges (crime_org_matches)
     return res
@@ -382,7 +435,7 @@ def coverage(d=Depends(dates), s: Session = Depends(db)):
 
 # ================================================================== actors
 @api.get("/actors")
-def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: str | None = None, s: Session = Depends(db)):
+def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: str | None = Query(None, max_length=40), s: Session = Depends(db)):
     snap = Q.DATA.get(s)
     rows = Q.window(snap, *d)
     c = Counter(r[2] for r in rows)
@@ -408,7 +461,7 @@ def actors(d=Depends(dates), q: str | None = Query(None, max_length=80), kind: s
 
 
 @api.get("/actors/{actor_id:path}")
-def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
+def actor_profile(actor_id: str = PathParam(..., max_length=MAX_NAME), d=Depends(dates), s: Session = Depends(db)):
     a = s.get(Actor, actor_id)
     if not a:
         raise HTTPException(404, f"no actor {actor_id}")
@@ -517,7 +570,7 @@ def actor_profile(actor_id: str, d=Depends(dates), s: Session = Depends(db)):
 # ================================================================== timeline
 NEWS_MARKS = 300            # above this many stories in the window, the news lane shows counts per period
 @api.get("/timeline")
-def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db)):
+def timeline(d=Depends(dates), actor: str | None = Query(None, max_length=MAX_NAME), s: Session = Depends(db)):
     """Everything dated, on one time axis: claims (counts), news, IoC reports, KEV additions, payments."""
     snap = Q.DATA.get(s)
     start, end = d
@@ -594,7 +647,7 @@ def timeline(d=Depends(dates), actor: str | None = None, s: Session = Depends(db
 # ================================================================== graph
 @api.get("/graph/neighborhood")
 def graph_neighborhood(id: str = Query(..., max_length=240), d=Depends(dates),
-                       expand: list[str] = Query(default=[]),
+                       expand: list[Name] = Query(default=[], max_length=200),
                        caps: str = Query("", max_length=200, pattern=r"^([a-z]+:\d{1,3})?(,[a-z]+:\d{1,3})*$"),
                        s: Session = Depends(db)):
     """caps=victim:300 shows more of one kind (the UI's "+N more" nodes)."""
@@ -612,7 +665,7 @@ def graph_path(a: str = Query(..., max_length=240), b: str = Query(..., max_leng
 
 
 @api.get("/graph/search")
-def graph_search(q: str = Query(..., min_length=2, max_length=100), kinds: list[str] = Query(default=[]),
+def graph_search(q: str = Query(..., min_length=2, max_length=100), kinds: list[Name] = Query(default=[], max_length=40),
                  limit: int = Query(20, ge=1, le=50), s: Session = Depends(db)):
     return kg.store(s).search(q, kinds or None, limit)
 
@@ -620,7 +673,7 @@ def graph_search(q: str = Query(..., min_length=2, max_length=100), kinds: list[
 @api.get("/graph/stats")
 def graph_stats(s: Session = Depends(db)):
     gs = kg.store(s)
-    return {"backend": gs.name, "neo4j": kg.store_status(), **gs.counts()}
+    return {"backend": gs.name, "neo4j": redact_obj(kg.store_status()), **gs.counts()}
 
 
 # ================================================================== sources, pipeline, resolution
@@ -678,15 +731,15 @@ def pipeline(s: Session = Depends(db)):
     last = {}
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
         last[r.stage] = {"stage": r.stage, "status": r.status, "started": str(r.started_at)[:19], "finished": str(r.finished_at)[:19]
-                         if r.finished_at else None, "stats": r.stats, "error": r.error}
+                         if r.finished_at else None, "stats": redact_obj(r.stats), "error": redact(r.error)}
     return list(last.values())
 
 
 @api.get("/resolution")
 def resolution(kind: str | None = Query(None, pattern="^(actor|actor-mention|actor-variant|claim|org|wallet|indicator)$"),
                method: str | None = Query(None, max_length=60), max_confidence: int = Query(100, ge=0, le=100),
-               q: str | None = Query(None, max_length=80), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-               s: Session = Depends(db)):
+               q: str | None = Query(None, max_length=80), limit: int = Query(100, ge=1, le=500),
+               offset: int = Query(0, ge=0, le=MAX_OFFSET), s: Session = Depends(db)):
     qq = select(ErLink).where(ErLink.confidence <= max_confidence)
     if kind:
         qq = qq.where(ErLink.kind == kind)
@@ -742,7 +795,7 @@ def document_by_ref(ref: str = Query(..., max_length=240), s: Session = Depends(
 
 
 @api.get("/documents/{doc_id}")
-def document(doc_id: int, s: Session = Depends(db)):
+def document(doc_id: int = PathParam(..., ge=0, le=MAX_ID), s: Session = Depends(db)):
     d = s.get(Document, doc_id)
     if not d:
         raise HTTPException(404)
@@ -755,7 +808,7 @@ def document(doc_id: int, s: Session = Depends(db)):
 
 
 @api.get("/documents")
-def documents(d=Depends(dates), actor: str | None = None, min_kinds: int = Query(0, ge=0, le=6),
+def documents(d=Depends(dates), actor: str | None = Query(None, max_length=MAX_NAME), min_kinds: int = Query(0, ge=0, le=6),
               limit: int = Query(30, ge=1, le=200), s: Session = Depends(db)):
     """Newest first. min_kinds: only documents where the extractor found at least that many kinds of entity."""
     qq = select(Document).order_by(desc(Document.published), Document.id)

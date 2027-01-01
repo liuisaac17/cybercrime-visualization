@@ -1,0 +1,60 @@
+# Security checks: every Monday, on every pull request, on every push to main, and on demand (Actions > Security >
+# Run workflow).
+#   secrets     keys, passwords and personal paths in the files and in the whole git history (scripts/secret_scan.py)
+#   npm-audit   known vulnerabilities in the JavaScript listed in package.json: the two libraries shipped in
+#               frontend/vendor and the linter CI runs
+#   pip-audit   known vulnerabilities in the Python packages the dashboard and its tests install
+# GitHub runs a schedule only from the default branch (main), and pauses it after 60 days without any activity in the
+# repository; re-enable it on the Actions tab. security-check.bat runs the same checks on your own computer.
+name: Security
+
+on:
+  schedule:
+    - cron: "47 6 * * 1"     # Mondays 06:47 UTC
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # the whole history, every branch and tag
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Files
+        run: python scripts/secret_scan.py
+      - name: History
+        if: success() || failure()
+        run: python scripts/secret_scan.py --history
+
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: npm audit (from package-lock.json; nothing is installed)
+        run: npm audit --package-lock-only --audit-level=moderate
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "pip-audit>=2.7"
+      - name: requirements-full.txt
+        run: pip-audit -r backend/requirements-full.txt
+      - name: requirements-dev.txt
+        if: success() || failure()
+        run: pip-audit -r backend/requirements-dev.txt

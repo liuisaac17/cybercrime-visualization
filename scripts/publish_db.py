@@ -7,6 +7,9 @@
 The database stays out of git (260 MB and growing; every clone would download every version of it). A clone or ZIP
 of the repository carries only db/DATABASE.json: where the file is and its SHA-256. start.bat (app.dbsetup)
 downloads it on first start and refuses it unless both hashes match. Commit db/DATABASE.json after uploading.
+
+A release is public, so the snapshot in dist/ is emptied of what is yours alone (your watchlist, stored error
+messages) and scanned for keys (scripts/secret_scan.py) before it is packed. Any finding stops the publish.
 """
 from __future__ import annotations
 
@@ -19,8 +22,12 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import secret_scan  # noqa: E402  (scripts/ is not a package)
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "db" / "cti.sqlite"
@@ -30,6 +37,11 @@ ASSET = "cti.sqlite.gz"
 # Datasets that are never redistributed (backend/app/crimedata.py OPT_IN) and the table each one fills: a published
 # database ships them empty. DeFiLlama's terms allow personal, non-commercial use and forbid republishing.
 OPT_IN_TABLES = {"defillama-hacks": "crime_crypto_hacks"}
+# Yours, not the dataset's: the watchlist says who you watch (your organisation, your suppliers), and an error
+# message can quote a path on your computer or an address with a key in it.
+PRIVATE_TABLES = ("watch_terms",)
+PRIVATE_COLUMNS = (("pipeline_runs", "error"), ("ingest_runs", "error"), ("feed_state", "error"),
+                   ("search_outbox", "last_error"), ("graph_outbox", "last_error"))
 
 
 def sha256(path: Path) -> str:
@@ -38,6 +50,30 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def remove_private(c: sqlite3.Connection, tables: set[str]) -> None:
+    """Empty the private tables and columns of the snapshot (never of db/cti.sqlite); any of them may be absent."""
+    for table in PRIVATE_TABLES:
+        if table in tables:
+            c.execute(f"delete from {table}")
+    for table, column in PRIVATE_COLUMNS:
+        if table in tables and column in {r[1] for r in c.execute(f"pragma table_info({table})")}:
+            c.execute(f"update {table} set {column} = null where {column} is not null")
+
+
+def check_for_secrets(pub: Path) -> None:
+    """Stop here unless the snapshot could be scanned and is clean."""
+    started = time.monotonic()
+    try:
+        keys, allow = secret_scan.own_keys(ROOT), secret_scan.load_allow(ROOT)
+        result = secret_scan.scan_db(pub, ROOT, keys)
+        code = secret_scan.report("snapshot scan", *result, keys, allow, started)
+    except Exception as e:      # noqa: BLE001 - not scanned is not clean
+        reason = e if isinstance(e, secret_scan.CannotScan) else type(e).__name__
+        sys.exit(f"could not scan the snapshot ({reason}); not publishing it")
+    if code:
+        sys.exit("the snapshot did not pass the secret scan; not publishing it (nothing was packed or uploaded)")
 
 
 def repo_slug() -> str:
@@ -60,6 +96,7 @@ def main() -> int:
     DIST.mkdir(exist_ok=True)
     pub = DIST / "cti.sqlite"
     pub.unlink(missing_ok=True)
+    (DIST / ASSET).unlink(missing_ok=True)       # an earlier packed copy must not survive a publish that stops
     src_db = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
     c = sqlite3.connect(pub)
     try:
@@ -72,6 +109,7 @@ def main() -> int:
                 c.execute(f"delete from {table}")
                 c.execute("delete from sources where name = ?", (ds,))
                 print(f"left out {ds}: {n} rows (its terms forbid redistribution)")
+        remove_private(c, tables)
         c.commit()
         c.execute("vacuum")
         c.execute("pragma journal_mode=delete")
@@ -81,6 +119,7 @@ def main() -> int:
         last = c.execute("select max(discovered) from victims").fetchone()[0]
     finally:
         c.close()
+    check_for_secrets(pub)
     gz = DIST / ASSET
     print(f"packing {pub} ({pub.stat().st_size / 1e6:.0f} MB) ...")
     # mtime=0 and no file name in the header: the same database always packs to the same bytes (and hash)

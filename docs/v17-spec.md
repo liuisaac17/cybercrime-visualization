@@ -27,7 +27,7 @@ The two Instagram reels could not be watched from here (video behind a login). T
 
 ## 1. Ground rules
 
-Vanilla JS, CSP (`script-src 'self'`, `style-src 'self'`, `img-src 'self' data:`: no inline script, no `style=""` in markup; `setProperty` and SVG attributes are fine), keep line endings, ASCII in JS, `node --check`, **no edits to `backend/tests/`**, ports X **8081**, P **8082**, F **8083**, B **8084**, never 8000/8010, stop your server by port. Test with Playwright scripts (backend/.venv), screenshots in `C:\Users\hongj\AppData\Local\Temp\claude\s\415463004521\scratchpad`, Read them. Report the tests you break and what they should assert.
+Vanilla JS, CSP (`script-src 'self'`, `style-src 'self'`, `img-src 'self' data:`: no inline script, no `style=""` in markup; `setProperty` and SVG attributes are fine), keep line endings, ASCII in JS, `node --check`, **no edits to `backend/tests/`**, ports X **8081**, P **8082**, F **8083**, B **8084**, never 8000/8010, stop your server by port. Test with Playwright scripts (backend/.venv), screenshots in `%TEMP%\scratchpad`, Read them. Report the tests you break and what they should assert.
 
 | Agent | Owns |
 |---|---|

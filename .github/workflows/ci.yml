@@ -43,7 +43,7 @@ jobs:
         working-directory: backend
         run: python -m app.dbsetup
         env:
-          GH_TOKEN: ${{ github.token }}   # the repository is private: its release needs a token
+          GH_TOKEN: ${{ github.token }}   # a signed-in download from this public repository's release
       - name: Tests
         working-directory: backend
         run: python -m pytest -q --ignore=tests/test_e2e.py
@@ -66,7 +66,7 @@ jobs:
       - working-directory: backend
         run: python -m app.dbsetup
         env:
-          GH_TOKEN: ${{ github.token }}   # the repository is private: its release needs a token
+          GH_TOKEN: ${{ github.token }}   # a signed-in download from this public repository's release
       - name: Every page, desktop and phone; WCAG audit
         working-directory: backend
         run: python -m pytest -q tests/test_e2e.py
@@ -80,7 +80,7 @@ jobs:
           node-version: "22"
       - name: ESLint
         run: |
-          npm install --no-save --no-audit --no-fund eslint@9 @eslint/js@9 globals@15
+          npm ci --ignore-scripts
           npx eslint frontend/js
       - uses: actions/setup-python@v5
         with:

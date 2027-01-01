@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .models import Base, Group, GroupAlias, IngestRun, RawRecord, SearchOutbox, Sighting, Source, Victim
 from .normalize import FAMILIES, Rejected, normalize_country, normalize_post, normalize_sector, raw_sha256, slugify_group
+from .redact import redact
 from .sources import RansomLookAPI, RansomWatchArchive, SourceAdapter
 
 log = logging.getLogger("ingest")
@@ -115,7 +116,7 @@ def ingest(session: Session, adapter: SourceAdapter, batch: int = 1000) -> Inges
         run.status = "ok"
     except Exception as e:  # keep partial progress, record failure
         session.rollback()
-        run = session.merge(run); run.status, run.error = "failed", repr(e)[:2000]
+        run = session.merge(run); run.status, run.error = "failed", redact(repr(e))[:2000]     # redact, then cut
         log.error("ingest from %s failed: %r", getattr(getattr(adapter, "info", None), "name", "source"), e)
         log.debug("traceback", exc_info=True)
     run.finished_at = datetime.now(timezone.utc)

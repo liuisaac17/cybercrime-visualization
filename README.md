@@ -31,7 +31,7 @@ Stop with **Ctrl+C** in the server window. macOS/Linux: `./start.sh` (`NO_REFRES
 
 **Updating:** keep one folder, the git clone, and update it with `git pull`. Your database stays (the refresh keeps it current); to replace it with the newest published one, stop the dashboard and run `python -m app.dbsetup --update` in `backend`. A new folder for every version reinstalls the packages each time, which is the slow part of a first start. See [Keeping the data fresh](#keeping-the-data-fresh). (`update.bat` still does a one-off full refresh.)
 
-**Where the database comes from.** The database (about 260 MB, 112 MB packed) is not in git: it is published as a file on the repository's GitHub *Releases* page, and `db/DATABASE.json` says which one, with its SHA-256. On the first start, start.bat downloads it, checks both hashes and only then uses it (one-off, about a minute). The repository is private, so the download needs a GitHub sign-in: run `gh auth login` once (or set `GH_TOKEN`). Without one, or without internet, start.bat builds the database from the datasets in `data/raw/` instead (a few minutes, once); a built database lacks the leak-site posts pulled from RansomLook, which the refresh fetches again. To publish a new database: `python scripts/publish_db.py --upload`, then commit `db/DATABASE.json`.
+**Where the database comes from.** The database (about 260 MB, 112 MB packed) is not in git: it is published as a file on the repository's GitHub *Releases* page, and `db/DATABASE.json` says which one, with its SHA-256. On the first start, start.bat downloads it, checks both hashes and only then uses it (one-off, about a minute). The repository is public, so no GitHub sign-in is needed. Without internet, start.bat builds the database from the datasets in `data/raw/` instead (a few minutes, once); a built database lacks the leak-site posts pulled from RansomLook, which the refresh fetches again. To publish a new database: `python scripts/publish_db.py --upload`, then commit `db/DATABASE.json`.
 
 If start.bat fails: move the folder out of OneDrive/Documents (e.g. `C:\cybercrime-dashboard`), or delete `backend\.venv`, `backend\.pydeps` and `backend\.python-path.txt` and run it again. Every setup step is logged to `backend\setup.log`.
 
@@ -285,6 +285,10 @@ The dashboard has one light theme and follows WCAG 2.2 Level AA: every colour pa
 - **Story ranking is fair to recent news.** A ThreatCluster digest lists every outlet it grouped (up to 1,400), so outlets count up to 50 in a story's score, and the Timeline shows the most covered stories of each period rather than of the whole window.
 - **Text from the web can't run code.** Only `http`/`https` links are accepted from feeds and shown on the page (a `javascript:` link in a feed is dropped), page text is always inserted as text, and a strict Content-Security-Policy forbids scripts, styles and connections from anywhere but the dashboard itself. Other headers: `nosniff`, `Referrer-Policy: no-referrer` (opening an article doesn't tell the site about the dashboard), no framing.
 - **Other web pages can't change your data.** The watchlist accepts changes only as JSON from the dashboard's own origin, so a page elsewhere can't add or remove terms through the local server.
+
+## Before publishing: security checks
+
+Double-click **`security-check.bat`**: it looks for keys and personal paths in the files, the git history and the database, runs the security tests, and audits the npm and Python packages. GitHub repeats the scans and audits on every pull request and every Monday, and `python scripts/secret_scan.py --install-hook` scans each push before it leaves your computer. If a key ever gets out, revoke it first. Details, and what is not covered: [`docs/security.md`](docs/security.md).
 
 ## Licenses
 

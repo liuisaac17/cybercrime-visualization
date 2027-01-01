@@ -29,7 +29,7 @@ jobs:
       - working-directory: backend
         run: python -m app.dbsetup
         env:
-          GH_TOKEN: ${{ github.token }}   # the repository is private: its release needs a token
+          GH_TOKEN: ${{ github.token }}   # a signed-in download from this public repository's release
       - name: Check a sample of links per site
         working-directory: backend
         run: python -m app.linkcheck --sample 20

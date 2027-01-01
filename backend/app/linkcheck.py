@@ -38,6 +38,7 @@ import httpx
 from sqlalchemy import DateTime, Integer, String, Text, create_engine, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from . import safefetch
 from .config import settings
 from .models import ActorFact, ActorRecord, Base, Document, Report, Source
 
@@ -45,6 +46,7 @@ UA = ("Mozilla/5.0 (compatible; cybercrime-dashboard-linkcheck/1.0; checks that 
       "still resolve)")
 NOT_FOUND = re.compile(r"\b(404|not found|page (?:does not|doesn't|could not be) (?:exist|found)|no longer available|"
                        r"page you (?:are|were) looking for)\b", re.I)
+MAX_BYTES = 2_000_000            # of a page's decoded body: far more than the 400,000 characters looked at
 CHALLENGE = re.compile(r"(just a moment|attention required|cf-chl|captcha|are you a robot|access denied)", re.I)
 
 
@@ -99,8 +101,10 @@ def _norm(t: str) -> str:
 
 def check_one(client: httpx.Client, url: str, expect: str | None) -> dict:
     try:
-        r = client.get(url)
-    except httpx.HTTPError as e:
+        with client.stream("GET", url) as r:           # streamed: a compression bomb is never unpacked whole
+            html_page = r.status_code < 400 and "html" in r.headers.get("content-type", "")
+            body = safefetch.read_capped(r, MAX_BYTES) if html_page else b""
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
         return {"verdict": "error", "status": None, "final_url": None, "detail": f"{e.__class__.__name__}: {str(e)[:200]}"}
     final = str(r.url) if str(r.url) != url else None
     code = r.status_code
@@ -113,7 +117,10 @@ def check_one(client: httpx.Client, url: str, expect: str | None) -> dict:
     ctype = r.headers.get("content-type", "")
     if "html" not in ctype:
         return {"verdict": "ok", "status": code, "final_url": final, "detail": ctype.split(";")[0] or None}
-    text = r.text[:400_000]
+    try:
+        text = body.decode(r.charset_encoding or "utf-8", errors="replace")[:400_000]
+    except LookupError:                                  # a charset Python doesn't know
+        text = body.decode("utf-8", errors="replace")[:400_000]
     title, heads = _title(text), _headings(text)
     if CHALLENGE.search(title) or (len(text) < 20_000 and CHALLENGE.search(text[:5000])):
         return {"verdict": "blocked", "status": code, "final_url": final, "detail": f"challenge page: {title[:120]}"}
@@ -147,7 +154,7 @@ def run(s: Session, site: str | None = None, sample: int | None = None, recheck:
     counter = Counter()
 
     def per_site(host: str, urls: list[str]):
-        with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.8"}) as c:
+        with safefetch.client(timeout=25, headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.8"}) as c:
             for url in urls:
                 res = check_one(c, url, links[url]["expect"])
                 with lock:

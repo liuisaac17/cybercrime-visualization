@@ -26,6 +26,7 @@ from typing import Iterable, Protocol
 from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
+from .redact import redact
 from .config import settings
 from .models import (Actor, ActorFact, ActorRecord, Document, ErLink, Extraction, GraphOutbox, Indicator, KgEdge,
                      KgNode, Report, Source, Victim, Vulnerability, Wallet, WalletTx)
@@ -503,7 +504,7 @@ def sync(s: Session, cg: CypherGraph, batch: int = 20000) -> int:
                 r.processed_at, r.attempts = now, r.attempts + 1
         except Exception as e:
             for r in rows:
-                r.attempts, r.last_error = r.attempts + 1, repr(e)[:1000]
+                r.attempts, r.last_error = r.attempts + 1, redact(repr(e))[:1000]
             s.commit()
             raise
         s.commit()
@@ -654,7 +655,7 @@ def store(s: Session) -> GraphStore:
                 _neo["ok"] = bool(_neo["g"].run("MATCH (n:Entity) RETURN n.id LIMIT 1"))
                 _neo["error"] = None if _neo["ok"] else "Neo4j is empty; run: python -m app.pipeline graph-sync"
             except Exception as e:          # down, wrong password, not started yet
-                _neo["ok"], _neo["error"] = False, f"{type(e).__name__}: {e}"[:300]
+                _neo["ok"], _neo["error"] = False, redact(f"{type(e).__name__}: {e}")[:300]
         if _neo["ok"]:
             return _neo["g"]
     return SqlGraph(s)

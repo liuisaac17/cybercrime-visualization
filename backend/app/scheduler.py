@@ -55,6 +55,7 @@ from sqlalchemy.orm import Session
 from . import live, news, pipeline
 from .config import settings
 from .models import Actor, ActorRecord, Base, Group, PipelineRun, Victim
+from .redact import redact
 
 log = logging.getLogger("scheduler")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -231,7 +232,7 @@ def pull_posts(s: Session, skip: set[str] = frozenset()) -> dict:
             inserted += int(out[name].get("inserted") or 0)
         except Exception as e:                   # one unreachable crawler must not stop the other
             s.rollback()
-            out[name] = {"failed": f"{e.__class__.__name__}: {str(e)[:200]}"}
+            out[name] = {"failed": f"{e.__class__.__name__}: {redact(str(e))[:200]}"}
             log.warning("%s: %s", name, e)
     out["victims"] = assign_new_victims(s)
     out["inserted"] = inserted
@@ -313,7 +314,7 @@ def run(args) -> int:
             log.info("posts: %s new (%s)", out["inserted"], ", ".join(f"{k}={v.get('inserted', v.get('failed', v.get('skipped', '')))}"
                                                                        for k, v in out.items() if isinstance(v, dict) and k != "victims"))
         except Exception as e:
-            status.data["posts"].update({"phase": "idle", "status": "failed", "last": now_iso(), "error": f"{e.__class__.__name__}: {str(e)[:300]}"})
+            status.data["posts"].update({"phase": "idle", "status": "failed", "last": now_iso(), "error": f"{e.__class__.__name__}: {redact(str(e))[:300]}"})
             log.error("posts tier failed: %s", e)
             log.debug(traceback.format_exc())
 
@@ -324,7 +325,7 @@ def run(args) -> int:
             with Session(engine) as s:
                 out = news.run_live(s, enrich=not args.no_enrich)
             brief = {k: v for k, v in out.items() if k != "per_feed"}
-            failed = {k: (v.get("errors") or [""])[0][:160] for k, v in out["per_feed"].items() if v["status"] == "failed"}
+            failed = {k: redact((v.get("errors") or [""])[0])[:160] for k, v in out["per_feed"].items() if v["status"] == "failed"}
             status.data["news"].update({"phase": "idle", "status": "ok", "last": now_iso(), "seconds": round(time.time() - t, 1),
                                         "result": brief, "failed_feeds": failed, "error": None,
                                         "inserted_total": status.data["news"].get("inserted_total", 0) + out["inserted"]})
@@ -332,7 +333,7 @@ def run(args) -> int:
                 status.data["updated_at"] = now_iso()
             log.info("news: %s new from %s feeds (%s failed)", out["inserted"], out["feeds"], out["feeds_failed"])
         except Exception as e:
-            status.data["news"].update({"phase": "idle", "status": "failed", "last": now_iso(), "error": f"{e.__class__.__name__}: {str(e)[:300]}"})
+            status.data["news"].update({"phase": "idle", "status": "failed", "last": now_iso(), "error": f"{e.__class__.__name__}: {redact(str(e))[:300]}"})
             log.error("news tier failed: %s", e)
             log.debug(traceback.format_exc())
 
@@ -349,7 +350,7 @@ def run(args) -> int:
             log.info("full refresh ok in %.0fs", time.time() - t)
         except Exception as e:
             status.data["full"].update({"phase": "idle", "status": "failed", "last": now_iso(), "seconds": round(time.time() - t, 1),
-                                        "error": f"{e.__class__.__name__}: {str(e)[:300]}"})
+                                        "error": f"{e.__class__.__name__}: {redact(str(e))[:300]}"})
             log.error("full refresh failed (the live database is unchanged): %s", e)
             log.debug(traceback.format_exc())
 

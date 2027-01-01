@@ -15,15 +15,27 @@ get their own tables and join back through `groups` and `sources`.
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from sqlalchemy import (
     JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, Index,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 
 
 class Base(DeclarativeBase):
     pass
+
+
+def web_url(u: str | None) -> str | None:
+    """`u` when it is an http(s) address with a host, else None: links that came from other people are stored only
+    as web links ("javascript:" and "data:" run code when clicked)."""
+    if not u or not u.strip().lower().startswith(("http://", "https://")):
+        return None
+    try:
+        return u.strip() if urlsplit(u.strip()).hostname else None
+    except ValueError:                        # e.g. an unclosed "[" where an IPv6 address should be
+        return None
 
 
 class Source(Base):
@@ -143,6 +155,10 @@ class Document(Base):
     meta: Mapped[dict | None] = mapped_column(JSON)                     # source's own structured tags
     __table_args__ = (UniqueConstraint("source_id", "source_key"),)
 
+    @validates("url")
+    def _web_only(self, _key, value):
+        return web_url(value)
+
 
 class Extraction(Base):
     """One entity found in a document by the text extractor (extract.py)."""
@@ -168,6 +184,10 @@ class Report(Base):
     published: Mapped[str | None] = mapped_column(String(10), index=True)
     url: Mapped[str | None] = mapped_column(String(2048))
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+
+    @validates("url")
+    def _web_only(self, _key, value):
+        return web_url(value)
 
 
 class Indicator(Base):
@@ -236,6 +256,10 @@ class ActorRecord(Base):
     actor_id: Mapped[str | None] = mapped_column(String(80), index=True)   # filled by resolution
     __table_args__ = (UniqueConstraint("source_id", "source_key"),)
 
+    @validates("url")
+    def _web_only(self, _key, value):
+        return web_url(value)
+
 
 class ActorFact(Base):
     """A typed fact about an actor record: uses tool X, exploits CVE Y, uses technique Z."""
@@ -248,6 +272,10 @@ class ActorFact(Base):
     category: Mapped[str | None] = mapped_column(String(80))           # tool category, tactic, vendor
     ref_url: Mapped[str | None] = mapped_column(String(2048))
     ref_date: Mapped[str | None] = mapped_column(String(10))
+
+    @validates("ref_url")
+    def _web_only(self, _key, value):
+        return web_url(value)
 
 
 # ============================================================ layer 2: STIX 2.1

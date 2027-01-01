@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from . import news_api
 from . import queries as Q
 from .models import Actor, HealthBreach, StateBreach, Victim
+from .params import real_date
 
 RECENT_DAYS = 7              # surge and top story: the last 7 days of the data
 BREACH_DAYS = 30             # big breach: the last 30 days of its dataset
@@ -56,6 +57,7 @@ def parse_since(raw: str | None, now: datetime | None = None) -> datetime | None
     if t.endswith(("Z", "z")):
         t = t[:-1] + "+00:00"
     try:
+        real_date(t[:10])          # the same days every date parameter takes; beyond them the time zone shift overflows
         d = datetime.fromisoformat(t)
     except ValueError:
         return None

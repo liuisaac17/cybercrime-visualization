@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from . import crimedata, extract, graph, live, loaders, news, resolve, stix_layer, stories
 from .config import settings
 from .models import Base, Document, PipelineRun
+from .redact import redact, redact_obj
 
 log = logging.getLogger("pipeline")
 
@@ -36,13 +37,14 @@ def _stage(s: Session, name: str, fn, *a, **k):
     t = time.time()
     try:
         out = fn(*a, **k)
-        run.status, run.stats = "ok", {"seconds": round(time.time() - t, 1), **(out if isinstance(out, dict) else {"result": out})}
+        # stats can carry a failed dataset's error text ({"ofac": "failed: ..."}), so they are redacted like run.error
+        run.status, run.stats = "ok", redact_obj({"seconds": round(time.time() - t, 1), **(out if isinstance(out, dict) else {"result": out})})
         log.info("%-14s ok  %5.1fs  %s", name, time.time() - t, _brief(out))
         return out
     except Exception as e:
         s.rollback()
         run = s.merge(run)
-        run.status, run.error = "failed", "".join(traceback.format_exception_only(type(e), e))[:2000]
+        run.status, run.error = "failed", redact("".join(traceback.format_exception_only(type(e), e)))[:2000]
         log.error("%-14s FAILED: %s", name, e)
         raise
     finally:
@@ -102,14 +104,14 @@ def update(s: Session, opendata: bool = True, skip: set[str] = frozenset()) -> d
             try:
                 res[d.id] = len(od.refresh(d, f)["files"])
             except Exception as e:
-                res[d.id] = f"failed: {e.__class__.__name__}: {str(e)[:120]}"
+                res[d.id] = f"failed: {e.__class__.__name__}: {redact(str(e))[:120]}"
         out["opendata"] = _stage(s, "opendata", lambda: res)
     # crime statistics: each dataset is fetched and loaded on its own, so one failing source stops nothing
     if "crimedata" not in skip:
         try:
             out["crimedata"] = _stage(s, "crimedata", crimedata.update, s)
         except Exception as e:
-            out["crimedata"] = {"failed": str(e)[:200]}
+            out["crimedata"] = {"failed": redact(str(e))[:200]}
     out["load"] = _stage(s, "load", loaders.load_all, s)
     for name, fn in (("ransomlook", live.pull_ransomlook_posts), ("ransomwarelive", live.pull_ransomwarelive_posts),
                      ("ransomwhere", live.pull_ransomwhere), ("ransomlook-crypto", live.pull_ransomlook_crypto),
@@ -119,19 +121,19 @@ def update(s: Session, opendata: bool = True, skip: set[str] = frozenset()) -> d
         try:
             out[name] = _stage(s, name, fn, s)
         except Exception as e:
-            out[name] = {"failed": str(e)[:200]}
+            out[name] = {"failed": redact(str(e))[:200]}
     # web news, blogs, social and LinkedIn posts (news.py); extraction and clustering happen in derive below
     if "news" not in skip:
         try:
             out["news"] = _stage(s, "news", lambda: {k: v for k, v in news.refresh(s, recluster=False).items() if k != "per_feed"})
         except Exception as e:
-            out["news"] = {"failed": str(e)[:200]}
+            out["news"] = {"failed": redact(str(e))[:200]}
     # resolve once so new wallets get actors, then read the ledger for them, then derive everything
     if "ledger-btc" not in skip:
         try:
             out["ledger-btc"] = _stage(s, "ledger-btc", live.refresh_ledger, s)
         except Exception as e:
-            out["ledger-btc"] = {"failed": str(e)[:200]}
+            out["ledger-btc"] = {"failed": redact(str(e))[:200]}
     out.update(derive(s))
     return out
 

@@ -16,7 +16,7 @@ A forked session is changing `frontend/js/notify.js` and `frontend/js/promo.js` 
 
 ## 1. Ground rules
 
-Vanilla JS, CSP (no inline `<script>`, no `style=""` in markup; `el.style.setProperty` is fine), keep each file's line endings (check for `\r`), ASCII in JS, `node --check`, **no edits to `backend/tests/`**, never ports 8000/8010, stop your server by port. Ports: I **8071**, G **8072**, R **8073**, S **8074**. Test with a short Playwright script (`backend/.venv` has it), screenshots saved under `C:\Users\hongj\AppData\Local\Temp\claude\s\415463004521\scratchpad` and Read. WCAG 2.2 AA. Reduced motion: final state at once. Report which tests break and what they should assert.
+Vanilla JS, CSP (no inline `<script>`, no `style=""` in markup; `el.style.setProperty` is fine), keep each file's line endings (check for `\r`), ASCII in JS, `node --check`, **no edits to `backend/tests/`**, never ports 8000/8010, stop your server by port. Ports: I **8071**, G **8072**, R **8073**, S **8074**. Test with a short Playwright script (`backend/.venv` has it), screenshots saved under `%TEMP%\scratchpad` and Read. WCAG 2.2 AA. Reduced motion: final state at once. Report which tests break and what they should assert.
 
 | Agent | Owns |
 |---|---|

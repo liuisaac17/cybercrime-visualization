@@ -15,12 +15,13 @@ from __future__ import annotations
 import base64
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import Response
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from .models import StixMember, StixObject
+from .params import MAX_NAME
 from .stix_layer import COLLECTIONS, collection_uuid, unpack
 
 TAXII = "application/taxii+json;version=2.1"
@@ -28,6 +29,8 @@ STIX = "application/stix+json;version=2.1"
 router = APIRouter(prefix="/taxii2")
 BY_UUID = {collection_uuid(c): c for c in COLLECTIONS}
 MAX_LIMIT = 5000
+MAX_MATCH = 500                       # values in one match[id] or match[type]
+CID, OID = Path(..., max_length=80), Path(..., max_length=MAX_NAME)
 
 
 def _db():
@@ -81,9 +84,16 @@ def collections(request: Request, s: Session = Depends(_db)):
 
 
 @router.get("/cti/collections/{cid}/")
-def collection(cid: str, request: Request):
+def collection(request: Request, cid: str = CID):
     _accept(request)
     return taxii(_coll_doc(_collection(cid)))
+
+
+def _match(qp, key: str) -> list[str]:
+    values = [t.strip() for t in qp.get(key, "").split(",") if t.strip()]
+    if len(values) > MAX_MATCH:
+        raise HTTPException(400, f"{key}: at most {MAX_MATCH} values")
+    return values
 
 
 def _query(s: Session, name: str, request: Request):
@@ -93,13 +103,15 @@ def _query(s: Session, name: str, request: Request):
     if qp.get("added_after"):
         q = q.where(StixObject.added > qp["added_after"])
     if qp.get("match[type]"):
-        q = q.where(StixObject.type.in_([t.strip() for t in qp["match[type]"].split(",") if t.strip()]))
+        q = q.where(StixObject.type.in_(_match(qp, "match[type]")))
     if qp.get("match[id]"):
-        q = q.where(StixObject.id.in_([t.strip() for t in qp["match[id]"].split(",") if t.strip()]))
+        q = q.where(StixObject.id.in_(_match(qp, "match[id]")))
     try:
         limit = min(int(qp.get("limit", 1000)), MAX_LIMIT)
     except ValueError:
         raise HTTPException(400, "limit must be an integer")
+    if limit < 1:                     # SQLite reads a negative LIMIT as no limit at all
+        raise HTTPException(400, "limit must be 1 or more")
     if qp.get("next"):
         try:
             a, i = base64.urlsafe_b64decode(qp["next"].encode()).decode().split("|", 1)
@@ -115,7 +127,7 @@ def _query(s: Session, name: str, request: Request):
 
 
 @router.get("/cti/collections/{cid}/objects/")
-def objects(cid: str, request: Request, s: Session = Depends(_db)):
+def objects(request: Request, cid: str = CID, s: Session = Depends(_db)):
     _accept(request)
     rows, more, nxt, hdr = _query(s, _collection(cid), request)
     body = {"more": more, "objects": [unpack(r[4]) for r in rows]}
@@ -125,7 +137,7 @@ def objects(cid: str, request: Request, s: Session = Depends(_db)):
 
 
 @router.get("/cti/collections/{cid}/manifest/")
-def manifest(cid: str, request: Request, s: Session = Depends(_db)):
+def manifest(request: Request, cid: str = CID, s: Session = Depends(_db)):
     _accept(request)
     rows, more, nxt, hdr = _query(s, _collection(cid), request)
     body = {"more": more, "objects": [{"id": r[0], "date_added": r[1], "version": r[2], "media_type": STIX} for r in rows]}
@@ -143,7 +155,7 @@ def _one(s: Session, name: str, oid: str):
 
 
 @router.get("/cti/collections/{cid}/objects/{oid}/")
-def get_object(cid: str, oid: str, request: Request, s: Session = Depends(_db)):
+def get_object(request: Request, cid: str = CID, oid: str = OID, s: Session = Depends(_db)):
     _accept(request)
     r = _one(s, _collection(cid), oid)
     return taxii({"more": False, "objects": [unpack(r.body)]}, headers={"X-TAXII-Date-Added-First": r.added,
@@ -151,7 +163,7 @@ def get_object(cid: str, oid: str, request: Request, s: Session = Depends(_db)):
 
 
 @router.get("/cti/collections/{cid}/objects/{oid}/versions/")
-def versions(cid: str, oid: str, request: Request, s: Session = Depends(_db)):
+def versions(request: Request, cid: str = CID, oid: str = OID, s: Session = Depends(_db)):
     _accept(request)
     r = _one(s, _collection(cid), oid)
     return taxii({"more": False, "versions": [r.modified]})

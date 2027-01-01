@@ -43,13 +43,16 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
+from xml.parsers import expat
 
 import httpx
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import Base, Document, FeedState, PipelineRun, Source, StoryCluster, StoryMember
+from . import safefetch
+from .models import Base, Document, FeedState, PipelineRun, Source, StoryCluster, StoryMember, web_url
+from .redact import redact
 from .taxonomy import classify
 
 log = logging.getLogger("news")
@@ -235,17 +238,49 @@ class FeedError(Exception):
     pass
 
 
-def parse_feed(data: bytes) -> list[Item]:
-    """RSS 2.0, RSS 1.0/RDF or Atom bytes -> items. Refuses documents that declare entities (XXE, billion laughs)."""
-    head = data[:4096].lower()
-    if b"<!entity" in data.lower() or (b"<!doctype" in head and b"[" in head.split(b"<!doctype", 1)[1][:300]):
+MAX_DEPTH = 200                     # nested elements; real feeds, XHTML content included, stay far below
+
+
+def _inspect(data: bytes) -> None:
+    """A first pass with expat, the parser underneath ElementTree, which reports what the document declares in whatever
+    encoding it is written (a search through the bytes misses UTF-16). Refuses a DOCTYPE with an internal subset or any
+    ENTITY declaration (XXE, billion laughs), and nesting deep enough to exhaust the stack later."""
+    depth = 0
+
+    def refuse(*_):
         raise FeedError("feed declares XML entities; refused")
-    stripped = data.lstrip()
-    if stripped[:1] != b"<":
+
+    def doctype(_name, _system, _public, has_internal_subset):
+        if has_internal_subset:
+            refuse()
+
+    def start(_tag, _attrs):
+        nonlocal depth
+        depth += 1
+        if depth > MAX_DEPTH:
+            raise FeedError("feed is nested too deeply; refused")
+
+    def end(_tag):
+        nonlocal depth
+        depth -= 1
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = doctype
+    parser.EntityDeclHandler = refuse
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.Parse(data, True)
+
+
+def parse_feed(data: bytes) -> list[Item]:
+    """RSS 2.0, RSS 1.0/RDF or Atom bytes -> items. Refuses documents that declare entities (see _inspect)."""
+    # what may come before "<": spaces, a byte order mark, and the zero bytes of UTF-16
+    if data.lstrip(b"\xef\xbb\xbf\xfe\xff\x00 \t\r\n")[:1] != b"<":
         raise FeedError("not XML (did the site return a block page?)")
     try:
+        _inspect(data)
         root = ET.fromstring(data)
-    except ET.ParseError as e:
+    except (ET.ParseError, expat.ExpatError, ValueError, LookupError) as e:      # the last two: an unusable encoding
         raise FeedError(f"not well-formed XML: {e}") from None
     kind = _local(root.tag)
     if kind not in ("rss", "rdf", "feed"):            # a well-formed HTML block page is XML too, but not a feed
@@ -288,10 +323,10 @@ def parse_feed(data: bytes) -> list[Item]:
             items.append(Item(title=html_to_text(_text(_child(e, "title"))), link=link.strip(), summary=html_to_text(desc),
                               published=parse_date(_text(_child(e, "pubdate")) or _text(_child(e, "date"))),
                               author=_text(_child(e, "creator")) or _text(_child(e, "author")) or None,
-                              outlet=_text(src) or None, outlet_url=src.get("url") if src is not None else None,
+                              outlet=_text(src) or None, outlet_url=web_url(src.get("url")) if src is not None else None,
                               tags=[_text(c) for c in _children(e, "category") if _text(c)]))
     # only web links: a feed could carry "javascript:" or "data:" URLs, which would run code when clicked
-    return [i for i in items if i.link and i.link.strip().lower().startswith(("http://", "https://"))]
+    return [i for i in items if web_url(i.link)]
 
 
 # ------------------------------------------------------------------ per-platform clean-up
@@ -309,9 +344,10 @@ def tidy(item: Item, feed: Feed) -> Item | None:
         if q.get("u", "").startswith("a1"):
             import base64
             try:
-                item.link = base64.urlsafe_b64decode(q["u"][2:] + "==").decode()
-                host = _host(item.link)
-            except Exception:
+                # the decoded target has not been checked: unless it is a web link, keep Bing's own, which is one
+                if target := web_url(base64.urlsafe_b64decode(q["u"][2:] + "==").decode()):
+                    item.link, host = target, _host(target)
+            except ValueError:
                 pass
     if feed.kind == "linkedin":
         if not host.endswith("linkedin.com"):
@@ -355,7 +391,7 @@ class Http:
     responses capped in size, robots.txt honoured for article pages."""
 
     def __init__(self, client: httpx.Client | None = None, delay: float = 1.0):
-        self.client = client or httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": UA})
+        self.client = client or safefetch.client(timeout=20, headers={"User-Agent": UA})     # feeds choose the addresses
         self.delay = delay
         self.last: dict[str, float] = {}
         self.robots: dict[str, RobotFileParser | None] = {}
@@ -370,12 +406,7 @@ class Http:
     def get(self, url: str, headers: dict | None = None, limit: int = MAX_BYTES) -> httpx.Response:
         self._wait(url)
         with self.client.stream("GET", url, headers=headers or {}) as r:
-            body = bytearray()
-            for chunk in r.iter_bytes():
-                body.extend(chunk)
-                if len(body) > limit:
-                    break
-            r._content = bytes(body[:limit])           # noqa: SLF001 - keep the capped body on the response
+            r._content = safefetch.read_capped(r, limit)          # noqa: SLF001 - keep the capped body on the response
             return r
 
     def allowed(self, url: str) -> bool:
@@ -391,7 +422,7 @@ class Http:
                         rp.parse([])
                 else:
                     rp.parse(r.text.splitlines())
-            except httpx.HTTPError:
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError):
                 rp = None
             self.robots[base] = rp
         rp = self.robots[base]
@@ -448,7 +479,7 @@ def read_page(http: Http, url: str) -> dict | None:
         return None
     try:
         r = http.get(url, limit=MAX_PAGE_BYTES)
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         return None
     if r.status_code != 200 or "html" not in r.headers.get("content-type", "html"):
         return None
@@ -530,8 +561,10 @@ def refresh(s: Session, feeds: list[Feed] | None = None, only: set[str] | None =
                 items = parse_feed(r.content)
                 if len(urls) == 1:
                     st.etag, st.last_modified = r.headers.get("etag"), r.headers.get("last-modified")
-            except (httpx.HTTPError, FeedError) as e:
-                res["errors"].append(f"{query or url}: {e.__class__.__name__}: {str(e)[:160]}")
+            except Exception as e:              # whatever one feed does, the others are still fetched
+                if not isinstance(e, (httpx.HTTPError, FeedError)):
+                    log.warning("%s: unexpected %s while reading the feed", feed.id, e.__class__.__name__)
+                res["errors"].append(f"{redact(query or url)}: {e.__class__.__name__}: {redact(str(e))[:160]}")
                 continue
             for it in items:
                 it = tidy(it, feed)
@@ -564,7 +597,7 @@ def refresh(s: Session, feeds: list[Feed] | None = None, only: set[str] | None =
         failed = len(res["errors"]) == len(urls)
         st.last_fetch = datetime.now(timezone.utc)
         st.status = "failed" if failed else ("not-modified" if not_modified == len(urls) else "ok")
-        st.error = "; ".join(res["errors"])[:2000] or None
+        st.error = redact("; ".join(res["errors"]))[:2000] or None
         if not failed:
             st.last_ok = st.last_fetch
             st.items, st.kept, st.inserted = res["items"], res["kept"], res["inserted"]
@@ -700,7 +733,7 @@ def feed_status(s: Session, feeds: list[Feed] | None = None) -> list[dict]:
         out.append({"id": f.id, "title": f.title, "kind": f.kind, "url": f.url, "homepage": f.homepage, "enabled": f.enabled,
                     "queries": f.queries, "note": f.note, "enrich": f.enrich, "filter": f.filter,
                     "status": st.status if st else None, "last_fetch": _utc_iso(st.last_fetch) if st else None,
-                    "last_ok": _utc_iso(st.last_ok) if st else None, "error": st.error if st else None,
+                    "last_ok": _utc_iso(st.last_ok) if st else None, "error": redact(st.error) if st else None,     # older rows may hold a key
                     "items": st.items if st else 0, "kept": st.kept if st else 0, "inserted": st.inserted if st else 0,
                     "total": st.total if st else 0})
     return out
@@ -737,8 +770,8 @@ def check(feeds: list[Feed] | None = None, http: Http | None = None, only: set[s
                                detail=None if items else "a valid feed, but nothing in it (or nothing left after filtering)")
             except FeedError as e:
                 row.update(verdict="not-a-feed", detail=str(e)[:200])
-            except httpx.HTTPError as e:
-                row.update(verdict="unreachable", detail=f"{e.__class__.__name__}: {str(e)[:160]}")
+            except Exception as e:              # whatever one feed does, the others are still checked
+                row.update(verdict="unreachable", detail=f"{e.__class__.__name__}: {redact(str(e))[:160]}")
             rows.append(row)
     return rows
 
