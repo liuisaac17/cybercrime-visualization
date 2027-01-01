@@ -9,29 +9,29 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch changed files; bump it whenever app.css or js/ changes -->
-  <link rel="stylesheet" href="app.css?v=20261221b">
-  <link rel="stylesheet" href="alive.css?v=20261221b">
-  <link rel="stylesheet" href="hero.css?v=20261221b">
-  <link rel="stylesheet" href="nav.css?v=20261221b">
-  <link rel="stylesheet" href="reactor.css?v=20261221b">
-  <link rel="stylesheet" href="glass.css?v=20261221b">
-  <link rel="stylesheet" href="fx.css?v=20261221b">
-  <link rel="stylesheet" href="pour.css?v=20261221b">
-  <link rel="stylesheet" href="buttons-fx.css?v=20261221b">
-  <link rel="stylesheet" href="exploded.css?v=20261221b">
-  <link rel="stylesheet" href="insights.css?v=20261221b">
-  <link rel="stylesheet" href="lifelines.css?v=20261221b">
-  <link rel="stylesheet" href="export.css?v=20261221b">
-  <link rel="stylesheet" href="patterns.css?v=20261221b">
-  <link rel="stylesheet" href="compare.css?v=20261221b">
-  <link rel="stylesheet" href="glossary.css?v=20261221b">
-  <link rel="stylesheet" href="privacy.css?v=20261221b">
-  <link rel="stylesheet" href="combobox.css?v=20261221b">
-  <link rel="stylesheet" href="shell.css?v=20261221b">
+  <link rel="stylesheet" href="app.css?v=20270101a">
+  <link rel="stylesheet" href="alive.css?v=20270101a">
+  <link rel="stylesheet" href="hero.css?v=20270101a">
+  <link rel="stylesheet" href="nav.css?v=20270101a">
+  <link rel="stylesheet" href="reactor.css?v=20270101a">
+  <link rel="stylesheet" href="glass.css?v=20270101a">
+  <link rel="stylesheet" href="fx.css?v=20270101a">
+  <link rel="stylesheet" href="pour.css?v=20270101a">
+  <link rel="stylesheet" href="buttons-fx.css?v=20270101a">
+  <link rel="stylesheet" href="exploded.css?v=20270101a">
+  <link rel="stylesheet" href="insights.css?v=20270101a">
+  <link rel="stylesheet" href="lifelines.css?v=20270101a">
+  <link rel="stylesheet" href="export.css?v=20270101a">
+  <link rel="stylesheet" href="patterns.css?v=20270101a">
+  <link rel="stylesheet" href="compare.css?v=20270101a">
+  <link rel="stylesheet" href="glossary.css?v=20270101a">
+  <link rel="stylesheet" href="privacy.css?v=20270101a">
+  <link rel="stylesheet" href="combobox.css?v=20270101a">
+  <link rel="stylesheet" href="shell.css?v=20270101a">
   <!-- sidebar.js is loaded here, not at the end: its first lines read the saved collapsed state and set a class on <html>
        before the first paint, so a collapsed rail never flashes open. The rest of it waits for DOMContentLoaded. -->
-  <script src="js/sidebar.js?v=20261221b"></script>
-  <script src="js/charge.js?v=20261221b"></script>
+  <script src="js/sidebar.js?v=20270101a"></script>
+  <script src="js/charge.js?v=20270101a"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -92,7 +92,7 @@
   <nav class="pages" id="side-nav" aria-label="Pages">
     <a href="#/overview" data-page="overview"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-overview"/></svg><span>Overview</span></a>
     <a href="#/news" data-page="news"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-news"/></svg><span>News &amp; clusters</span></a>
-    <a href="#/watchlist" data-page="watchlist"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-watchlist"/></svg><span>Watchlist</span></a>
+    <a href="#/watchlist" data-page="watchlist" data-private><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-watchlist"/></svg><span>Watchlist</span></a>
     <a href="#/timeline" data-page="timeline"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-timeline"/></svg><span>Timeline</span></a>
     <a href="#/graph" data-page="graph"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-graph"/></svg><span>Graph</span></a>
     <a href="#/actors" data-page="actors"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-actors"/></svg><span>Actors</span></a>
@@ -106,7 +106,7 @@
     <a href="#/glossary" data-page="glossary"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-glossary"/></svg><span>Glossary</span></a>
   </nav>
   <div class="side-charge" id="side-charge"></div>
-  <p class="fresh" id="fresh"><span id="fresh-text">Connecting to the local server…</span></p>
+  <p class="fresh" id="fresh"><span id="fresh-text" data-public-text="Connecting to the server…">Connecting to the local server…</span></p>
 </div>
 <div class="main-col">
 <!-- context bar: appears once the time-window section has scrolled away; fixed, so it never moves the page -->
@@ -178,7 +178,7 @@
   <ul class="data-key" aria-label="Read this first">
     <li>A leak-site listing is a claim made by a criminal group, not a confirmed breach.</li>
     <li>Leak sites list organisations that did not pay, so every count is a floor and the real number is higher.</li>
-    <li>Matches between official breach records and leak-site claims, and matches against your watchlist, are leads to check and not confirmations.</li>
+    <li data-public-text="Matches between official breach records and leak-site claims are leads to check and not confirmations.">Matches between official breach records and leak-site claims, and matches against your watchlist, are leads to check and not confirmations.</li>
   </ul>
   <details class="data-notes-box">
     <summary>About the data and how to use it</summary>
@@ -186,12 +186,12 @@
   <section aria-labelledby="dn-data">
     <h2 id="dn-data">About the data</h2>
     <ul>
-      <li>Leak-site claims come from the RansomWatch archive (Unlicense), ThreatCluster (CC BY 4.0), and RansomLook and Ransomware.live (both CC BY 4.0), which appear only once the live refresh has fetched them; Ransomware.live also needs a free key.</li>
+      <li data-public-text="Leak-site claims come from the RansomWatch archive (Unlicense), ThreatCluster (CC BY 4.0), and RansomLook and Ransomware.live (both CC BY 4.0), as far as they had been fetched when this copy was built.">Leak-site claims come from the RansomWatch archive (Unlicense), ThreatCluster (CC BY 4.0), and RansomLook and Ransomware.live (both CC BY 4.0), which appear only once the live refresh has fetched them; Ransomware.live also needs a free key.</li>
       <li>Actor and vulnerability knowledge comes from MITRE ATT&amp;CK, the MISP galaxy, the Ransomware Tool and Vulnerability Matrices by BushidoToken (CC BY 4.0) and the CISA Known Exploited Vulnerabilities catalogue.</li>
       <li>Indicators of compromise come from public malware-analysis reports by Cisco Talos, Palo Alto Unit 42 and ESET, and ransom payments come from Ransomwhere and the public Bitcoin ledger once they have been fetched.</li>
       <li>Crime statistics come from HHS OCR, the Washington State Attorney General, SEC EDGAR, the FBI IC3, the Canadian Anti-Fraud Centre, Have I Been Pwned, JPCERT/CC, VCDB, EuRepoC, DeFiLlama and US Treasury OFAC, and each one shows its licence on the Crime statistics page.</li>
       <li>EuRepoC is licensed for non-commercial use only, and DeFiLlama allows only personal, non-commercial use, so DeFiLlama is opt-in and is not part of the published database.</li>
-      <li>News, research blogs, advisories and social posts are read from the publishers' public RSS feeds once the refresh has run, and only headlines and short excerpts are kept, each linked to the original.</li>
+      <li data-public-text="News, research blogs, advisories and social posts were read from the publishers' public RSS feeds, and only headlines and short excerpts are kept, each linked to the original.">News, research blogs, advisories and social posts are read from the publishers' public RSS feeds once the refresh has run, and only headlines and short excerpts are kept, each linked to the original.</li>
       <li>Leak-site sources are read only as aggregator metadata: the dashboard never visits leak sites or downloads leaked files.</li>
       <li>Victim names can be hidden with the Victim names switch in the header; this changes what the screen and the CSV downloads show, not the data the server holds.</li>
       <li>Sources stop and start, so periods in which no crawler recorded anything are marked as no data on the charts instead of being drawn as zero.</li>
@@ -203,12 +203,12 @@
     <h2 id="dn-machine">Machine access</h2>
     <ul>
       <li>The data is served read-only as STIX 2.1 over TAXII 2.1 at <a href="/taxii2/">/taxii2/</a>, and each source on the Sources &amp; pipeline page names its TAXII collection.</li>
-      <li>The REST API is documented at <a href="/docs">/docs</a>.</li>
+      <li data-private>The REST API is documented at <a href="/docs">/docs</a>.</li>
       <li>Objects keep the same STIX id for the same thing, and an object that changes gets a new modified date, so a client polling with <span class="mono">added_after</span> picks up exactly what changed.</li>
-      <li>While <span class="mono">start.bat</span> runs, new leak-site posts are fetched every 10 minutes, news, blog and social feeds every 30 minutes, and the whole pipeline once a day.</li>
-      <li>The refresh stops when the dashboard stops, and <span class="mono">start.bat -NoRefresh</span> serves the data as it is.</li>
-      <li><span class="mono">autostart.bat</span> starts the dashboard and its refresh hidden every time you sign in to Windows.</li>
-      <li>The header shows when the data was last updated, and a notice appears when new data has arrived instead of the page changing by itself.</li>
+      <li data-private>While <span class="mono">start.bat</span> runs, new leak-site posts are fetched every 10 minutes, news, blog and social feeds every 30 minutes, and the whole pipeline once a day.</li>
+      <li data-private>The refresh stops when the dashboard stops, and <span class="mono">start.bat -NoRefresh</span> serves the data as it is.</li>
+      <li data-private><span class="mono">autostart.bat</span> starts the dashboard and its refresh hidden every time you sign in to Windows.</li>
+      <li data-public-text="This is a published copy: its data does not change until a new copy is published.">The header shows when the data was last updated, and a notice appears when new data has arrived instead of the page changing by itself.</li>
       <li>The README explains the setup, the sources and the known limits in full.</li>
     </ul>
   </section>
@@ -229,7 +229,7 @@
       <ul class="foot-links">
         <li><a href="#/overview">Overview</a></li>
         <li><a href="#/news">News &amp; clusters</a></li>
-        <li><a href="#/watchlist">Watchlist</a></li>
+        <li data-private><a href="#/watchlist">Watchlist</a></li>
         <li><a href="#/timeline">Timeline</a></li>
         <li><a href="#/graph">Graph</a></li>
         <li><a href="#/actors">Actors</a></li>
@@ -278,45 +278,45 @@
 
 <script src="vendor/d3.v7.9.0.min.js"></script>
 <script src="vendor/topojson-client.v3.min.js"></script>
-<script src="js/core.js?v=20261221b"></script>
-<script src="js/switch.js?v=20261221b"></script>
-<script src="js/fx.js?v=20261221b"></script>
-<script src="js/sound.js?v=20261221b"></script>
-<script src="js/privacy.js?v=20261221b"></script>
-<script src="js/pages/glossary.js?v=20261221b"></script>
-<script src="js/fx-decrypt.js?v=20261221b"></script>
-<script src="js/motion.js?v=20261221b"></script>
-<script src="js/facets.js?v=20261221b"></script>
-<script src="js/combobox.js?v=20261221b"></script>
-<script src="js/workcard.js?v=20261221b"></script>
-<script src="js/contextbar.js?v=20261221b"></script>
-<script src="js/charts.js?v=20261221b"></script>
-<script src="js/timebar.js?v=20261221b"></script>
-<script src="js/promo.js?v=20261221b"></script>
-<script src="js/notify.js?v=20261221b"></script>
-<script src="js/explore.js?v=20261221b"></script>
-<script src="js/alive.js?v=20261221b"></script>
-<script src="js/hero-art.js?v=20261221b"></script>
-<script src="js/hero.js?v=20261221b"></script>
-<script src="js/glass.js?v=20261221b"></script>
-<script src="js/insights.js?v=20261221b"></script>
-<script src="js/patterns.js?v=20261221b"></script>
-<script src="js/pages/overview.js?v=20261221b"></script>
-<script src="js/pages/news.js?v=20261221b"></script>
-<script src="js/pages/watchlist.js?v=20261221b"></script>
-<script src="js/pages/timeline.js?v=20261221b"></script>
-<script src="js/pages/graph.js?v=20261221b"></script>
-<script src="js/lifelines.js?v=20261221b"></script>
-<script src="js/pages/actors.js?v=20261221b"></script>
-<script src="js/bubbles.js?v=20261221b"></script>
-<script src="js/pages/crime.js?v=20261221b"></script>
-<script src="js/exploded.js?v=20261221b"></script>
-<script src="js/pages/sources.js?v=20261221b"></script>
-<script src="js/pages/compare.js?v=20261221b"></script>
-<script src="js/fx-shatter.js?v=20261221b"></script>
-<script src="js/fx-pour.js?v=20261221b"></script>
-<script src="js/fx-split.js?v=20261221b"></script>
-<script src="js/fx-buttons.js?v=20261221b"></script>
-<script src="js/boot.js?v=20261221b"></script>
+<script src="js/core.js?v=20270101a"></script>
+<script src="js/switch.js?v=20270101a"></script>
+<script src="js/fx.js?v=20270101a"></script>
+<script src="js/sound.js?v=20270101a"></script>
+<script src="js/privacy.js?v=20270101a"></script>
+<script src="js/pages/glossary.js?v=20270101a"></script>
+<script src="js/fx-decrypt.js?v=20270101a"></script>
+<script src="js/motion.js?v=20270101a"></script>
+<script src="js/facets.js?v=20270101a"></script>
+<script src="js/combobox.js?v=20270101a"></script>
+<script src="js/workcard.js?v=20270101a"></script>
+<script src="js/contextbar.js?v=20270101a"></script>
+<script src="js/charts.js?v=20270101a"></script>
+<script src="js/timebar.js?v=20270101a"></script>
+<script src="js/promo.js?v=20270101a"></script>
+<script src="js/notify.js?v=20270101a"></script>
+<script src="js/explore.js?v=20270101a"></script>
+<script src="js/alive.js?v=20270101a"></script>
+<script src="js/hero-art.js?v=20270101a"></script>
+<script src="js/hero.js?v=20270101a"></script>
+<script src="js/glass.js?v=20270101a"></script>
+<script src="js/insights.js?v=20270101a"></script>
+<script src="js/patterns.js?v=20270101a"></script>
+<script src="js/pages/overview.js?v=20270101a"></script>
+<script src="js/pages/news.js?v=20270101a"></script>
+<script src="js/pages/watchlist.js?v=20270101a"></script>
+<script src="js/pages/timeline.js?v=20270101a"></script>
+<script src="js/pages/graph.js?v=20270101a"></script>
+<script src="js/lifelines.js?v=20270101a"></script>
+<script src="js/pages/actors.js?v=20270101a"></script>
+<script src="js/bubbles.js?v=20270101a"></script>
+<script src="js/pages/crime.js?v=20270101a"></script>
+<script src="js/exploded.js?v=20270101a"></script>
+<script src="js/pages/sources.js?v=20270101a"></script>
+<script src="js/pages/compare.js?v=20270101a"></script>
+<script src="js/fx-shatter.js?v=20270101a"></script>
+<script src="js/fx-pour.js?v=20270101a"></script>
+<script src="js/fx-split.js?v=20270101a"></script>
+<script src="js/fx-buttons.js?v=20270101a"></script>
+<script src="js/boot.js?v=20270101a"></script>
 </body>
 </html>

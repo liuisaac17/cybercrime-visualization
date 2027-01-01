@@ -288,7 +288,7 @@ The dashboard has one light theme and follows WCAG 2.2 Level AA: every colour pa
 
 ## Before publishing: security checks
 
-Double-click **`security-check.bat`**: it looks for keys and personal paths in the files, the git history and the database, runs the security tests, and audits the npm and Python packages. GitHub repeats the scans and audits on every pull request and every Monday, and `python scripts/secret_scan.py --install-hook` scans each push before it leaves your computer. If a key ever gets out, revoke it first. Details, and what is not covered: [`docs/security.md`](docs/security.md).
+Double-click **`security-check.bat`**: it looks for keys and personal paths in the files, the git history and the database, runs the security tests, and audits the npm and Python packages. GitHub repeats the scans and audits on every pull request and every Monday, and `python scripts/secret_scan.py --install-hook` scans each push before it leaves your computer. If a key ever gets out, revoke it first. Details, and what is not covered: [`docs/security.md`](docs/security.md). To put a read-only copy online for others, see [`docs/public-hosting.md`](docs/public-hosting.md).
 
 ## Licenses
 

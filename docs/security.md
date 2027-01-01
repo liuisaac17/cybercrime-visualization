@@ -53,6 +53,8 @@ secret, such as the documented local database password.
 
 ## Protections while the dashboard runs
 
+A copy put online for others runs in a separate read-only mode: [`public-hosting.md`](public-hosting.md).
+
 The dashboard is on your computer, but the web pages you visit and the feeds it reads are not yours.
 
 - **Only your computer's names are answered**: `localhost`, `127.0.0.1` and `[::1]`, on any port. This stops a hostile

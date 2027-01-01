@@ -323,7 +323,7 @@ def _doc_row(snap: NewsSnap, d: dict) -> dict:
 
 
 # ------------------------------------------------------------------ routes
-def make_router(db, cached) -> APIRouter:
+def make_router(db, cached, public: bool = False) -> APIRouter:
     r = APIRouter(prefix="/api/news", tags=["news"])
 
     @r.get("/summary")
@@ -465,7 +465,9 @@ def make_router(db, cached) -> APIRouter:
         try:
             rows = news.feed_status(s)
         except Exception as e:                              # a broken news_feeds.json must not break the page
-            return {"feeds": [], "error": redact(f"{e.__class__.__name__}: {e}")}
+            return {"feeds": [], "error": None if public else redact(f"{e.__class__.__name__}: {e}")}
+        if public:                                          # a fetch error can quote a proxy or a host name
+            rows = [{**r, "error": None} for r in rows]
         return {"feeds": rows, "types": [{"id": t, "label": TYPE_LABEL[t]} for t in TYPE_ORDER], "file": str(news.FEEDS_FILE.name)}
 
     return r

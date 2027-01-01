@@ -2,7 +2,8 @@
 // and how much to trust it.
 App.pages.sources = {
   async render(main, st) {
-    const { h, fmt, api } = App;
+    const { h, fmt, api, isPublic } = App;
+    const published = isPublic ? `This is a published copy, built ${fmt.date(App.meta.built)}` : "";
     const [src, runs, q, er, gs, docs, feeds, nsum, crimeSum] = await Promise.all([api("/sources"), api("/pipeline"), api("/quality"),
       api("/resolution", { max_confidence: 85, limit: 50 }), api("/graph/stats"), api("/documents", { limit: 10, min_kinds: 3 }),
       api("/news/feeds"), api("/news/summary", {}), api("/crime/summary", {}).catch(() => null)]);
@@ -32,37 +33,42 @@ App.pages.sources = {
     const tal = run.load?.stats?.["talos-iocs"] || {}, u42 = run.load?.stats?.["unit42-iocs"] || {};
     const backend = gs.backend !== "sql" ? "Neo4j" : "SQL tables";
     const plates = [
-      { name: "Security, access and licences", head: `Same-origin only, read-only apart from your Watchlist; ${I(lic.length)} licences across ${I(src.sources.length)} datasets`, bullets: [
+      { name: "Security, access and licences", head: `Same-origin only, ${isPublic ? "read-only" : "read-only apart from your Watchlist"}; ${I(lic.length)} licences across ${I(src.sources.length)} datasets`, bullets: [
         { t: "Scripts and styles only from the dashboard itself", d: "Every page carries a Content-Security-Policy that allows scripts, styles, fonts, images and connections only from the dashboard's own address. There is no inline code, no frames, no plug-ins, and forms can only post back to the dashboard." },
-        { t: "Read-only apart from the Watchlist", d: "The REST API and the TAXII 2.1 server answer GET requests, with one exception: adding or removing your own Watchlist terms. Nothing on this site writes to the sources; the only other writes are the refresh scheduler appending new posts and articles to the local database." },
+        isPublic ? { t: "Read-only", d: "This published copy answers only GET and HEAD requests, over the REST API and TAXII 2.1. Nothing can be added or changed: the database is opened read-only, and there is no watchlist and no sign-in. Dark-web addresses and the descriptions written by gangs are left out, and web articles are cut to a short excerpt." }
+        : { t: "Read-only apart from the Watchlist", d: "The REST API and the TAXII 2.1 server answer GET requests, with one exception: adding or removing your own Watchlist terms. Nothing on this site writes to the sources; the only other writes are the refresh scheduler appending new posts and articles to the local database." },
         { t: "Accessible by design", d: "The target is WCAG 2.2 level AA (docs/accessibility.md): every colour pair is contrast-checked, controls work from the keyboard, and the browser tests run the axe checker on every page at desktop and phone width. Reduced motion and the Effects switch turn the animation off." },
         { t: "Licences and safe handling", d: [`${I(lic.length)} distinct licences cover the ${I(src.sources.length)} datasets (${lic.slice(0, 6).join(", ")}${lic.length > 6 ? ", and more" : ""}); each source's licence is in the Sources table below and on the Crime statistics page.`,
           "The dashboard never visits leak sites or downloads leaked files; it uses aggregator metadata only. Everything in the STIX layer is public data marked TLP:CLEAR."] } ] },
       { name: "Dashboard and API", head: [App.meta.claims != null ? `${I(App.meta.claims)} claims` : "", App.meta.news?.stories != null ? `${I(App.meta.news.stories)} news stories` : ""].filter(Boolean).join(", ") || "Overview, timeline, graph, actor profiles", bullets: [
-        { t: "Eight pages over one dataset", d: ["Overview, News and clusters, Watchlist, Timeline, Graph, Actors, Crime statistics and Sources and pipeline.", "Counts are floors and every listing is a claim, not a confirmed breach; the pages say so where it matters."] },
-        { t: "A REST API at /docs", d: "Every chart reads the same JSON endpoints under /api, documented interactively at /docs (OpenAPI), so anything the dashboard shows can be fetched by a script." },
+        { t: `${isPublic ? "Seven" : "Eight"} pages over one dataset`, d: [`Overview, News and clusters, ${isPublic ? "" : "Watchlist, "}Timeline, Graph, Actors, Crime statistics and Sources and pipeline.`, "Counts are floors and every listing is a claim, not a confirmed breach; the pages say so where it matters."] },
+        isPublic ? { t: "A REST API", d: "Every chart reads the same JSON endpoints under /api, so anything the dashboard shows can be fetched by a script. The interactive documentation is left out of this published copy." }
+        : { t: "A REST API at /docs", d: "Every chart reads the same JSON endpoints under /api, documented interactively at /docs (OpenAPI), so anything the dashboard shows can be fetched by a script." },
         { t: "TAXII 2.1 at /taxii2/", d: `${I(nColl)} collections (one per source, plus reference, resolved and derived) that OpenCTI, MISP and other tools can read with paging, added_after and type filters.` },
-        { t: "New data never re-renders behind your back", d: "While the background refresh runs, the header shows how recently the data was updated; when new data arrives a notice offers to show it. New Watchlist matches appear as a count in the menu and, if you allow it, as a browser notification." } ] },
+        isPublic ? { t: "A published copy", d: `${published}. Its data does not change until a new copy is published.` }
+        : { t: "New data never re-renders behind your back", d: "While the background refresh runs, the header shows how recently the data was updated; when new data arrives a notice offers to show it. New Watchlist matches appear as a count in the menu and, if you allow it, as a browser notification." } ] },
       { name: "Knowledge graph", head: `${I(gr.nodes)} nodes and ${I(gr.edges)} edges in ${backend}`, bullets: [
         { t: `${I(ra.actors)} actors from ${I(ra.links)} merge decisions`, d: [`Every merge is a recorded decision with a rule, a confidence and its evidence. Guards refuse merges that would join two leak sites from one crawler or two ATT&CK groups: ${I(er.blocked.length)} refused merges wait for a person to review.`, `${I(er.unresolved_names.length)} names in news matched no actor and are listed in the Entity resolution panel below.`] },
         { t: `${I(rv.victim_rows)} posts merged into ${I(rv.claims)} claims`, d: `${I(rv.cross_source_merges)} claims were matched across crawlers, ${I(rv.domain_label_merges)} of them only because one posted a domain and the other a company name. ${I(rv.orgs_claimed_by_2plus_actors)} organisations were claimed by more than one group.` },
         { t: "News grouped into stories", d: `${I(App.meta.news?.documents)} news, research, social and digest documents are grouped into ${I(App.meta.news?.stories)} stories (threat clusters), so that one incident reported by many outlets is one story.` },
-        { t: "How big the graph is", d: [`Nodes: ${top(gr.by_kind, 6)}.`, `Edges: ${top(gr.by_type, 5)}.`, `Served by ${gs.backend !== "sql" ? "Neo4j" : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : "SQL tables (set NEO4J_URI to use Neo4j)"}.`] } ] },
+        { t: "How big the graph is", d: [`Nodes: ${top(gr.by_kind, 6)}.`, `Edges: ${top(gr.by_type, 5)}.`, `Served by ${gs.backend !== "sql" ? "Neo4j" : gs.neo4j?.configured ? `SQL tables, because Neo4j isn't reachable (${gs.neo4j.error || "starting"})` : isPublic ? "SQL tables" : "SQL tables (set NEO4J_URI to use Neo4j)"}.`] } ] },
       { name: "STIX 2.1 standardizer", head: `${I(stix.objects)} STIX objects in ${I(nColl)} TAXII collections`, bullets: [
         { t: "Objects and collections", d: [`${I(stix.objects)} objects; the largest collections are ${topColl}.`, `The last run added ${I(stix.new)}, changed ${I(stix.changed)}, left ${I(stix.unchanged)} unchanged and removed ${I(stix.removed)}.`] },
         { t: "Facts read out of prose", d: `Actors, CVEs, wallets (checksummed), IoCs, money, data volume and countries are extracted from text. Found in all text: ${Object.entries(q.extraction?.extractions || {}).map(([k, v]) => `${I(v)} ${k}`).join(", ") || "nothing yet"}.` },
         { t: "STIX 2.0 upgraded to 2.1", d: `Talos (${I(tal.reports)} reports, ${I(tal.indicators)} indicators) and Unit 42 (${I(u42.reports)} reports, ${I(u42.indicators)} indicators) publish STIX 2.0; they are upgraded to 2.1 on the way in.` },
         { t: "New object types for wallets and payments", d: "Wallets and payments are new STIX cyber-observable types, defined with extension definitions (docs/stix-extensions). Every object is marked TLP:CLEAR." } ] },
       { name: "Sources", head: `${I(sum(by("leak-site"), "posts"))} posts from ${I(by("leak-site").length)} crawlers; ${I(src.sources.length)} datasets of ${I(kinds)} kinds`, bullets: [
-        { t: `Leak-site feeds: ${I(sum(by("leak-site"), "posts"))} posts from ${I(by("leak-site").length)} crawlers`, d: crawlers.length ? [`Crawlers: ${crawlers.join("; ")}.`, "A live crawler is pulled by the refresh; an archive is a finished dataset."] : "Posts listed on ransomware groups' leak sites, as collected by aggregators." },
-        { t: `Text: ${I(sum(by("text"), "documents"))} documents`, d: `${App.textSources()}; ${I(feeds.feeds.filter((f) => f.enabled).length)} web feeds are enabled and read every 30 minutes with conditional requests. Only items about cybercrime are kept.` },
+        { t: `Leak-site feeds: ${I(sum(by("leak-site"), "posts"))} posts from ${I(by("leak-site").length)} crawlers`, d: crawlers.length ? [`Crawlers: ${crawlers.join("; ")}.`, isPublic ? "A live crawler keeps recording new posts; an archive is a finished dataset." : "A live crawler is pulled by the refresh; an archive is a finished dataset."] : "Posts listed on ransomware groups' leak sites, as collected by aggregators." },
+        { t: `Text: ${I(sum(by("text"), "documents"))} documents`, d: `${App.textSources()}; ${I(feeds.feeds.filter((f) => f.enabled).length)} web feeds are enabled and ${isPublic ? "were read when this copy was built" : "read every 30 minutes with conditional requests"}. Only items about cybercrime are kept.` },
         { t: "Malware analysis and blockchain", d: [`Malware analysis: ${I(sum(by("ioc"), "reports"))} reports, ${I(sum(by("ioc"), "indicators"))} IoCs.`, `Blockchain: ${I(sum([...by("ledger"), ...by("knowledge")], "wallets"))} wallets, ${I(sum(by("ledger"), "payments"))} payments.`] },
         { t: "Actor knowledge and crime statistics", d: [`Actor knowledge: ${I(sum(by("knowledge"), "actor_records"))} records (ATT&CK, MISP, matrices, KEV).`, `Crime statistics: ${I(by("statistics").length)} official and community datasets, ${I(by("statistics").reduce((x, y) => x + Object.values(y.records).reduce((u, w) => u + w, 0), 0))} records.`] } ] },
       { name: "Infrastructure", head: `FastAPI + ${dbName}`, bullets: [
-        { t: `FastAPI server and a ${dbName} database`, d: "One FastAPI process serves the API, TAXII and this page. The database is a single file, switched to write-ahead logging so readers are never blocked by the refresh." },
+        { t: `FastAPI server and a ${dbName} database`, d: "One FastAPI process serves the API, TAXII and this page. " + (isPublic ? "The database is a single file, opened read-only." : "The database is a single file, switched to write-ahead logging so readers are never blocked by the refresh.") },
+        ...(isPublic ? [
+        { t: published, d: "Nothing is fetched or refreshed here. A new copy is built from the maintainer's database, signed, and deployed in place of this one." } ] : [
         { t: schedText, d: [`${schedText}.`, "Only one refresh runs per database: a second one sees the first and exits.", rf.news?.last ? `The last news read finished ${fmt.ago(rf.news.last)} (${rf.news.status || "ok"}).` : "The scheduler has not reported a news read yet."].filter(Boolean) },
         { t: "start.bat and autostart.bat", d: "start.bat installs packages once, serves the dashboard on port 8000 (or the next free port) and runs the refresh in the background. autostart.bat starts both hidden every time you sign in to Windows." },
-        { t: "The database comes with a SHA-256 check", d: "The database is not in git. It is published as a release file named in db/DATABASE.json with its SHA-256; start.bat downloads it, checks both hashes and only then uses it. Without it, the database is built from the datasets in data/raw/." } ] },
+        { t: "The database comes with a SHA-256 check", d: "The database is not in git. It is published as a release file named in db/DATABASE.json with its SHA-256; start.bat downloads it, checks both hashes and only then uses it. Without it, the database is built from the datasets in data/raw/." } ]) ] },
     ];
     const illustration = App.exploded ? App.exploded.build({ plates }) : null;
     // v21: the index goes right under the heading (the illustration is ~4,000 px tall, so the tables used to start far below it)
@@ -89,7 +95,8 @@ App.pages.sources = {
     const hl = App.meta.health;
     if (hl && hl.crawlers && hl.crawlers.length) {
       var ph = Charts.panel(grid, { title: "Source health", span: 12,
-        note: `A live crawler is pulled by the refresh and should bring something new every day; one with nothing new for more than ${fmt.plural(hl.quiet_days, "day")} has broken, been blocked, or the refresh isn't running. An archive is a finished dataset: it ends where its data ends.` });
+        note: isPublic ? `Each crawler as it stood when this copy was built: quiet means nothing new for more than ${fmt.plural(hl.quiet_days, "day")} at that time. An archive is a finished dataset: it ends where its data ends.`
+          : `A live crawler is pulled by the refresh and should bring something new every day; one with nothing new for more than ${fmt.plural(hl.quiet_days, "day")} has broken, been blocked, or the refresh isn't running. An archive is a finished dataset: it ends where its data ends.` });
       const state = (c) => c.status === "quiet" ? `quiet for ${fmt.plural(c.days_silent ?? 0, "day")}` : c.status === "ok" ? "ok" : "ended (archive)";
       Charts.renderTable(ph.body, { columns: [{ key: "crawler", label: "Crawler" }, { key: "kind", label: "Kind" },
         { key: "first", label: "First post", fmt: (v) => (v ? fmt.date(v) : "—") }, { key: "last", label: "Latest post", fmt: (v) => (v ? fmt.date(v) : "—") },
@@ -175,7 +182,7 @@ App.pages.sources = {
 
     // web feeds
     const pf = Charts.panel(grid, { title: "Web feeds", span: 12,
-      note: "The news, research, social and LinkedIn feeds the refresh reads every 30 minutes with conditional requests. Only items about cybercrime are kept, and LinkedIn pages are found through search-engine RSS, never fetched from linkedin.com." });
+      note: `${isPublic ? "The news, research, social and LinkedIn feeds, with their last read before this copy was built." : "The news, research, social and LinkedIn feeds the refresh reads every 30 minutes with conditional requests."} Only items about cybercrime are kept, and LinkedIn pages are found through search-engine RSS, never fetched from linkedin.com.` });
     pf.el.id = "feeds";
     const fstat = (f) => !f.last_fetch ? ["feed-never", "never read"] : f.status === "failed" ? ["feed-failed", "failed"] : f.status === "not-modified" ? ["feed-ok", "unchanged"] : ["feed-ok", "ok"];
     if (feeds.error) pf.body.appendChild(h("p", { class: "delta-up", text: `The feed list could not be read: ${feeds.error}` }));
@@ -189,16 +196,17 @@ App.pages.sources = {
       { key: "status", label: "Last read", render: (f) => { const [c, t] = fstat(f); return h("span", { class: c, text: f.last_fetch ? `${t}, ${fmt.ago(f.last_fetch)}` : t }); } },
       { key: "kept", label: "Kept / items", align: "r", render: (f) => f.last_fetch ? `${fmt.int(f.kept)} / ${fmt.int(f.items)}` : "—" },
       { key: "total", label: "Stored", align: "r", fmt: fmt.int },
-      { key: "error", label: "Problem", render: (f) => f.error ? h("span", { class: "evidence", text: f.error.slice(0, 180) }) : "" }] });
+      ...(isPublic ? [] : [{ key: "error", label: "Problem", render: (f) => f.error ? h("span", { class: "evidence", text: f.error.slice(0, 180) }) : "" }])] });
 
     if (st?.params?.show === "feeds") pf.el.scrollIntoView({ block: "start" });
 
     // pipeline runs
-    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: "Each stage of the most recent full run: its status, when it finished, how long it took and any error. New posts are read every few minutes and the full pipeline runs on a schedule." });
+    const pp = Charts.panel(grid, { title: "Last pipeline run", span: 6, note: isPublic ? "Each stage of the last full run before this copy was built: its status, when it finished and how long it took."
+      : "Each stage of the most recent full run: its status, when it finished, how long it took and any error. New posts are read every few minutes and the full pipeline runs on a schedule." });
     Charts.renderTable(pp.body, { sortable: false, rows: runs, columns: [
       { key: "stage", label: "Stage" }, { key: "status", label: "Status", render: (r) => h("span", { class: `status-${r.status}`, text: r.status, "aria-label": r.status === "ok" ? "ok" : r.status }) },
       { key: "finished", label: "Finished" }, { key: "stats", label: "Took", align: "r", render: (r) => r.stats?.seconds != null ? `${r.stats.seconds}s` : "" },
-      { key: "error", label: "Error", render: (r) => r.error ? h("span", { class: "delta-up", text: r.error.slice(0, 160) }) : "" }] });
+      ...(isPublic ? [] : [{ key: "error", label: "Error", render: (r) => r.error ? h("span", { class: "delta-up", text: r.error.slice(0, 160) }) : "" }])] });
 
     // sources table
     const ps = Charts.panel(grid, { title: "Sources", note: "Each source's license, when it was last retrieved, what was loaded, and the TAXII collection that serves it as STIX 2.1." });
@@ -211,7 +219,9 @@ App.pages.sources = {
         h("a", { href: `/taxii2/cti/collections/${c.id}/objects/?limit=20`, target: "_blank", rel: "noopener", text: `${c.name} (${fmt.int(c.objects)})`, style: { display: "block" } }))) }] });
     // v21: the commands live here, not on the pages that need the data
     const cmds = (crimeSum && crimeSum.maintainer_commands) || [];
-    const maint = h("details", { class: "maintainers", id: "src-maintainers" }, h("summary", { text: "For maintainers" }),
+    // a published copy has no commands to run; the "Why?" links of the Crime statistics pages still need an answer here
+    const maint = isPublic ? h("p", { class: "note", id: "src-maintainers", text: "Some datasets are not in this published copy: their terms do not allow republishing them." })
+      : h("details", { class: "maintainers", id: "src-maintainers" }, h("summary", { text: "For maintainers" }),
       h("p", { class: "note", text: "Command lines for whoever runs this dashboard. Visitors do not need them." }),
       h("ul", { class: "plain" },
         ...cmds.map((c) => h("li", {}, `${c.what}: `, h("span", { class: "mono", text: c.command }))),
@@ -222,7 +232,7 @@ App.pages.sources = {
     main.appendChild(maint);
     // the index: one link per part of the page (a click scrolls to its heading and moves the focus there)
     const parts = [["src-health", "Source health", typeof ph !== "undefined" ? ph : null], ["src-coverage", "Crawler completeness", pc], ["src-resolution", "Entity resolution", pr],
-      ["src-sources", "Sources list", ps], ["src-illustration", "Pipeline illustration", illustration], ["src-maintainers", "For maintainers", maint]];
+      ["src-sources", "Sources list", ps], ["src-illustration", "Pipeline illustration", illustration], ["src-maintainers", "For maintainers", isPublic ? null : maint]];
     const jump = (id) => { const el = document.getElementById(id); if (!el) return; const hd = el.querySelector("h2, summary") || el; hd.setAttribute("tabindex", "-1");
       el.scrollIntoView({ block: "start", behavior: App.motion.behavior ? App.motion.behavior() : "auto" }); if (el.tagName === "DETAILS") el.open = true; hd.focus({ preventScroll: true }); };
     indexSlot.append(h("span", { class: "page-index-label", text: "On this page: " }), h("ul", { class: "plain page-index-list" },

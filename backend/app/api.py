@@ -23,17 +23,17 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Callable
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path as PathParam, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path as PathParam, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, desc, func, or_, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from . import graph as kg
-from . import crime_api, news_api, whatsnew
+from . import crime_api, news_api, public, whatsnew
 from .scheduler import enable_wal, sqlite_path
 from .searchnorm import match_key, normalize_query, rank_claims, rank_entities
 from . import queries as Q
@@ -47,8 +47,13 @@ from .redact import redact, redact_obj
 from .resolve import compact
 from .stix_layer import COLLECTIONS, collection_uuid
 
-engine = create_engine(settings.database_url, pool_pre_ping=True,
-                       connect_args={"timeout": 60} if settings.database_url.startswith("sqlite") else {})
+# Public mode (app/public.py): refuses to start on the wrong settings, and opens the database read-only.
+PUBLIC_BUILT = public.start_check(settings.database_url, settings.allowed_hosts) if settings.public else None
+if settings.public:
+    engine = public.read_only_engine(settings.database_url)
+else:
+    engine = create_engine(settings.database_url, pool_pre_ping=True,
+                           connect_args={"timeout": 60} if settings.database_url.startswith("sqlite") else {})
 log = logging.getLogger("api")
 BOOTSTRAP = {"state": "idle", "result": None, "error": None}
 
@@ -132,7 +137,8 @@ async def lifespan(_app):
         log.error("%s", problem())
         yield
         return
-    if os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
+    # a public copy is never written to, whatever NEWS_BOOTSTRAP says: only the snapshots are warmed
+    if not settings.public and os.getenv("NEWS_BOOTSTRAP", "1") != "0":   # NEWS_BOOTSTRAP=0: never write to the database (tests, read-only copies)
         # Write-ahead logging: the dashboard keeps reading while the news upgrade below (or refresh.bat) writes.
         # Without it a long write locks readers out, and requests fail with "database is locked".
         db_path = sqlite_path(settings.database_url)
@@ -160,8 +166,13 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="Cybercrime Visualization API", version="0.5.0", lifespan=lifespan,
+              **({"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.public else {}))
 app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # JSON shrinks 5-10x; cheap at this level
+if settings.public:                    # each one added wraps those before it: Limits -> AnswerCache -> Work -> gzip -> routes
+    app.add_middleware(public.Work, limit=public.max_active())
+    app.add_middleware(public.AnswerCache, owner=app)
+    app.add_middleware(public.Limits)
 
 
 @app.exception_handler(DBAPIError)
@@ -172,8 +183,11 @@ async def database_unavailable(request, exc):
     detail = problem()
     if detail is None:
         raise exc
+    if settings.public:                                  # problem() names the file's path
+        detail = "The database is not available."
     return JSONResponse({"detail": detail, "problem": "database"}, status_code=503)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
+if not settings.public:                              # the development server of a separate front end
+    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET"], allow_headers=["*"])
 api = APIRouter(prefix="/api")
 
 
@@ -195,6 +209,8 @@ def security_headers(headers, path: str) -> None:
     # slipped into the page as markup, the browser would refuse scripts, styles and connections from anywhere else.
     # The interactive API docs (/docs, /redoc) load Swagger/ReDoc from a CDN, so they get the other headers only.
     headers.setdefault("X-Content-Type-Options", "nosniff")
+    if settings.public:                                           # served over HTTPS; browsers ignore this over HTTP
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     headers.setdefault("Referrer-Policy", "no-referrer")          # opening an article doesn't reveal this page
     headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
@@ -248,8 +264,9 @@ class HostCheck:
             if not m or m[1].lower() not in allowed_hosts():
                 if scope["type"] == "websocket":
                     return await send({"type": "websocket.close", "code": 1008})
-                response = PlainTextResponse("This dashboard does not answer to that host name. To serve it under another "
-                                             "name, add the name to ALLOWED_HOSTS (see .env.example).", status_code=400,
+                hint = "" if settings.public else (" To serve it under another name, add the name to ALLOWED_HOSTS "
+                                                   "(see .env.example).")
+                response = PlainTextResponse("This dashboard does not answer to that host name." + hint, status_code=400,
                                              headers={"Cache-Control": "no-store"})
                 security_headers(response.headers, "/")
                 return await response(scope, receive, send)
@@ -257,6 +274,15 @@ class HostCheck:
 
 
 app.add_middleware(HostCheck)          # added last, so it runs first: before anything else looks at the request
+
+
+if settings.public:
+    @app.exception_handler(Exception)
+    async def internal_error(request, exc):
+        """This one answers from outside every middleware, so it brings its own headers; no detail about the error."""
+        response = JSONResponse({"detail": "internal error"}, status_code=500, headers={"Cache-Control": "no-store"})
+        security_headers(response.headers, request.url.path)
+        return response
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -270,6 +296,8 @@ def favicon_ico():
 
 
 try:
+    if settings.public:                    # the default address would find any Redis on the host; AnswerCache does this job
+        raise RuntimeError
     import redis
     _redis = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.3)
     _redis.ping()
@@ -304,6 +332,8 @@ def cached(s: Session, key: str, fn: Callable[[], object]):
 @api.get("/health")
 def health(s: Session = Depends(db)):
     s.execute(text("select 1"))
+    if settings.public:
+        return {"ok": True, "db": s.bind.dialect.name}
     pending = s.scalar(select(func.count()).select_from(SearchOutbox).where(SearchOutbox.processed_at.is_(None)))
     return {"db": s.bind.dialect.name, "cache": _redis is not None, "graph": kg.store(s).name,
             "neo4j": redact_obj(kg.store_status()), "search_outbox_pending": pending}
@@ -333,7 +363,7 @@ def meta(s: Session = Depends(db)):
         runs[r.stage] = {"status": r.status, "finished": Q.ymd(r.finished_at), "error": redact(r.error)}
         if r.status == "ok" and r.finished_at and (updated is None or r.finished_at > updated):
             updated = r.finished_at
-    return {"first": snap.first, "last": snap.last, "leak_sources": snap.sources, "db": s.bind.dialect.name,
+    out = {"first": snap.first, "last": snap.last, "leak_sources": snap.sources, "db": s.bind.dialect.name,
             "graph_backend": kg.store(s).name, "stages": runs, "today": date.today().isoformat(),
             "claims": len(snap.claims),
             # the dashboard polls these to notice new data without reloading everything
@@ -346,6 +376,11 @@ def meta(s: Session = Depends(db)):
             "refresh": refresh_status(),
             "health": source_health(s, snap),
             "news": {**news_meta, "bootstrap": BOOTSTRAP["state"], "bootstrap_error": redact(BOOTSTRAP["error"])}}
+    if settings.public:                                  # the page still reads these keys, so they stay, empty
+        out.update(public=True, built=PUBLIC_BUILT, refresh=None)
+        out["stages"] = {k: {**v, "error": None} for k, v in out["stages"].items()}
+        out["news"].update(bootstrap="done", bootstrap_error=None)
+    return out
 
 
 def source_health(s: Session, snap) -> dict:
@@ -358,8 +393,10 @@ def source_health(s: Session, snap) -> dict:
                   for f in news.feed_status(s) if f["enabled"] and f["status"] == "failed"]
     except Exception as e:                      # news tables missing (old database): no feed health, not an error
         log.debug("feed health: %s", e)
-    return {"crawlers": Q.crawler_health(snap, live, date.today().isoformat()), "quiet_days": Q.QUIET_DAYS,
-            "feeds_failed": failed}
+    today = date.today().isoformat()
+    if settings.public:                                  # a published copy is as it was when built: nothing "goes quiet"
+        today, failed = PUBLIC_BUILT[:10], []
+    return {"crawlers": Q.crawler_health(snap, live, today), "quiet_days": Q.QUIET_DAYS, "feeds_failed": failed}
 
 
 # ================================================================== overview
@@ -673,7 +710,10 @@ def graph_search(q: str = Query(..., min_length=2, max_length=100), kinds: list[
 @api.get("/graph/stats")
 def graph_stats(s: Session = Depends(db)):
     gs = kg.store(s)
-    return {"backend": gs.name, "neo4j": redact_obj(kg.store_status()), **gs.counts()}
+    neo4j = redact_obj(kg.store_status())
+    if settings.public:
+        neo4j = {"configured": False, "connected": False, "error": None}
+    return {"backend": gs.name, "neo4j": neo4j, **gs.counts()}
 
 
 # ================================================================== sources, pipeline, resolution
@@ -732,6 +772,8 @@ def pipeline(s: Session = Depends(db)):
     for r in s.scalars(select(PipelineRun).order_by(PipelineRun.id)):
         last[r.stage] = {"stage": r.stage, "status": r.status, "started": str(r.started_at)[:19], "finished": str(r.finished_at)[:19]
                          if r.finished_at else None, "stats": redact_obj(r.stats), "error": redact(r.error)}
+        if settings.public:
+            last[r.stage].update(stats=public.without_errors(last[r.stage]["stats"]), error=None)
     return list(last.values())
 
 
@@ -887,13 +929,14 @@ def search(q: str = Query(..., min_length=2, max_length=100), s: Session = Depen
 
 
 app.include_router(api)
-app.include_router(news_api.make_router(db, cached))
+app.include_router(news_api.make_router(db, cached, public=settings.public))
 app.include_router(crime_api.make_router(db, cached))
 from . import insights_api  # noqa: E402
 app.include_router(insights_api.make_router(db, cached))
 app.include_router(whatsnew.make_router(db))
 from . import watchlist  # noqa: E402
-app.include_router(watchlist.make_router(db))
+if not settings.public:                  # one person's list, and the only thing on this server that writes
+    app.include_router(watchlist.make_router(db))
 
 from .taxii import router as taxii_router  # noqa: E402
 
@@ -907,5 +950,16 @@ if _ext_dir.is_dir():                     # JSON Schemas for this platform's STI
 _frontend = next((p for p in [Path(settings.frontend_dir) if settings.frontend_dir else None,
                               Path(__file__).resolve().parents[2] / "frontend",
                               Path(__file__).resolve().parents[1] / "frontend"] if p and p.is_dir()), None)
+if _frontend and settings.public:
+    _index, _index_etag = public.marked_index(_frontend)
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+    def public_index(request: Request):
+        headers = {"ETag": _index_etag, "Cache-Control": "no-cache"}
+        if _index_etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        return Response(_index, media_type="text/html; charset=utf-8", headers=headers)
+
 if _frontend:
     app.mount("/", StaticFiles(directory=_frontend, html=True), name="dashboard")

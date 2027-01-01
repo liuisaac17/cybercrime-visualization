@@ -7,7 +7,7 @@ App.pages.overview = {
     const [ov, ser, top, mat, ctry, sect, news, watch] = await Promise.all([
       api("/overview", w), api("/series", w), api("/actors/top", { ...w, limit: 15 }), api("/actors/matrix", { ...w, top: 12 }),
       api("/countries", w), api("/sectors", w), api("/news/stories", { ...w, limit: 5 }).catch(() => null),
-      api("/watchlist/matches", w).catch(() => null)]);
+      App.isPublic ? null : api("/watchlist/matches", w).catch(() => null)]);
     const crime = await api("/crime/summary", w).catch(() => null);      // one cheap call; the strip is left out if it fails
     // v19: two analyst panels; each fails soft (a null leaves its panel out) and uses the same window and bulk params as everything above
     // v20: the posting calendar and the sector by country matrix, fetched with them and failing soft the same way
@@ -265,7 +265,7 @@ App.pages.overview = {
       // v21: a Watch action per row (not when names are hidden); it opens the watchlist form with the name filled in
       const watchCol = { key: "watch", label: "Watch", render: (r) => (!r.victim ? "" : h("button", { class: "linklike", type: "button", text: "Watch",
         "aria-label": `Watch ${r.victim}`, onclick: () => App.go("watchlist", "", { term: r.victim }) })) };
-      Charts.renderTable(box, { sortable: false, rows: res.rows, columns: hide ? cols : [...cols, watchCol] });
+      Charts.renderTable(box, { sortable: false, rows: res.rows, columns: hide || App.isPublic ? cols : [...cols, watchCol] });
       // the CSV leaves out the Watch column, so it is built here from the other columns
       box.querySelector(".tablewrap")?.before(h("div", { class: "table-tools" }, h("button", { type: "button", class: "btn secondary small csv-btn", text: "CSV",
         "aria-label": "Download Claims as CSV", onclick: () => Charts.downloadCSV(`cybercrime-${App.state.page}-claims-${App.state.start}-to-${App.state.end}.csv`, cols, res.rows) })));

@@ -16,7 +16,7 @@ function chargeInit() {
   if (typeof App === "undefined") return;
   const { h, $ } = App;
   let wrap = null, rx = null, label = null, pop = null, pinned = false, hoverT = 0;
-  const RULE = "Data charge shows how fresh the data is. It is full when the newest data is from today or yesterday and the live refresh is running, and it falls to 0% as the newest data gets 14 days old.";
+  const RULE = `Data charge shows how fresh the data is. It is full when the newest data is from today or yesterday${App.isPublic ? "" : " and the live refresh is running"}, and it falls to 0% as the newest data gets 14 days old.`;
 
   function days(m) {
     const t = Date.parse(m.today || new Date().toISOString().slice(0, 10)), l = Date.parse(m.last);
@@ -31,6 +31,7 @@ function chargeInit() {
     if (age === null) return null;
     let c = age <= 1 ? 100 : Math.round(100 * (14 - age) / 13);
     c = Math.max(0, Math.min(live(m) ? 100 : 99, c));
+    if (App.isPublic && age <= 1) c = 100;                 // a published copy has no refresh to wait for
     return { pct: c, age, live: live(m) };
   }
   function popEl() {
@@ -76,7 +77,7 @@ function chargeInit() {
     }
     App.loading.setRing(rx, c.pct);
     label.textContent = `Data charge ${c.pct}%`;
-    wrap.setAttribute("aria-label", `Data charge ${c.pct}%: newest data is ${ageText(c.age)}${c.live ? ", live refresh running" : ", live refresh not running"}`);
+    wrap.setAttribute("aria-label", `Data charge ${c.pct}%: newest data is ${ageText(c.age)}${App.isPublic ? ", published copy" : c.live ? ", live refresh running" : ", live refresh not running"}`);
     if (pop && pop.classList.contains("show")) showPop();                  // the numbers changed while it was open
   }
 

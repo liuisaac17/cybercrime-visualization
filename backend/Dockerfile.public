@@ -1,0 +1,22 @@
+# The published, read-only copy (docs/public-hosting.md). Built from the repo root by docker-compose.public.yml.
+# Only the core requirements: no database drivers or search clients, so there is nothing for them to connect to.
+# The database is not in the image: it is mounted read-only with its signed manifest, and checked before the app starts.
+FROM python:3.12-slim
+# ssh-keygen, for scripts/verify_public.py
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
+RUN useradd --system --uid 10001 --no-create-home app
+WORKDIR /srv/backend
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/app ./app
+COPY scripts/verify_public.py /srv/scripts/verify_public.py
+COPY frontend /srv/frontend
+COPY docs/stix-extensions /srv/docs/stix-extensions
+# where each dataset came from (the Sources page); Dockerfile.public.dockerignore lets only these files in
+COPY data/raw /srv/data/raw
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PUBLIC_MODE=1 DATABASE_URL=sqlite:////srv/public/cti-public.sqlite
+USER app
+EXPOSE 8000
+# No signature, no server. MIN_BUILT (a date) refuses an older signed copy put back by someone else.
+# --forwarded-allow-ips "*": only the proxy can reach this port (an internal network), so its X-Forwarded-Proto is used.
+CMD ["sh", "-c", "python -I /srv/scripts/verify_public.py /srv/public --allowed-signers /srv/allowed_signers --min-built \"$MIN_BUILT\" && exec uvicorn app.api:app --host 0.0.0.0 --port 8000 --no-server-header --proxy-headers --forwarded-allow-ips '*'"]

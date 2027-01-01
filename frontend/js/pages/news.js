@@ -49,7 +49,7 @@ App.pages.news = (() => {
     const latest = sm.data.last;
     if (!ran.length) {
       callout.append(h("span", {}, h("b", { text: "Web feeds have not been read yet. " }),
-        `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. The ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds are read in the background every 30 minutes once the refresh is running. `,
+        `Stories here come from the ThreatCluster archive${latest ? `, which ends on ${fmt.date(latest)}` : ""}. The ${fmt.int(enabled.length)} news, research, social and LinkedIn feeds ${App.isPublic ? "were read when this copy was built" : "are read in the background every 30 minutes once the refresh is running"}. `,
         h("a", { href: href("sources", "", { show: "feeds" }), text: "Feed status" })));
     } else {
       callout.append(h("span", {}, h("b", { text: "Feeds. " }), `Feeds last read ${fmt.ago(lastFetch)}: ${fmt.int(ok.length)} of ${fmt.int(enabled.length)} answered. `,
