@@ -1,0 +1,10 @@
+# For backend/Dockerfile.public only: nothing goes into the public image unless it is named here.
+**
+!backend/requirements.txt
+!backend/app
+!scripts/verify_public.py
+!frontend
+!docs/stix-extensions
+!data/raw/*/SOURCE.json
+**/__pycache__
+data/raw/defillama-hacks

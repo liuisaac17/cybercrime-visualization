@@ -30,7 +30,11 @@ def _load_dotenv() -> None:
                 _os.environ[k] = v
 
 
-_load_dotenv()
+# Read from the REAL environment, before .env: a public copy takes its settings from the host alone, so a .env that came
+# along with the files (and may hold keys) is not even read. See app/public.py.
+PUBLIC_MODE = (os.environ.get("PUBLIC_MODE") or "").strip().lower() in ("1", "true", "yes")
+if not PUBLIC_MODE:
+    _load_dotenv()
 install_log_redaction()          # before anything can log a connection string or a key
 
 
@@ -60,6 +64,7 @@ class Settings:
     ransomwarelive_api_key: str | None = _secret("RANSOMWARELIVE_API_KEY", None)   # free key from https://my.ransomware.live
     # Names the server answers to besides localhost, 127.0.0.1 and [::1] (comma separated; api.HostCheck)
     allowed_hosts: str = _env("ALLOWED_HOSTS", "")
+    public: bool = PUBLIC_MODE
 
 
 settings = Settings()

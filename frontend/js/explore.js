@@ -208,7 +208,8 @@ const Explore = (() => {
   function update(state) {
     const el = document.getElementById("explore");
     if (!el) return;
-    const list = RELATED[state.page] || RELATED.overview;
+    let list = RELATED[state.page] || RELATED.overview;
+    if (App.isPublic) list = list.map((p) => (p === "watchlist" ? "actors" : p));     // a published copy has no watchlist
     el.replaceChildren(
       h("h2", { id: "explore-h", text: "More to explore" }),
       h("ul", { class: "xgrid" }, list.map((p) => h("li", {},

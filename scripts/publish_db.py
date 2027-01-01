@@ -76,6 +76,32 @@ def check_for_secrets(pub: Path) -> None:
         sys.exit("the snapshot did not pass the secret scan; not publishing it (nothing was packed or uploaded)")
 
 
+def snapshot(src: Path, dest: Path) -> sqlite3.Connection:
+    """A copy of the database that may leave this computer: taken with SQLite's backup API (the write-ahead log folded
+    in), without the datasets whose terms forbid redistribution and without what is private (watchlist, error texts).
+    Returns the open, committed connection to `dest`. Shared with scripts/build_public.py."""
+    src_db = sqlite3.connect(f"{src.resolve().as_uri()}?mode=ro", uri=True)
+    c = sqlite3.connect(dest)
+    try:
+        src_db.backup(c)
+        c.execute("pragma secure_delete=on")           # deleted rows are overwritten, not only marked free
+        tables = {r[0] for r in c.execute("select name from sqlite_master where type = 'table'")}
+        for ds, table in OPT_IN_TABLES.items():
+            if table in tables:
+                n = c.execute(f"select count(*) from {table}").fetchone()[0]
+                c.execute(f"delete from {table}")
+                c.execute("delete from sources where name = ?", (ds,))
+                print(f"left out {ds}: {n} rows (its terms forbid redistribution)")
+        remove_private(c, tables)
+        c.commit()
+    except BaseException:
+        c.close()
+        raise
+    finally:
+        src_db.close()
+    return c
+
+
 def repo_slug() -> str:
     url = subprocess.run(["git", "-C", str(ROOT), "remote", "get-url", "origin"], capture_output=True, text=True,
                          check=True).stdout.strip()
@@ -97,19 +123,8 @@ def main() -> int:
     pub = DIST / "cti.sqlite"
     pub.unlink(missing_ok=True)
     (DIST / ASSET).unlink(missing_ok=True)       # an earlier packed copy must not survive a publish that stops
-    src_db = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
-    c = sqlite3.connect(pub)
+    c = snapshot(DB, pub)
     try:
-        src_db.backup(c)
-        src_db.close()
-        tables = {r[0] for r in c.execute("select name from sqlite_master where type = 'table'")}
-        for ds, table in OPT_IN_TABLES.items():
-            if table in tables:
-                n = c.execute(f"select count(*) from {table}").fetchone()[0]
-                c.execute(f"delete from {table}")
-                c.execute("delete from sources where name = ?", (ds,))
-                print(f"left out {ds}: {n} rows (its terms forbid redistribution)")
-        remove_private(c, tables)
         c.commit()
         c.execute("vacuum")
         c.execute("pragma journal_mode=delete")

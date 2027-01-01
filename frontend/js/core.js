@@ -4,6 +4,24 @@
 const App = (() => {
   const state = { page: "overview", rest: "", params: {}, start: null, end: null };
   const pages = {};
+  // A published, read-only copy (the server marks the page; backend/app/public.py): no watchlist, no refresh, nothing to
+  // set up. What is only true of a dashboard on your own computer is taken out of the page, not hidden.
+  const isPublic = document.documentElement.dataset.public === "1";
+  const SERVER = isPublic ? "The server" : "The local server";
+  if (isPublic) {
+    document.querySelectorAll("[data-private]").forEach((el) => el.remove());
+    document.querySelectorAll("[data-public-text]").forEach((el) => { el.textContent = el.dataset.publicText; });
+    // a busy public server answers 503 at once (public.Work): ask twice more before a page says it could not load
+    const ask = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      let r = await ask(url, options);
+      for (let i = 1; i <= 2 && r.status === 503; i++) {
+        await new Promise((res) => setTimeout(res, 1000 * i + Math.random() * 1000));
+        r = await ask(url, options);
+      }
+      return r;
+    };
+  }
   const PAGE_TITLE = { overview: "Overview", news: "News & clusters", watchlist: "Watchlist", timeline: "Timeline", graph: "Graph", actors: "Actors", crime: "Crime statistics", sources: "Sources & pipeline", compare: "Compare", glossary: "Glossary" };
   let meta = null;
   let ctrl = null;           // AbortController for the page's in-flight requests
@@ -426,8 +444,12 @@ const App = (() => {
     return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
   }
   async function render() {
-    const r = parse();
+    let r = parse();
     if (!meta) return;
+    if (isPublic && r.page === "watchlist") {          // there is none: an old link lands on the Overview
+      history.replaceState(null, "", `#/overview${location.hash.includes("?") ? location.hash.slice(location.hash.indexOf("?")) : ""}`);
+      r = parse();
+    }
     const start = normDate(r.params.start), end = normDate(r.params.end);
     if (!start || !end || start > end || start !== r.params.start || end !== r.params.end) {
       const [, s, e] = defaultWindow();
@@ -484,7 +506,8 @@ const App = (() => {
         renderFailed = !missing;                  // pollMeta re-renders when the server answers again
         if (missing) notFound(main, { page: state.page, item: true });
         else main.replaceChildren(h("h1", { class: "lede", text: "This view could not load." }),
-          h("p", { class: "sub", text: `${e.message}. Check that the server is running (start.bat); this page loads by itself once it answers.` }));
+          h("p", { class: "sub", text: isPublic ? `${e.message}. This page loads by itself once the server answers.`
+            : `${e.message}. Check that the server is running (start.bat); this page loads by itself once it answers.` }));
         announce(missing ? "Nothing here." : "This view could not load.");
         console.error(e);
       }
@@ -721,6 +744,7 @@ const App = (() => {
     const parts = [`Data runs to ${fmt.date(m.last)}`, `${fmt.int(m.claims)} claims are loaded`];
     if (m.news?.stories) parts.push(`${fmt.int(m.news.stories)} news stories run to ${fmt.date(m.news.last)}`);
     if (m.news?.bootstrap === "running") parts.push("Preparing news clusters");
+    if (isPublic) return { text: parts.concat(`This is a published copy, built ${fmt.date(m.built)}`).join(". ") + ".", state: "" };
     const ago = fmt.ago(m.updated_at);
     if (ago) parts.push(`Updated ${ago}`);
     const r = m.refresh;
@@ -771,10 +795,10 @@ const App = (() => {
   async function pollMeta() {
     const m = await fetchMeta();
     if (m && m.problem) { if ($("#fresh-text")) { $("#fresh-text").textContent = m.problem; setFreshState("off"); } return; }
-    if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is busy updating data; retrying."; return; }
+    if (m === "busy") { if ($("#fresh-text")) $("#fresh-text").textContent = isPublic ? "The server is busy; retrying." : "The local server is busy updating data; retrying."; return; }
     if (!m) {
       serverDown = true;
-      if ($("#fresh-text")) { $("#fresh-text").textContent = "The local server is not answering. Is start.bat still running?"; setFreshState("off"); }
+      if ($("#fresh-text")) { $("#fresh-text").textContent = isPublic ? "The server is not answering." : "The local server is not answering. Is start.bat still running?"; setFreshState("off"); }
       clearTimeout(retryTimer); retryTimer = setTimeout(pollMeta, 5000);   // look again soon, not in a minute
       return;
     }
@@ -797,6 +821,7 @@ const App = (() => {
   const writeSeen = (v) => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } };
   let watchNew = 0;
   async function checkWatchlist() {
+    if (isPublic) return;
     let terms;
     try { terms = (await api("/watchlist", null, { track: false })).terms || []; } catch (e) { return; }
     const seen = readSeen();
@@ -827,6 +852,7 @@ const App = (() => {
   }
   // the Watchlist page calls this when shown: what is on screen now counts as seen
   async function markWatchSeen() {
+    if (isPublic) return;
     let terms;
     try { terms = (await api("/watchlist", null, { track: false })).terms || []; } catch (e) { return; }
     writeSeen(Object.fromEntries(terms.map((t) => [`${t.kind}:${t.term}`, (t.claims_all || 0) + (t.news_all || 0)])));
@@ -884,15 +910,17 @@ const App = (() => {
       }
       if (m && m !== "busy") { meta = m; break; }
       const busy = m === "busy";
-      if ($("#fresh-text")) $("#fresh-text").textContent = busy ? "The local server is preparing data…" : "Waiting for the local server…";
-      if (i === 0) $("#main").replaceChildren(h("h1", { class: "lede", text: busy ? "Preparing the data…" : "Connecting to the local server…" }),
-        h("p", { class: "sub", text: busy ? "The first start after an update takes up to a minute while the news clusters are built." : "If this doesn't change, start it with start.bat (Windows) or start.sh." }));
+      if ($("#fresh-text")) $("#fresh-text").textContent = busy ? `${SERVER} is preparing data…` : `Waiting for ${SERVER.toLowerCase()}…`;
+      if (i === 0) $("#main").replaceChildren(h("h1", { class: "lede", text: busy ? "Preparing the data…" : `Connecting to ${SERVER.toLowerCase()}…` }),
+        h("p", { class: "sub", text: isPublic ? "This page loads by itself once the server answers."
+          : busy ? "The first start after an update takes up to a minute while the news clusters are built." : "If this doesn't change, start it with start.bat (Windows) or start.sh." }));
       await new Promise((res) => setTimeout(res, 3000));
     }
     if (!meta) {
-      $("#main").replaceChildren(h("h1", { class: "lede", text: "The local server isn't answering." }),
-        h("p", { class: "sub", text: "Start it with start.bat (Windows) or start.sh, then reload this page. If its window shows an error, the last lines of backend\\setup.log or of that window say what went wrong." }));
-      if ($("#fresh-text")) $("#fresh-text").textContent = "The local server is not answering.";
+      $("#main").replaceChildren(h("h1", { class: "lede", text: `${SERVER} isn't answering.` }),
+        h("p", { class: "sub", text: isPublic ? "Reload this page in a few minutes."
+          : "Start it with start.bat (Windows) or start.sh, then reload this page. If its window shows an error, the last lines of backend\\setup.log or of that window say what went wrong." }));
+      if ($("#fresh-text")) $("#fresh-text").textContent = `${SERVER} is not answering.`;
       return;
     }
     paintFresh(meta);
@@ -906,7 +934,7 @@ const App = (() => {
     render();
   }
 
-  return { h, $, fmt, tip, api, win, go, href, setWindow, setParam, withPush, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
+  return { isPublic, h, $, fmt, tip, api, win, go, href, setWindow, setParam, withPush, pages, state, start, kindChip, KIND_LABEL, head, announce, scrollable, safeUrl, extLink, send, textSources, officialBadge, OFFICIAL_LABEL,
     bulkExcluded, setBulkExcluded, markWatchSeen, placeNav: placeNavIndicator, applyNewData: applyPending, onRender, onData, PAGE_TITLE, watchEdges, revealIn, ghostLabel, realLabel, spanText, windowText,
     get meta() { return meta; }, rerender: () => { lastKey = ""; render(); } };
 })();
